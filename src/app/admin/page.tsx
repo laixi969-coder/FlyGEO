@@ -405,6 +405,9 @@ export default function SuperAdminPage() {
                     <th className="px-3 py-2.5 font-medium">年付 (¥)</th>
                     <th className="px-3 py-2.5 font-medium">引擎数</th>
                     <th className="px-3 py-2.5 font-medium">月赠点数</th>
+                    <th className="px-3 py-2.5 font-medium">即时报告(次)</th>
+                    <th className="px-3 py-2.5 font-medium">评论分析(条/轮)</th>
+                    <th className="px-3 py-2.5 font-medium">竞对识别(对/次)</th>
                     <th className="px-4 py-2.5 text-right font-medium">上架</th>
                   </tr>
                 </thead>
@@ -478,6 +481,45 @@ export default function SuperAdminPage() {
                             })
                           }
                           className="h-8 w-24 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 font-mono text-xs tabular-nums outline-none focus:border-[var(--accent)]"
+                        />
+                      </td>
+                      <td className="px-3 py-3">
+                        <input
+                          type="number"
+                          min={0}
+                          value={plan.instantReportQuota ?? 3}
+                          onChange={(e) => {
+                            const v = Math.max(0, Number(e.target.value) || 0);
+                            updatePricingPlan(plan.id, { instantReportQuota: v });
+                            appendAdminAuditLog("套餐权益调整", `${plan.name} 即时报告赠额改为 ${v} 次`);
+                          }}
+                          className="h-8 w-16 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 font-mono text-xs tabular-nums outline-none focus:border-[var(--accent)]"
+                        />
+                      </td>
+                      <td className="px-3 py-3">
+                        <input
+                          type="number"
+                          min={5}
+                          value={plan.commentAuditPerRound ?? 15}
+                          onChange={(e) => {
+                            const v = Math.max(5, Number(e.target.value) || 5);
+                            updatePricingPlan(plan.id, { commentAuditPerRound: v });
+                            appendAdminAuditLog("套餐权益调整", `${plan.name} 评论区分析改为 ${v} 条/轮`);
+                          }}
+                          className="h-8 w-16 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 font-mono text-xs tabular-nums outline-none focus:border-[var(--accent)]"
+                        />
+                      </td>
+                      <td className="px-3 py-3">
+                        <input
+                          type="number"
+                          min={2}
+                          value={plan.competitorIdentityPairs ?? 8}
+                          onChange={(e) => {
+                            const v = Math.max(2, Number(e.target.value) || 2);
+                            updatePricingPlan(plan.id, { competitorIdentityPairs: v });
+                            appendAdminAuditLog("套餐权益调整", `${plan.name} 竞对同一性识别改为 ${v} 对/次`);
+                          }}
+                          className="h-8 w-16 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 font-mono text-xs tabular-nums outline-none focus:border-[var(--accent)]"
                         />
                       </td>
                       <td className="px-4 py-3 text-right">

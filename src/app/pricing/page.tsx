@@ -154,6 +154,15 @@ export default function PricingPage() {
                   <span className="rounded bg-[var(--panel-2)] px-2 py-0.5 font-mono tabular-nums">
                     含 {plan.includedCredits.toLocaleString()} 点
                   </span>
+                  <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[var(--accent)] tabular-nums">
+                    即时报告赠 {plan.instantReportQuota ?? 3} 次
+                  </span>
+                  <span className="rounded bg-[var(--panel-2)] px-2 py-0.5 font-mono tabular-nums">
+                    评论 {plan.commentAuditPerRound ?? 15} 条/轮
+                  </span>
+                  <span className="rounded bg-[var(--panel-2)] px-2 py-0.5 font-mono tabular-nums">
+                    同一性 {plan.competitorIdentityPairs ?? 8} 对/次
+                  </span>
                 </div>
 
                 <ul className="mt-5 flex-1 space-y-2.5 border-t border-[var(--border)] pt-4 text-xs text-[var(--ink-2)]">

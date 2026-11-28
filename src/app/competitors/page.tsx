@@ -1,20 +1,109 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Check, Loader2, Plus, Sparkles, X } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { RankMark, ScopeDot } from "@/components/ui/ScopeMark";
 import { useGeoStore } from "@/store/useGeoStore";
+import type { CompetitorIdentityPair } from "@/types/geo";
 
 export default function CompetitorsPage() {
-  const { brands, activeBrandId, probes, updateBrand } = useGeoStore();
+  const {
+    brands,
+    activeBrandId,
+    probes,
+    engines,
+    primaryEngineId,
+    pricingPlans,
+    currentPlanId,
+    updateBrand,
+    mergeCompetitorAlias,
+  } = useGeoStore();
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+  const currentPlan = pricingPlans.find((p) => p.id === currentPlanId) || pricingPlans[0];
+  const identityPairLimit = currentPlan?.competitorIdentityPairs ?? 8;
   const brandProbes = probes.filter((p) => p.brandId === brand?.id);
 
   const [newComp, setNewComp] = useState("");
   const [mergeSource, setMergeSource] = useState("");
   const [mergeTarget, setMergeTarget] = useState("");
   const [mergeNotice, setMergeNotice] = useState<string | null>(null);
+  const [scanningIdentity, setScanningIdentity] = useState(false);
+  const [identityPairs, setIdentityPairs] = useState<CompetitorIdentityPair[]>([]);
+  const [identityMode, setIdentityMode] = useState<"demo" | "live" | null>(null);
+
+  const handleScanIdentity = async () => {
+    if (!brand || scanningIdentity) return;
+    setScanningIdentity(true);
+    setMergeNotice(null);
+    try {
+      const observed = brandProbes.flatMap((p) => p.competitorsMentioned);
+      const primaryEngine =
+        engines.find((e) => e.id === primaryEngineId && e.apiKey?.trim()) ||
+        engines.find((e) => e.apiKey?.trim());
+      const res = await fetch("/api/geo/competitor-identity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          brand,
+          candidates: observed,
+          maxPairs: identityPairLimit,
+          engine: primaryEngine,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || "竞对同一性扫描失败");
+      }
+      const pairs = (data.pairs || []) as CompetitorIdentityPair[];
+      setIdentityPairs(pairs);
+      setIdentityMode(data.providerMode === "live" ? "live" : "demo");
+      setMergeNotice(
+        pairs.length > 0
+          ? `本轮已识别出 ${pairs.length} 对候选同一性竞品（每次上限 ${identityPairLimit} 对），请核对后确认归并`
+          : "当前竞品名单未发现明显重复别名"
+      );
+    } catch (err) {
+      setMergeNotice(err instanceof Error ? err.message : "扫描失败");
+    } finally {
+      setScanningIdentity(false);
+    }
+  };
+
+  const handleConfirmPair = (pair: CompetitorIdentityPair) => {
+    if (!brand) return;
+    const { updatedProbesCount } = mergeCompetitorAlias(
+      brand.id,
+      pair.aliasName,
+      pair.canonicalName
+    );
+    setIdentityPairs((prev) =>
+      prev.map((p) => (p.id === pair.id ? { ...p, status: "merged" } : p))
+    );
+    setMergeNotice(
+      `已归并「${pair.aliasName}」→「${pair.canonicalName}」（同步更新 ${updatedProbesCount} 条历史探测记录）`
+    );
+  };
+
+  const handleMergeAllPending = () => {
+    if (!brand) return;
+    const pending = identityPairs.filter((p) => p.status === "pending");
+    let totalUpdated = 0;
+    for (const pair of pending) {
+      const { updatedProbesCount } = mergeCompetitorAlias(
+        brand.id,
+        pair.aliasName,
+        pair.canonicalName
+      );
+      totalUpdated += updatedProbesCount;
+    }
+    setIdentityPairs((prev) =>
+      prev.map((p) => (p.status === "pending" ? { ...p, status: "merged" } : p))
+    );
+    setMergeNotice(
+      `已批量归并 ${pending.length} 对竞品同一性实体，同步更新 ${totalUpdated} 条历史探测声量`
+    );
+  };
 
   // Per-engine answer seat breakdown (ep03.mp4: 提及率 / Top3 / 首位率 / 平均位次 / SOV / 口碑倾向)
   const engineSeatRows = useMemo(() => {
@@ -207,56 +296,166 @@ export default function CompetitorsPage() {
             </div>
           </div>
 
-          {/* 竞对同一性识别与别名合并 */}
-          {brand.competitors.length >= 2 && (
-            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-4 text-xs">
-              <span className="font-medium text-[var(--ink-2)]">竞对同一性识别 / 别名合并：</span>
-              <select
-                value={mergeSource}
-                onChange={(e) => setMergeSource(e.target.value)}
-                className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2 text-xs outline-none"
-              >
-                <option value="">选择重复别名...</option>
-                {brand.competitors.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
+          {/* 竞对同一性识别（AI 自动扫描每次最多 8 对 + 手动归并） */}
+          <div className="mt-4 space-y-3 border-t border-[var(--border)] pt-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-[var(--ink-1)]">
+                  竞对同一性识别与别名归并
+                </span>
+                <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[var(--accent)]">
+                  配额：每次最多 {identityPairLimit} 对
+                </span>
+                {identityMode && (
+                  <span className="rounded bg-[var(--panel-2)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--ink-3)]">
+                    {identityMode === "live" ? "Live AI 识别" : "Demo 语义规则"}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={scanningIdentity}
+                  onClick={handleScanIdentity}
+                  className="fg-btn-primary inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium disabled:opacity-50"
+                >
+                  {scanningIdentity ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  <span>AI 扫描候选对（每次 {identityPairLimit} 对）</span>
+                </button>
+                {identityPairs.some((p) => p.status === "pending") && (
+                  <button
+                    type="button"
+                    onClick={handleMergeAllPending}
+                    className="fg-btn-secondary inline-flex h-8 items-center gap-1 px-3 text-xs font-medium"
+                  >
+                    <Check className="h-3.5 w-3.5 text-[var(--up)]" />
+                    <span>一键全部归并</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {identityPairs.length > 0 && (
+              <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--panel-2)]/50">
+                {identityPairs.map((pair) => (
+                  <div
+                    key={pair.id}
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded bg-[var(--bg)] px-2 py-0.5 font-medium text-[var(--ink-2)] line-through decoration-[var(--down)]/60">
+                          {pair.aliasName}
+                        </span>
+                        <span className="text-[var(--ink-3)]">→ 归并入</span>
+                        <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 font-semibold text-[var(--accent)]">
+                          {pair.canonicalName}
+                        </span>
+                        <span className="font-mono text-[10.5px] text-[var(--ink-3)] tabular-nums">
+                          置信度 {pair.confidence}%
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-[var(--ink-3)]">{pair.reason}</p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {pair.status === "merged" ? (
+                        <span className="rounded bg-[var(--up-soft)] px-2 py-1 text-[11px] font-medium text-[var(--up)]">
+                          已归并
+                        </span>
+                      ) : pair.status === "ignored" ? (
+                        <span className="rounded bg-[var(--panel-2)] px-2 py-1 text-[11px] text-[var(--ink-3)]">
+                          已忽略
+                        </span>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleConfirmPair(pair)}
+                            className="fg-btn-primary h-7 px-2.5 text-[11px] font-medium"
+                          >
+                            确认归并
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setIdentityPairs((prev) =>
+                                prev.map((p) =>
+                                  p.id === pair.id ? { ...p, status: "ignored" } : p
+                                )
+                              )
+                            }
+                            className="fg-btn-secondary h-7 px-2.5 text-[11px]"
+                          >
+                            忽略
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
                 ))}
-              </select>
-              <span className="text-[var(--ink-3)]">合并入</span>
-              <select
-                value={mergeTarget}
-                onChange={(e) => setMergeTarget(e.target.value)}
-                className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2 text-xs outline-none"
-              >
-                <option value="">选择规范主名...</option>
-                {brand.competitors
-                  .filter((c) => c !== mergeSource)
-                  .map((c) => (
+              </div>
+            )}
+
+            {brand.competitors.length >= 2 && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="font-medium text-[var(--ink-2)]">手动归并：</span>
+                <select
+                  value={mergeSource}
+                  onChange={(e) => setMergeSource(e.target.value)}
+                  className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2 text-xs outline-none"
+                >
+                  <option value="">选择重复别名...</option>
+                  {brand.competitors.map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>
                   ))}
-              </select>
-              <button
-                type="button"
-                disabled={!mergeSource || !mergeTarget || mergeSource === mergeTarget}
-                onClick={() => {
-                  updateBrand(brand.id, {
-                    competitors: brand.competitors.filter((c) => c !== mergeSource),
-                  });
-                  setMergeNotice(`已将重复别名「${mergeSource}」归并入规范竞品「${mergeTarget}」`);
-                  setMergeSource("");
-                  setMergeTarget("");
-                  setTimeout(() => setMergeNotice(null), 3200);
-                }}
-                className="fg-btn-secondary h-8 px-3 text-xs font-medium disabled:opacity-40"
-              >
-                确认归并
-              </button>
-              {mergeNotice && <span className="text-[var(--up)]">{mergeNotice}</span>}
-            </div>
-          )}
+                </select>
+                <span className="text-[var(--ink-3)]">合并入</span>
+                <select
+                  value={mergeTarget}
+                  onChange={(e) => setMergeTarget(e.target.value)}
+                  className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2 text-xs outline-none"
+                >
+                  <option value="">选择规范主名...</option>
+                  {brand.competitors
+                    .filter((c) => c !== mergeSource)
+                    .map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={!mergeSource || !mergeTarget || mergeSource === mergeTarget}
+                  onClick={() => {
+                    const { updatedProbesCount } = mergeCompetitorAlias(
+                      brand.id,
+                      mergeSource,
+                      mergeTarget
+                    );
+                    setMergeNotice(
+                      `已将重复别名「${mergeSource}」归并入规范竞品「${mergeTarget}」（同步更新 ${updatedProbesCount} 条历史探测声量）`
+                    );
+                    setMergeSource("");
+                    setMergeTarget("");
+                  }}
+                  className="fg-btn-secondary h-8 px-3 text-xs font-medium disabled:opacity-40"
+                >
+                  确认归并
+                </button>
+              </div>
+            )}
+
+            {mergeNotice && <div className="text-[11.5px] text-[var(--up)]">{mergeNotice}</div>}
+          </div>
         </section>
 
         {/* Answer Seat: Per-Engine Breakdown */}

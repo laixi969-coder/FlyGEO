@@ -4,6 +4,8 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { MarketingReportCenter } from "@/components/effect/MarketingReportCenter";
+import { AiReferralAnalyticsCard } from "@/components/effect/AiReferralAnalyticsCard";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { GeoArticle, ProbeResult } from "@/types/geo";
 
@@ -457,90 +459,11 @@ export default function EffectPage() {
           </div>
         </section>
 
-        {/* Instant & Monthly Marketing Report Generator + Export */}
-        <section className="fg-card p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-semibold text-[var(--ink-1)]">
-                即时 / 月度营销报告导出（Markdown · PDF 打印）
-              </h2>
-              <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-                一键汇总品牌 AI 可见度、各引擎提及率、已验证收录稿件与核心行动清单，可直接发给管理层或客户
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const total = brandProbes.length;
-                  const hits = brandProbes.filter((p) => p.mentioned).length;
-                  const rate = total > 0 ? Math.round((hits / total) * 100) : 0;
-                  const md = [
-                    `# ${brand.name} · FlyGEO 营销效果报告`,
-                    `生成时间：${new Date().toLocaleString("zh-CN")}`,
-                    `目标市场：${brand.market === "global" ? "海外市场" : "国内市场"} · ${brand.region}`,
-                    "",
-                    "## 一、核心曝光指标",
-                    `- 累计多引擎探测次数：${total} 次`,
-                    `- 品牌综合提及率：${rate}%`,
-                    `- 已生成 GEO 优化稿件：${brandArticles.length} 篇`,
-                    `- 已验证被 AI 引用/提排：${brandArticles.filter((a) => a.status === "indexed").length} 篇`,
-                    "",
-                    "## 二、核心监测稿件明细",
-                    ...brandArticles.map(
-                      (a, idx) =>
-                        `${idx + 1}. [${a.platform}] ${a.title}（状态：${a.status}${a.publishedUrl ? ` · ${a.publishedUrl}` : ""}）`
-                    ),
-                  ].join("\n");
-                  const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
-                  const url = URL.createObjectURL(blob);
-                  const a = document.createElement("a");
-                  a.href = url;
-                  a.download = `FlyGEO-Report-${brand.name}-${new Date().toISOString().slice(0, 10)}.md`;
-                  a.click();
-                  URL.revokeObjectURL(url);
-                }}
-                className="fg-btn-primary h-8 px-3.5 text-xs font-medium"
-              >
-                导出 Markdown 报告
-              </button>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="fg-btn-secondary h-8 px-3.5 text-xs font-medium"
-              >
-                打印 / 另存 PDF
-              </button>
-            </div>
-          </div>
-        </section>
+        {/* Full Ranking + Competitor Export + Monthly & Instant Marketing Reports */}
+        <MarketingReportCenter />
 
-        {/* AI Referral Visitor Attribution Snippet */}
-        <section className="fg-card p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-semibold text-[var(--ink-1)]">
-                AI 引流访客归因脚本（1 行代码监测官网 AI 流量）
-              </h2>
-              <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-                自动识别来自 ChatGPT、Perplexity、豆包、Kimi、DeepSeek、腾讯元宝、通义千问的官网引流访客，可与现有统计工具并行
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                const snippet = `<script>(function(){var r=document.referrer||"";var m=r.match(/(chatgpt\\.com|perplexity\\.ai|doubao\\.com|kimi\\.moonshot\\.cn|deepseek\\.com|yuanbao\\.tencent\\.com|tongyi\\.aliyun\\.com|claude\\.ai|gemini\\.google\\.com)/i);if(m){window.__flygeo_ai_source=m[1];console.info("[FlyGEO AI Referral]",m[1],location.href);}})();</script>`;
-                navigator.clipboard?.writeText(snippet).catch(() => undefined);
-              }}
-              className="fg-btn-secondary h-8 px-3 text-xs font-medium"
-            >
-              复制归因代码
-            </button>
-          </div>
-          <pre className="mt-3 overflow-x-auto rounded-lg bg-[var(--ink-1)] p-3.5 font-mono text-[11px] leading-5 text-[var(--panel-2)]">
-{`<script>(function(){var r=document.referrer||"";var m=r.match(/(chatgpt\\.com|perplexity\\.ai|doubao\\.com|kimi\\.moonshot\\.cn|deepseek\\.com|yuanbao\\.tencent\\.com|tongyi\\.aliyun\\.com|claude\\.ai|gemini\\.google\\.com)/i);if(m){window.__flygeo_ai_source=m[1];console.info("[FlyGEO AI Referral]",m[1],location.href);}})();</script>`}
-          </pre>
-        </section>
+        {/* Live AI Referral Visitor Attribution & Analytics Dashboard */}
+        <AiReferralAnalyticsCard />
       </div>
     </GeoShell>
   );

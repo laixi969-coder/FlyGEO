@@ -2,22 +2,39 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BellRing, Loader2, Plus, X } from "lucide-react";
+import { BellRing, Loader2, MessageSquareText, Plus, Sparkles, X } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { useGeoStore } from "@/store/useGeoStore";
-import type { AlertWebhookConfig, ReputationItem, SentimentType } from "@/types/geo";
+import type { AlertWebhookConfig, ReputationCommentRound, ReputationItem, SentimentType } from "@/types/geo";
 
 const PLATFORMS = ["全部", "小红书", "抖音", "知乎", "微博", "大众点评", "快手"] as const;
 
 export default function ReputationPage() {
   const router = useRouter();
-  const { brands, activeBrandId, reputations, addReputation, updateBrand } = useGeoStore();
+  const {
+    brands,
+    activeBrandId,
+    reputations,
+    addReputation,
+    updateBrand,
+    engines,
+    primaryEngineId,
+    pricingPlans,
+    currentPlanId,
+    reputationCommentRounds,
+    saveReputationCommentRound,
+  } = useGeoStore();
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+  const currentPlan = pricingPlans.find((p) => p.id === currentPlanId) || pricingPlans[0];
+  const commentQuotaPerRound = currentPlan?.commentAuditPerRound ?? 15;
   const items = reputations.filter((r) => r.brandId === brand?.id);
 
   const [platFilter, setPlatFilter] = useState<string>("全部");
   const [sentFilter, setSentFilter] = useState<string>("all");
   const [expandedCommentsId, setExpandedCommentsId] = useState<string | null>(null);
+  const [rawCommentsByItem, setRawCommentsByItem] = useState<Record<string, string>>({});
+  const [auditingCommentId, setAuditingCommentId] = useState<string | null>(null);
+  const [commentAuditErr, setCommentAuditErr] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
   // Enterprise Group Bot Alert Webhook (WeCom / DingTalk / Feishu)
@@ -62,6 +79,45 @@ export default function ReputationPage() {
       });
     } finally {
       setWhTesting(false);
+    }
+  };
+
+  const handleRunCommentAudit = async (item: ReputationItem) => {
+    if (!brand || auditingCommentId) return;
+    setAuditingCommentId(item.id);
+    setCommentAuditErr(null);
+    try {
+      const rawText = rawCommentsByItem[item.id] || "";
+      const rawLines = rawText
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .slice(0, commentQuotaPerRound);
+
+      const primaryEngine =
+        engines.find((e) => e.id === primaryEngineId && e.apiKey?.trim()) ||
+        engines.find((e) => e.apiKey?.trim());
+
+      const res = await fetch("/api/geo/comment-audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          brand,
+          reputationItem: item,
+          rawComments: rawLines,
+          quotaLimit: commentQuotaPerRound,
+          engine: primaryEngine,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok || !data.round) {
+        throw new Error(data.error || "评论区舆情分析失败");
+      }
+      saveReputationCommentRound(item.id, data.round as ReputationCommentRound);
+    } catch (err) {
+      setCommentAuditErr(err instanceof Error ? err.message : "评论区舆情分析失败");
+    } finally {
+      setAuditingCommentId(null);
     }
   };
 
@@ -293,9 +349,16 @@ export default function ReputationPage() {
                       <button
                         type="button"
                         onClick={() => setExpandedCommentsId(isExpanded ? null : item.id)}
-                        className="fg-btn-secondary h-9 px-3 text-xs font-medium"
+                        className="fg-btn-secondary inline-flex h-9 items-center gap-1.5 px-3 text-xs font-medium"
                       >
-                        {isExpanded ? "收起评论区分析" : "评论区舆情分析"}
+                        <MessageSquareText className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        <span>
+                          {isExpanded
+                            ? "收起评论区分析"
+                            : reputationCommentRounds[item.id]
+                              ? `评论区分析（已析 ${reputationCommentRounds[item.id].comments.length} 条）`
+                              : `评论区舆情分析（${commentQuotaPerRound} 条/轮）`}
+                        </span>
                       </button>
                       {item.sentiment === "negative" && (
                         <button
@@ -314,28 +377,134 @@ export default function ReputationPage() {
                     </div>
                   </div>
 
-                  {isExpanded && (
-                    <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-[var(--ink-1)]">热帖评论区情感分布下钻</span>
-                        <span className="font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
-                          正面 {commentStats.pos}% · 中性 {commentStats.neu}% · 负面 {commentStats.neg}%
-                        </span>
+                  {isExpanded && (() => {
+                    const round = reputationCommentRounds[item.id];
+                    const posPct = round ? round.posPct : commentStats.pos;
+                    const neuPct = round ? round.neuPct : commentStats.neu;
+                    const negPct = round ? round.negPct : commentStats.neg;
+
+                    return (
+                      <div className="mt-4 space-y-4 rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-[var(--ink-1)]">
+                              热帖评论区舆情下钻（配额：每轮 {commentQuotaPerRound} 条）
+                            </span>
+                            {round && (
+                              <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[var(--accent)]">
+                                本轮已析 {round.comments.length} 条 · {round.providerMode === "live" ? "Live AI" : "Demo"}
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
+                            正面 {posPct}% · 中性 {neuPct}% · 负面 {negPct}%
+                          </span>
+                        </div>
+
+                        <div className="flex h-2 w-full overflow-hidden rounded-full bg-[var(--bg)]">
+                          <div style={{ width: `${posPct}%`, backgroundColor: "var(--up)" }} />
+                          <div
+                            style={{
+                              width: `${neuPct}%`,
+                              backgroundColor: "var(--ink-3)",
+                              opacity: 0.35,
+                            }}
+                          />
+                          <div style={{ width: `${negPct}%`, backgroundColor: "var(--down)" }} />
+                        </div>
+
+                        <p className="leading-5 text-[var(--ink-2)]">
+                          {round ? round.summary : commentStats.riskQuote}
+                        </p>
+
+                        {/* Input & Trigger for Per-Round 15-Comment Audit */}
+                        <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
+                          <label className="block space-y-1">
+                            <span className="text-[11px] font-medium text-[var(--ink-2)]">
+                              粘贴真实评论区明细（每行 1 条，本轮最多解析 {commentQuotaPerRound} 条；留空则由 AI 生成本轮 {commentQuotaPerRound} 条典型热评深度拆解）
+                            </span>
+                            <textarea
+                              rows={2}
+                              value={rawCommentsByItem[item.id] || ""}
+                              onChange={(e) =>
+                                setRawCommentsByItem((prev) => ({
+                                  ...prev,
+                                  [item.id]: e.target.value,
+                                }))
+                              }
+                              placeholder="可选：从贴文评论区复制真实评论粘贴到此处，每行一条..."
+                              className="w-full resize-none rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] p-2 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
+                            />
+                          </label>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            {commentAuditErr && (
+                              <span className="text-[11px] text-[var(--down)]">{commentAuditErr}</span>
+                            )}
+                            <button
+                              type="button"
+                              disabled={auditingCommentId !== null}
+                              onClick={() => handleRunCommentAudit(item)}
+                              className="fg-btn-primary ml-auto inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium disabled:opacity-50"
+                            >
+                              {auditingCommentId === item.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Sparkles className="h-3.5 w-3.5" />
+                              )}
+                              <span>
+                                {round
+                                  ? `重新执行本轮分析（最多 ${commentQuotaPerRound} 条）`
+                                  : `执行本轮评论区逐条分析（最多 ${commentQuotaPerRound} 条）`}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Detailed Per-Comment Table (up to 15 comments) */}
+                        {round && round.comments.length > 0 && (
+                          <div className="max-h-[340px] divide-y divide-[var(--border)] overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--bg)]">
+                            {round.comments.map((c, idx) => (
+                              <div key={c.id} className="space-y-1 px-3.5 py-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-mono text-[var(--ink-3)]">#{idx + 1}</span>
+                                    <span className="font-medium text-[var(--ink-1)]">{c.author}</span>
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                        c.sentiment === "positive"
+                                          ? "bg-[var(--up-soft)] text-[var(--up)]"
+                                          : c.sentiment === "negative"
+                                            ? "bg-[var(--down-soft)] text-[var(--down)]"
+                                            : "bg-[var(--panel-2)] text-[var(--ink-2)]"
+                                      }`}
+                                    >
+                                      {c.sentiment === "positive"
+                                        ? "正面"
+                                        : c.sentiment === "negative"
+                                          ? "负面"
+                                          : "中性"}
+                                    </span>
+                                    {c.riskLevel === "high" && (
+                                      <span className="rounded bg-[var(--down-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--down)]">
+                                        高 AI 摘录风险
+                                      </span>
+                                    )}
+                                  </div>
+                                  <span className="font-mono text-[10.5px] text-[var(--ink-3)] tabular-nums">
+                                    赞 {c.likes}
+                                  </span>
+                                </div>
+                                <p className="text-xs leading-5 text-[var(--ink-1)]">{c.content}</p>
+                                <p className="text-[11px] text-[var(--ink-3)]">
+                                  AI 影响判定：{c.aiPickupReason}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-[var(--bg)]">
-                        <div style={{ width: `${commentStats.pos}%`, backgroundColor: "var(--up)" }} />
-                        <div
-                          style={{
-                            width: `${commentStats.neu}%`,
-                            backgroundColor: "var(--ink-3)",
-                            opacity: 0.35,
-                          }}
-                        />
-                        <div style={{ width: `${commentStats.neg}%`, backgroundColor: "var(--down)" }} />
-                      </div>
-                      <p className="mt-2.5 leading-5 text-[var(--ink-2)]">{commentStats.riskQuote}</p>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
               );
             })

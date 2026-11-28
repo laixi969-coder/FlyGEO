@@ -387,9 +387,83 @@ export interface PricingPlan {
   engineLimit: number;
   siteAuditPagesPerMonth: number;
   includedCredits: number;
+  instantReportQuota?: number; // 即时营销报告赠送次数，如赠 3 次～
+  commentAuditPerRound?: number; // 评论区舆情分析每轮条数，如 15 条～
+  competitorIdentityPairs?: number; // 竞对同一性识别每次对数，如 8 对～
+  monthlyReportIncluded?: boolean; // 是否包含月度营销报告
+  aiReferralTracking?: boolean; // 是否包含 AI 引流访客统计
   highlighted?: boolean;
   enabled: boolean;
   features: string[];
+}
+
+export interface MarketingReportRecord {
+  id: string;
+  brandId: string;
+  reportType: "instant" | "monthly";
+  periodLabel: string;
+  title: string;
+  executiveSummary: string;
+  markdownContent: string;
+  engineRankings: Array<{
+    engineName: string;
+    samples: number;
+    mentionRate: number;
+    avgRank: number | null;
+    topCitationDomain: string;
+  }>;
+  competitorLeaderboard: Array<{
+    name: string;
+    isSelf: boolean;
+    mentions: number;
+    sharePct: number;
+    avgRank: number | null;
+  }>;
+  topSourceDomains: Array<{ domain: string; hits: number }>;
+  providerMode: "demo" | "live";
+  modelUsed?: string;
+  createdAt: string;
+}
+
+export interface AiReferralEvent {
+  id: string;
+  brandId: string;
+  sourceEngine: string;
+  referrerDomain: string;
+  landingPath: string;
+  visitorHash?: string;
+  createdAt: string;
+}
+
+export interface CommentAnalysisItem {
+  id: string;
+  author: string;
+  content: string;
+  likes: number;
+  sentiment: "positive" | "neutral" | "negative";
+  riskLevel: "high" | "medium" | "low";
+  aiPickupReason: string;
+}
+
+export interface ReputationCommentRound {
+  reputationId: string;
+  analyzedAt: string;
+  quotaLimit: number;
+  providerMode: "demo" | "live";
+  posPct: number;
+  neuPct: number;
+  negPct: number;
+  summary: string;
+  comments: CommentAnalysisItem[];
+}
+
+export interface CompetitorIdentityPair {
+  id: string;
+  aliasName: string;
+  canonicalName: string;
+  confidence: number;
+  reason: string;
+  status: "pending" | "merged" | "ignored";
 }
 
 export interface CreditPack {

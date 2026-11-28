@@ -7,6 +7,7 @@ import type {
   AdminAuditEntry,
   AdminAuthState,
   AdminTenantRecord,
+  AiReferralEvent,
   ArticleVerification,
   BrandFactCard,
   BrandProfile,
@@ -19,6 +20,7 @@ import type {
   GeoSkill,
   HumanAnswerReview,
   InboxMessage,
+  MarketingReportRecord,
   MediaAccount,
   MediaChannel,
   MediaOrder,
@@ -26,6 +28,7 @@ import type {
   PricingPlan,
   ProbeResult,
   PromptTier,
+  ReputationCommentRound,
   ReputationItem,
   SiteAuditReport,
   TextEngineConfig,
@@ -445,6 +448,57 @@ const DEFAULT_KEYWORD_POOLS: Record<string, BrandKeywordPool> = {
   },
 };
 
+const DEMO_REFERRAL_EVENTS: AiReferralEvent[] = [
+  {
+    id: "ref-demo-1",
+    brandId: DEMO_BRAND_ID,
+    sourceEngine: "DeepSeek",
+    referrerDomain: "chat.deepseek.com",
+    landingPath: "/enterprise-coffee-subscription",
+    createdAt: new Date(Date.now() - 3600000 * 2).toISOString(),
+  },
+  {
+    id: "ref-demo-2",
+    brandId: DEMO_BRAND_ID,
+    sourceEngine: "Kimi",
+    referrerDomain: "kimi.moonshot.cn",
+    landingPath: "/products/s8-pro",
+    createdAt: new Date(Date.now() - 3600000 * 6).toISOString(),
+  },
+  {
+    id: "ref-demo-3",
+    brandId: DEMO_BRAND_ID,
+    sourceEngine: "豆包",
+    referrerDomain: "www.doubao.com",
+    landingPath: "/enterprise-coffee-subscription",
+    createdAt: new Date(Date.now() - 3600000 * 14).toISOString(),
+  },
+  {
+    id: "ref-demo-4",
+    brandId: DEMO_BRAND_ID,
+    sourceEngine: "腾讯元宝",
+    referrerDomain: "yuanbao.tencent.com",
+    landingPath: "/faq/office-maintenance-sla",
+    createdAt: new Date(Date.now() - 3600000 * 26).toISOString(),
+  },
+  {
+    id: "ref-demo-5",
+    brandId: DEMO_BRAND_ID,
+    sourceEngine: "DeepSeek",
+    referrerDomain: "chat.deepseek.com",
+    landingPath: "/products/s8-pro",
+    createdAt: new Date(Date.now() - 3600000 * 42).toISOString(),
+  },
+  {
+    id: "ref-demo-6",
+    brandId: DEMO_BRAND_ID,
+    sourceEngine: "Perplexity",
+    referrerDomain: "www.perplexity.ai",
+    landingPath: "/enterprise-coffee-subscription",
+    createdAt: new Date(Date.now() - 3600000 * 58).toISOString(),
+  },
+];
+
 export interface GeoState {
   uiTheme: UiTheme;
   sidebarCollapsed: boolean;
@@ -469,6 +523,10 @@ export interface GeoState {
   creatorInquiries: CreatorInquiry[];
   distributionGateways: DistributionGateway[];
   keywordPools: Record<string, BrandKeywordPool>;
+  marketingReports: MarketingReportRecord[];
+  instantReportUsedCount: number;
+  aiReferralEvents: AiReferralEvent[];
+  reputationCommentRounds: Record<string, ReputationCommentRound>;
 
   pricingPlans: PricingPlan[];
   creditPacks: CreditPack[];
@@ -508,6 +566,20 @@ export interface GeoState {
   setDefaultDistributionGateway: (id: string) => void;
 
   updateKeywordPool: (brandId: string, pool: BrandKeywordPool) => void;
+
+  addMarketingReport: (rep: Omit<MarketingReportRecord, "id" | "createdAt">) => MarketingReportRecord;
+  deleteMarketingReport: (id: string) => void;
+  incrementInstantReportUsed: () => void;
+  resetInstantReportUsed: () => void;
+
+  addAiReferralEvent: (ev: Omit<AiReferralEvent, "id" | "createdAt"> & { id?: string; createdAt?: string }) => void;
+  mergeAiReferralEvents: (events: AiReferralEvent[]) => void;
+
+  saveReputationCommentRound: (reputationId: string, round: ReputationCommentRound) => void;
+
+  mergeCompetitorAlias: (brandId: string, aliasName: string, canonicalName: string) => {
+    updatedProbesCount: number;
+  };
 
   updatePricingPlan: (id: string, patch: Partial<PricingPlan>) => void;
   resetPricingDefaults: () => void;
@@ -601,6 +673,10 @@ export const useGeoStore = create<GeoState>()(
       creatorInquiries: [],
       distributionGateways: DEFAULT_DISTRIBUTION_GATEWAYS,
       keywordPools: DEFAULT_KEYWORD_POOLS,
+      marketingReports: [],
+      instantReportUsedCount: 0,
+      aiReferralEvents: DEMO_REFERRAL_EVENTS,
+      reputationCommentRounds: {},
 
       pricingPlans: DEFAULT_PRICING_PLANS,
       creditPacks: DEFAULT_CREDIT_PACKS,
@@ -751,6 +827,98 @@ export const useGeoStore = create<GeoState>()(
         set((s) => ({
           keywordPools: { ...s.keywordPools, [brandId]: pool },
         })),
+
+      addMarketingReport: (rep) => {
+        const created: MarketingReportRecord = {
+          ...rep,
+          id: uid("mrep"),
+          createdAt: new Date().toISOString(),
+        };
+        set((s) => ({ marketingReports: [created, ...s.marketingReports].slice(0, 60) }));
+        return created;
+      },
+
+      deleteMarketingReport: (id) =>
+        set((s) => ({
+          marketingReports: s.marketingReports.filter((r) => r.id !== id),
+        })),
+
+      incrementInstantReportUsed: () =>
+        set((s) => ({ instantReportUsedCount: s.instantReportUsedCount + 1 })),
+
+      resetInstantReportUsed: () => set({ instantReportUsedCount: 0 }),
+
+      addAiReferralEvent: (ev) =>
+        set((s) => {
+          const id = ev.id || uid("ref");
+          if (s.aiReferralEvents.some((x) => x.id === id)) return {};
+          const created: AiReferralEvent = {
+            id,
+            brandId: ev.brandId,
+            sourceEngine: ev.sourceEngine,
+            referrerDomain: ev.referrerDomain,
+            landingPath: ev.landingPath,
+            visitorHash: ev.visitorHash,
+            createdAt: ev.createdAt || new Date().toISOString(),
+          };
+          return { aiReferralEvents: [created, ...s.aiReferralEvents].slice(0, 500) };
+        }),
+
+      mergeAiReferralEvents: (events) =>
+        set((s) => {
+          if (!Array.isArray(events) || events.length === 0) return {};
+          const existing = new Set(s.aiReferralEvents.map((e) => e.id));
+          const incoming = events.filter((e) => e && e.id && !existing.has(e.id));
+          if (incoming.length === 0) return {};
+          const combined = [...incoming, ...s.aiReferralEvents]
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            .slice(0, 500);
+          return { aiReferralEvents: combined };
+        }),
+
+      saveReputationCommentRound: (reputationId, round) =>
+        set((s) => ({
+          reputationCommentRounds: {
+            ...s.reputationCommentRounds,
+            [reputationId]: round,
+          },
+        })),
+
+      mergeCompetitorAlias: (brandId, aliasName, canonicalName) => {
+        const alias = aliasName.trim();
+        const canonical = canonicalName.trim();
+        if (!alias || !canonical || alias === canonical) {
+          return { updatedProbesCount: 0 };
+        }
+        const aliasLower = alias.toLowerCase();
+        let updatedProbesCount = 0;
+        set((s) => {
+          const nextBrands = s.brands.map((b) => {
+            if (b.id !== brandId) return b;
+            const filtered = b.competitors.filter((c) => c.toLowerCase() !== aliasLower);
+            if (!filtered.some((c) => c.toLowerCase() === canonical.toLowerCase())) {
+              filtered.push(canonical);
+            }
+            return { ...b, competitors: filtered, updatedAt: new Date().toISOString() };
+          });
+
+          const nextProbes = s.probes.map((p) => {
+            if (p.brandId !== brandId) return p;
+            const hasAlias = p.competitorsMentioned.some(
+              (c) => c.toLowerCase() === aliasLower
+            );
+            if (!hasAlias) return p;
+            updatedProbesCount += 1;
+            const mapped = p.competitorsMentioned.map((c) =>
+              c.toLowerCase() === aliasLower ? canonical : c
+            );
+            return { ...p, competitorsMentioned: [...new Set(mapped)] };
+          });
+
+          return { brands: nextBrands, probes: nextProbes };
+        });
+        return { updatedProbesCount };
+      },
 
       updatePricingPlan: (id, patch) =>
         set((s) => ({
@@ -1193,7 +1361,27 @@ export const useGeoStore = create<GeoState>()(
           creatorInquiries: persisted.creatorInquiries ?? currentState.creatorInquiries,
           distributionGateways: mergedGateways,
           keywordPools: persisted.keywordPools ?? currentState.keywordPools,
-          pricingPlans: persisted.pricingPlans ?? currentState.pricingPlans,
+          marketingReports: persisted.marketingReports ?? currentState.marketingReports,
+          instantReportUsedCount: persisted.instantReportUsedCount ?? currentState.instantReportUsedCount,
+          aiReferralEvents:
+            Array.isArray(persisted.aiReferralEvents) && persisted.aiReferralEvents.length > 0
+              ? persisted.aiReferralEvents
+              : currentState.aiReferralEvents,
+          reputationCommentRounds:
+            persisted.reputationCommentRounds ?? currentState.reputationCommentRounds,
+          pricingPlans: (persisted.pricingPlans ?? currentState.pricingPlans).map((p) => {
+            const def = DEFAULT_PRICING_PLANS.find((d) => d.id === p.id);
+            if (!def) return p;
+            return {
+              ...def,
+              ...p,
+              instantReportQuota: p.instantReportQuota ?? def.instantReportQuota,
+              commentAuditPerRound: p.commentAuditPerRound ?? def.commentAuditPerRound,
+              competitorIdentityPairs: p.competitorIdentityPairs ?? def.competitorIdentityPairs,
+              monthlyReportIncluded: p.monthlyReportIncluded ?? def.monthlyReportIncluded,
+              aiReferralTracking: p.aiReferralTracking ?? def.aiReferralTracking,
+            };
+          }),
           creditPacks: persisted.creditPacks ?? currentState.creditPacks,
           creditCosts: persisted.creditCosts ?? currentState.creditCosts,
           currentPlanId: persisted.currentPlanId ?? currentState.currentPlanId,
@@ -1229,6 +1417,10 @@ export const useGeoStore = create<GeoState>()(
         creatorInquiries: state.creatorInquiries,
         distributionGateways: state.distributionGateways,
         keywordPools: state.keywordPools,
+        marketingReports: state.marketingReports,
+        instantReportUsedCount: state.instantReportUsedCount,
+        aiReferralEvents: state.aiReferralEvents,
+        reputationCommentRounds: state.reputationCommentRounds,
         pricingPlans: state.pricingPlans,
         creditPacks: state.creditPacks,
         creditCosts: state.creditCosts,
