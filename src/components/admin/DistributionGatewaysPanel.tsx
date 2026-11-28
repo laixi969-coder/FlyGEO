@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   Eye,
   EyeOff,
   Loader2,
@@ -87,7 +88,7 @@ export function DistributionGatewaysPanel({
       scope: meta.defaultScope,
       enabled: false,
       isDefault: false,
-      endpointUrl: "",
+      endpointUrl: meta.defaultEndpointUrl || "",
       authMode: meta.defaultAuthMode,
       apiKey: "",
       apiSecret: "",
@@ -99,7 +100,11 @@ export function DistributionGatewaysPanel({
     setExpandedIds((prev) => ({ ...prev, [created.id]: true }));
     setNewName("");
     appendAdminAuditLog("新增 API 网关", `${resolvedName}（${meta.shortLabel}）`);
-    onNotice?.(`已新增网关「${resolvedName}」，填写 URL/密钥并开启启用开关即可生效`);
+    onNotice?.(
+      meta.defaultEndpointUrl
+        ? `已新增网关「${resolvedName}」（已预填默认提交地址），填入密钥并开启启用即可`
+        : `已新增网关「${resolvedName}」，填写 URL/密钥并开启启用开关即可生效`
+    );
   };
 
   const handleTestGateway = async (gw: DistributionGateway) => {
@@ -288,13 +293,26 @@ export function DistributionGatewaysPanel({
                       className={`rounded px-2 py-0.5 text-[10.5px] font-medium ${
                         isLive
                           ? "bg-[var(--up-soft)] text-[var(--up)]"
-                          : hasUrl
-                            ? "bg-[var(--panel-2)] text-[var(--ink-3)]"
-                            : "bg-amber-500/10 text-amber-600"
+                          : hasUrl && !gw.apiKey?.trim() && !isWebhookPreset
+                            ? "bg-amber-500/10 text-amber-600"
+                            : hasUrl
+                              ? "bg-[var(--panel-2)] text-[var(--ink-3)]"
+                              : "bg-amber-500/10 text-amber-600"
                       }`}
                     >
-                      {isLive ? "已启用 · 就绪" : hasUrl ? "已停用" : "待填 API 配置"}
+                      {isLive
+                        ? "已启用 · 就绪"
+                        : hasUrl && !gw.apiKey?.trim() && !isWebhookPreset
+                          ? "地址已预填 · 待填密钥"
+                          : hasUrl
+                            ? "已停用"
+                            : "待填接口地址"}
                     </span>
+                    {hasUrl && !isExpanded && (
+                      <span className="hidden max-w-[280px] truncate font-mono text-[10.5px] text-[var(--ink-3)] xl:inline">
+                        {gw.endpointUrl}
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -443,9 +461,22 @@ export function DistributionGatewaysPanel({
                       )}
 
                       <label className="block space-y-1 md:col-span-2 lg:col-span-3">
-                        <span className="font-medium text-[var(--ink-2)]">
-                          {meta.endpointLabel}
-                        </span>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium text-[var(--ink-2)]">
+                            {meta.endpointLabel}
+                          </span>
+                          {meta.officialPortalUrl && (
+                            <a
+                              href={meta.officialPortalUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] hover:underline"
+                            >
+                              <span>打开官网 / 文档获取密钥</span>
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
+                        </div>
                         <input
                           value={gw.endpointUrl}
                           onChange={(e) =>

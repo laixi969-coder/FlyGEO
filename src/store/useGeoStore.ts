@@ -1161,9 +1161,18 @@ export const useGeoStore = create<GeoState>()(
         if (persistedGateways.length === 0) {
           mergedGateways = currentState.distributionGateways;
         } else {
-          const cleaned = persistedGateways.filter(
-            (g) => !(g.id === "gw-cn-pr-main" && !g.endpointUrl?.trim() && !g.apiKey?.trim())
-          );
+          const defaultMap = new Map(DEFAULT_DISTRIBUTION_GATEWAYS.map((d) => [d.id, d]));
+          const cleaned = persistedGateways
+            .filter(
+              (g) => !(g.id === "gw-cn-pr-main" && !g.endpointUrl?.trim() && !g.apiKey?.trim())
+            )
+            .map((g) => {
+              const def = defaultMap.get(g.id);
+              if (def && !g.endpointUrl?.trim() && def.endpointUrl) {
+                return { ...g, endpointUrl: def.endpointUrl };
+              }
+              return g;
+            });
           const existingIds = new Set(cleaned.map((g) => g.id));
           const missingDefaults = DEFAULT_DISTRIBUTION_GATEWAYS.filter(
             (def) => !existingIds.has(def.id)
