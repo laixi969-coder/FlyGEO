@@ -327,6 +327,72 @@ export interface CreatorInquiry {
   createdAt: string;
 }
 
+export interface PricingPlan {
+  id: string;
+  name: string;
+  market: MarketScope;
+  badge?: string;
+  monthlyPrice: number;
+  quarterlyPrice: number;
+  annualPrice: number;
+  engineLimit: number;
+  siteAuditPagesPerMonth: number;
+  includedCredits: number;
+  highlighted?: boolean;
+  enabled: boolean;
+  features: string[];
+}
+
+export interface CreditPack {
+  id: string;
+  name: string;
+  credits: number;
+  priceYuan: number;
+  bonusCredits: number;
+  enabled: boolean;
+}
+
+export interface CreditCostConfig {
+  probePerCall: number;
+  articleGeneration: number;
+  articleVerification: number;
+  keywordLiveScan: number;
+}
+
+export interface InboxMessage {
+  id: string;
+  category: "风险预警" | "探测完成" | "发稿动态" | "系统公告";
+  title: string;
+  body: string;
+  read: boolean;
+  createdAt: string;
+  href?: string;
+}
+
+export interface AdminTenantRecord {
+  id: string;
+  email: string;
+  companyName: string;
+  planId: string;
+  credits: number;
+  status: "active" | "suspended";
+  createdAt: string;
+}
+
+export interface AdminAuditEntry {
+  id: string;
+  actor: string;
+  action: string;
+  detail: string;
+  createdAt: string;
+}
+
+export interface AdminAuthState {
+  superAdminEmail: string;
+  passwordSalt: string;
+  passwordHash: string; // Salted SHA-256 hex; empty until first-time setup
+}
+
 export interface GeoArticle {
   id: string;
   brandId: string;

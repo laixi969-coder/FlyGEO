@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { useGeoStore } from "@/store/useGeoStore";
-import { CURATED_MEDIA_CHANNELS } from "@/data/mediaChannels";
 import type { MediaChannel } from "@/types/geo";
 
 export default function MediaDistributionPage() {
@@ -24,6 +23,7 @@ export default function MediaDistributionPage() {
     probes,
     articles,
     integrations,
+    mediaChannels,
     mediaOrders,
     addMediaOrder,
     updateMediaOrder,
@@ -66,7 +66,7 @@ export default function MediaDistributionPage() {
   }, [brandProbes]);
 
   const filteredChannels = useMemo(() => {
-    return CURATED_MEDIA_CHANNELS.filter((ch) => {
+    return mediaChannels.filter((ch) => {
       if (typeFilter !== "全部" && ch.channelType !== typeFilter) return false;
       if (backlinkOnly && !ch.allowsBacklink) return false;
       if (ch.priceYuan > maxPrice) return false;
@@ -78,7 +78,7 @@ export default function MediaDistributionPage() {
       if (bWeakHits !== aWeakHits) return bWeakHits - aWeakHits;
       return b.indexRate - a.indexRate;
     });
-  }, [typeFilter, engineFilter, backlinkOnly, maxPrice, weakEngines]);
+  }, [mediaChannels, typeFilter, engineFilter, backlinkOnly, maxPrice, weakEngines]);
 
   const handleSubmitOrder = async () => {
     if (!brand || !selectedChannel) return;

@@ -6,9 +6,11 @@ import { usePathname } from "next/navigation";
 import {
   Activity,
   BarChart3,
+  Bell,
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
+  CreditCard,
   Database,
   FilePenLine,
   Flame,
@@ -22,8 +24,10 @@ import {
   PanelLeftOpen,
   Plus,
   Radar,
+  ShieldCheck,
   SlidersHorizontal,
   Users,
+  Wallet,
   X,
 } from "lucide-react";
 import { useGeoStore, type UiTheme } from "@/store/useGeoStore";
@@ -102,6 +106,15 @@ const NAV_GROUPS = [
       { href: "/library", label: "品牌事实卡", icon: Database },
       { href: "/skills", label: "GEO 技能库", icon: SlidersHorizontal },
       { href: "/new-brand", label: "品牌建档顾问", icon: BookOpen },
+    ],
+  },
+  {
+    label: "管理与账单",
+    items: [
+      { href: "/pricing", label: "价格与套餐", icon: CreditCard },
+      { href: "/account", label: "账户与账单", icon: Wallet },
+      { href: "/inbox", label: "消息中心", icon: Bell },
+      { href: "/admin", label: "超级管理后台", icon: ShieldCheck },
     ],
   },
 ];

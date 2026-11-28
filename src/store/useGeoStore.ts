@@ -4,17 +4,25 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type {
   ActionItem,
+  AdminAuditEntry,
+  AdminAuthState,
+  AdminTenantRecord,
   ArticleVerification,
   BrandFactCard,
   BrandProfile,
   CreatorInquiry,
+  CreditCostConfig,
+  CreditPack,
   ExternalIntegrationsConfig,
   GeoArticle,
   GeoSkill,
   HumanAnswerReview,
+  InboxMessage,
   MediaAccount,
+  MediaChannel,
   MediaOrder,
   MonitorPrompt,
+  PricingPlan,
   ProbeResult,
   PromptTier,
   ReputationItem,
@@ -23,6 +31,15 @@ import type {
 } from "@/types/geo";
 import { DEFAULT_TEXT_ENGINES } from "@/data/engines";
 import { OFFICIAL_GEO_SKILLS } from "@/data/skills";
+import { CURATED_MEDIA_CHANNELS } from "@/data/mediaChannels";
+import {
+  DEFAULT_ADMIN_TENANTS,
+  DEFAULT_CREDIT_COSTS,
+  DEFAULT_CREDIT_PACKS,
+  DEFAULT_INBOX_MESSAGES,
+  DEFAULT_PRICING_PLANS,
+  SUPER_ADMIN_EMAIL,
+} from "@/data/pricing";
 
 function uid(prefix: string) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -445,9 +462,20 @@ export interface GeoState {
   customSkills: GeoSkill[];
   skillUsageOverrides: Record<string, number>;
   mediaAccounts: MediaAccount[];
+  mediaChannels: MediaChannel[];
   mediaOrders: MediaOrder[];
   creatorInquiries: CreatorInquiry[];
   keywordPools: Record<string, BrandKeywordPool>;
+
+  pricingPlans: PricingPlan[];
+  creditPacks: CreditPack[];
+  creditCosts: CreditCostConfig;
+  currentPlanId: string;
+  currentUserCredits: number;
+  inboxMessages: InboxMessage[];
+  adminAuth: AdminAuthState;
+  adminTenants: AdminTenantRecord[];
+  adminAuditLogs: AdminAuditEntry[];
 
   setUiTheme: (theme: UiTheme) => void;
   setSidebarCollapsed: (v: boolean) => void;
@@ -459,6 +487,10 @@ export interface GeoState {
   addMediaAccount: (acc: Omit<MediaAccount, "id" | "createdAt">) => void;
   deleteMediaAccount: (id: string) => void;
 
+  updateMediaChannel: (id: string, patch: Partial<MediaChannel>) => void;
+  addMediaChannel: (ch: Omit<MediaChannel, "id">) => void;
+  deleteMediaChannel: (id: string) => void;
+
   addMediaOrder: (order: Omit<MediaOrder, "id" | "createdAt">) => MediaOrder;
   updateMediaOrder: (id: string, patch: Partial<MediaOrder>) => void;
   deleteMediaOrder: (id: string) => void;
@@ -468,6 +500,22 @@ export interface GeoState {
   deleteCreatorInquiry: (id: string) => void;
 
   updateKeywordPool: (brandId: string, pool: BrandKeywordPool) => void;
+
+  updatePricingPlan: (id: string, patch: Partial<PricingPlan>) => void;
+  resetPricingDefaults: () => void;
+  updateCreditPack: (id: string, patch: Partial<CreditPack>) => void;
+  updateCreditCosts: (patch: Partial<CreditCostConfig>) => void;
+  setCurrentPlanId: (id: string) => void;
+  adjustCurrentUserCredits: (delta: number) => void;
+
+  addInboxMessage: (msg: Omit<InboxMessage, "id" | "createdAt" | "read">) => void;
+  markInboxRead: (id: string) => void;
+  markAllInboxRead: () => void;
+
+  setAdminCredentials: (salt: string, hash: string) => void;
+  updateAdminTenant: (id: string, patch: Partial<AdminTenantRecord>) => void;
+  addAdminTenant: (tenant: Omit<AdminTenantRecord, "id" | "createdAt">) => void;
+  appendAdminAuditLog: (action: string, detail: string, actor?: string) => void;
 
   setActiveBrandId: (id: string) => void;
   addBrand: (brand: Omit<BrandProfile, "id" | "createdAt" | "updatedAt">) => BrandProfile;
@@ -540,9 +588,24 @@ export const useGeoStore = create<GeoState>()(
       customSkills: [],
       skillUsageOverrides: {},
       mediaAccounts: [],
+      mediaChannels: CURATED_MEDIA_CHANNELS,
       mediaOrders: [],
       creatorInquiries: [],
       keywordPools: DEFAULT_KEYWORD_POOLS,
+
+      pricingPlans: DEFAULT_PRICING_PLANS,
+      creditPacks: DEFAULT_CREDIT_PACKS,
+      creditCosts: DEFAULT_CREDIT_COSTS,
+      currentPlanId: "cn-pro",
+      currentUserCredits: 12000,
+      inboxMessages: DEFAULT_INBOX_MESSAGES,
+      adminAuth: {
+        superAdminEmail: SUPER_ADMIN_EMAIL,
+        passwordSalt: "",
+        passwordHash: "",
+      },
+      adminTenants: DEFAULT_ADMIN_TENANTS,
+      adminAuditLogs: [],
 
       setUiTheme: (theme) => {
         if (typeof document !== "undefined") {
@@ -580,6 +643,21 @@ export const useGeoStore = create<GeoState>()(
       deleteMediaAccount: (id) =>
         set((s) => ({
           mediaAccounts: s.mediaAccounts.filter((a) => a.id !== id),
+        })),
+
+      updateMediaChannel: (id, patch) =>
+        set((s) => ({
+          mediaChannels: s.mediaChannels.map((ch) => (ch.id === id ? { ...ch, ...patch } : ch)),
+        })),
+
+      addMediaChannel: (ch) =>
+        set((s) => ({
+          mediaChannels: [{ ...ch, id: uid("ch") }, ...s.mediaChannels],
+        })),
+
+      deleteMediaChannel: (id) =>
+        set((s) => ({
+          mediaChannels: s.mediaChannels.filter((ch) => ch.id !== id),
         })),
 
       addMediaOrder: (order) => {
@@ -625,6 +703,83 @@ export const useGeoStore = create<GeoState>()(
       updateKeywordPool: (brandId, pool) =>
         set((s) => ({
           keywordPools: { ...s.keywordPools, [brandId]: pool },
+        })),
+
+      updatePricingPlan: (id, patch) =>
+        set((s) => ({
+          pricingPlans: s.pricingPlans.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+        })),
+
+      resetPricingDefaults: () =>
+        set({
+          pricingPlans: DEFAULT_PRICING_PLANS,
+          creditPacks: DEFAULT_CREDIT_PACKS,
+          creditCosts: DEFAULT_CREDIT_COSTS,
+        }),
+
+      updateCreditPack: (id, patch) =>
+        set((s) => ({
+          creditPacks: s.creditPacks.map((pk) => (pk.id === id ? { ...pk, ...patch } : pk)),
+        })),
+
+      updateCreditCosts: (patch) =>
+        set((s) => ({
+          creditCosts: { ...s.creditCosts, ...patch },
+        })),
+
+      setCurrentPlanId: (id) => set({ currentPlanId: id }),
+
+      adjustCurrentUserCredits: (delta) =>
+        set((s) => ({
+          currentUserCredits: Math.max(0, s.currentUserCredits + delta),
+        })),
+
+      addInboxMessage: (msg) =>
+        set((s) => ({
+          inboxMessages: [
+            { ...msg, id: uid("msg"), read: false, createdAt: new Date().toISOString() },
+            ...s.inboxMessages,
+          ],
+        })),
+
+      markInboxRead: (id) =>
+        set((s) => ({
+          inboxMessages: s.inboxMessages.map((m) => (m.id === id ? { ...m, read: true } : m)),
+        })),
+
+      markAllInboxRead: () =>
+        set((s) => ({
+          inboxMessages: s.inboxMessages.map((m) => ({ ...m, read: true })),
+        })),
+
+      setAdminCredentials: (passwordSalt, passwordHash) =>
+        set((s) => ({
+          adminAuth: {
+            superAdminEmail: s.adminAuth.superAdminEmail || SUPER_ADMIN_EMAIL,
+            passwordSalt,
+            passwordHash,
+          },
+        })),
+
+      updateAdminTenant: (id, patch) =>
+        set((s) => ({
+          adminTenants: s.adminTenants.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+        })),
+
+      addAdminTenant: (tenant) =>
+        set((s) => ({
+          adminTenants: [
+            { ...tenant, id: uid("usr"), createdAt: new Date().toISOString() },
+            ...s.adminTenants,
+          ],
+        })),
+
+      appendAdminAuditLog: (action, detail, actor = SUPER_ADMIN_EMAIL) =>
+        set((s) => ({
+          adminAuditLogs: [
+            { id: uid("aud"), actor, action, detail, createdAt: new Date().toISOString() },
+            ...s.adminAuditLogs,
+          ].slice(0, 100),
         })),
 
       setActiveBrandId: (id) => set({ activeBrandId: id }),
@@ -959,9 +1114,23 @@ export const useGeoStore = create<GeoState>()(
           actionItems: persisted.actionItems ?? currentState.actionItems,
           siteAudits: persisted.siteAudits ?? currentState.siteAudits,
           mediaAccounts: persisted.mediaAccounts ?? currentState.mediaAccounts,
+          mediaChannels: persisted.mediaChannels ?? currentState.mediaChannels,
           mediaOrders: persisted.mediaOrders ?? currentState.mediaOrders,
           creatorInquiries: persisted.creatorInquiries ?? currentState.creatorInquiries,
           keywordPools: persisted.keywordPools ?? currentState.keywordPools,
+          pricingPlans: persisted.pricingPlans ?? currentState.pricingPlans,
+          creditPacks: persisted.creditPacks ?? currentState.creditPacks,
+          creditCosts: persisted.creditCosts ?? currentState.creditCosts,
+          currentPlanId: persisted.currentPlanId ?? currentState.currentPlanId,
+          currentUserCredits: persisted.currentUserCredits ?? currentState.currentUserCredits,
+          inboxMessages: persisted.inboxMessages ?? currentState.inboxMessages,
+          adminAuth: {
+            superAdminEmail: SUPER_ADMIN_EMAIL,
+            passwordSalt: persisted.adminAuth?.passwordSalt || "",
+            passwordHash: persisted.adminAuth?.passwordHash || "",
+          },
+          adminTenants: persisted.adminTenants ?? currentState.adminTenants,
+          adminAuditLogs: persisted.adminAuditLogs ?? currentState.adminAuditLogs,
         };
       },
       partialize: (state) => ({
@@ -980,9 +1149,19 @@ export const useGeoStore = create<GeoState>()(
         customSkills: state.customSkills,
         skillUsageOverrides: state.skillUsageOverrides,
         mediaAccounts: state.mediaAccounts,
+        mediaChannels: state.mediaChannels,
         mediaOrders: state.mediaOrders,
         creatorInquiries: state.creatorInquiries,
         keywordPools: state.keywordPools,
+        pricingPlans: state.pricingPlans,
+        creditPacks: state.creditPacks,
+        creditCosts: state.creditCosts,
+        currentPlanId: state.currentPlanId,
+        currentUserCredits: state.currentUserCredits,
+        inboxMessages: state.inboxMessages,
+        adminAuth: state.adminAuth,
+        adminTenants: state.adminTenants,
+        adminAuditLogs: state.adminAuditLogs,
       }),
     }
   )
