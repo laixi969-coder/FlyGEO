@@ -1,0 +1,989 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { Check, Copy, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
+import { GeoShell } from "@/components/shell/GeoShell";
+import { useGeoStore } from "@/store/useGeoStore";
+import type { BrandArchive, BrandFactCard, FactCardNumber } from "@/types/geo";
+
+function emptyArchive(): BrandArchive {
+  return {
+    legalEntity: "",
+    products: [],
+    faqs: [],
+    people: [],
+    credentials: [],
+    cases: [],
+  };
+}
+
+function emptyFactCard(): BrandFactCard {
+  return {
+    definition: "",
+    advantages: "",
+    suitableFor: "",
+    notSuitableFor: "",
+    keyNumbers: [],
+    forbiddenWords: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export default function LibraryPage() {
+  const {
+    brands,
+    activeBrandId,
+    probes,
+    articles,
+    engines,
+    primaryEngineId,
+    updateBrand,
+    updateFactCard,
+  } = useGeoStore();
+
+  const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+  const brandProbes = probes.filter((p) => p.brandId === brand?.id);
+  const brandArticles = articles.filter((a) => a.brandId === brand?.id);
+  const primaryEngine = engines.find((e) => e.id === primaryEngineId) || engines[0];
+
+  const [tab, setTab] = useState<"fact-card" | "archive">("fact-card");
+  const [card, setCard] = useState<BrandFactCard>(brand?.factCard || emptyFactCard());
+  const [archive, setArchive] = useState<BrandArchive>(brand?.archive || emptyArchive());
+  const [newProd, setNewProd] = useState({ name: "", targetCustomer: "", description: "" });
+  const [newFaq, setNewFaq] = useState({ question: "", answer: "" });
+  const [newPerson, setNewPerson] = useState({ name: "", role: "", bio: "" });
+  const [newCred, setNewCred] = useState({ title: "", validUntil: "2028-12" });
+  const [newCase, setNewCase] = useState({ client: "", outcome: "" });
+  const [newNum, setNewNum] = useState({
+    label: "",
+    value: "",
+    source: "",
+    asOf: new Date().toISOString().slice(0, 7),
+  });
+  const [newForbidden, setNewForbidden] = useState("");
+  const [drafting, setDrafting] = useState(false);
+  const [savedFlash, setSavedFlash] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCard(brand?.factCard || emptyFactCard());
+    setArchive(brand?.archive || emptyArchive());
+    setErrorMsg(null);
+  }, [brand?.id, brand?.factCard, brand?.archive]);
+
+  const discoveredCompetitors = useMemo(() => {
+    const existing = new Set((brand?.competitors || []).map((c) => c.toLowerCase()));
+    const found = new Set<string>();
+    for (const p of brandProbes) {
+      for (const c of p.competitorsMentioned) {
+        if (c && !existing.has(c.toLowerCase())) found.add(c);
+      }
+    }
+    return [...found];
+  }, [brand?.competitors, brandProbes]);
+
+  const archiveBlockCount = useMemo(() => {
+    if (!brand) return 0;
+    let c = 0;
+    if (brand.name && archive.legalEntity) c += 1;
+    if (archive.products.length > 0) c += 1;
+    if (archive.faqs.length > 0) c += 1;
+    if (archive.people.length > 0) c += 1;
+    if (archive.credentials.length > 0) c += 1;
+    if (archive.cases.length > 0) c += 1;
+    if (brand.competitors.length > 0) c += 1;
+    return c;
+  }, [brand, archive]);
+
+  // 5-item Fact Card completion count (mirrors PilotAI 0/5)
+  const factCompletion = useMemo(() => {
+    let count = 0;
+    if (card.definition.trim()) count += 1;
+    if (card.keyNumbers.length > 0) count += 1;
+    if (card.suitableFor.trim()) count += 1;
+    if (card.notSuitableFor.trim()) count += 1;
+    if (card.forbiddenWords.length > 0) count += 1;
+    return count;
+  }, [card]);
+
+  const knowledgePercent = useMemo(() => {
+    if (!brand) return 0;
+    const factPart = (factCompletion / 5) * 55;
+    const profilePart =
+      ((brand.name ? 1 : 0) +
+        (brand.categories.length > 0 ? 1 : 0) +
+        (brand.competitors.length > 0 ? 1 : 0) +
+        (brand.summary ? 1 : 0)) /
+      4 *
+      25;
+    const sourcePart = Math.min(1, brand.sources.length / 2) * 10;
+    const assetPart = Math.min(1, brandArticles.filter((a) => a.publishedUrl).length / 1) * 10;
+    return Math.round(factPart + profilePart + sourcePart + assetPart);
+  }, [brand, factCompletion, brandArticles]);
+
+  const aiDataUnitJsonLd = useMemo(() => {
+    if (!brand) return "";
+    return JSON.stringify(
+      {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        name: brand.name,
+        alternateName: brand.aliases,
+        url: brand.website || undefined,
+        description: card.definition || brand.summary,
+        areaServed: brand.region,
+        knowsAbout: brand.categories,
+        additionalProperty: card.keyNumbers.map((n) => ({
+          "@type": "PropertyValue",
+          name: n.label,
+          value: n.value,
+          description: `${n.source} (${n.asOf})`,
+        })),
+      },
+      null,
+      2
+    );
+  }, [brand, card]);
+
+  const aiDataUnitLlms = useMemo(() => {
+    if (!brand) return "";
+    const nums = card.keyNumbers
+      .map((n) => `- ${n.label}: ${n.value} (${n.source}, ${n.asOf})`)
+      .join("\n");
+    return `# ${brand.name}\n> ${card.definition || brand.summary}\n\n## Verified Numbers\n${nums || "- 待补充"}\n\n## Suitable For\n${card.suitableFor || "待补充"}\n\n## Not Suitable For\n${card.notSuitableFor || "待补充"}`;
+  }, [brand, card]);
+
+  const handleSave = () => {
+    if (!brand) return;
+    updateFactCard(brand.id, card);
+    updateBrand(brand.id, { archive });
+    setSavedFlash(true);
+    setTimeout(() => setSavedFlash(false), 1500);
+  };
+
+  const handleAdvisorDraft = async () => {
+    if (!brand || drafting) return;
+    setDrafting(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/geo/fact-card", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ brand, primaryEngine }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "起草失败");
+      if (data.factCard) {
+        setCard(data.factCard);
+        updateFactCard(brand.id, data.factCard);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "顾问起草失败");
+    } finally {
+      setDrafting(false);
+    }
+  };
+
+  const handleCopy = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1500);
+    } catch {
+      setErrorMsg("剪贴板受限，请手动选中复制");
+    }
+  };
+
+  const handleAddNumber = () => {
+    if (!newNum.label.trim() || !newNum.value.trim()) return;
+    const item: FactCardNumber = {
+      id: `num-${Date.now()}`,
+      label: newNum.label.trim(),
+      value: newNum.value.trim(),
+      source: newNum.source.trim() || "品牌官方口径",
+      asOf: newNum.asOf || new Date().toISOString().slice(0, 7),
+    };
+    const next = { ...card, keyNumbers: [...card.keyNumbers, item] };
+    setCard(next);
+    if (brand) updateFactCard(brand.id, next);
+    setNewNum({
+      label: "",
+      value: "",
+      source: "",
+      asOf: new Date().toISOString().slice(0, 7),
+    });
+  };
+
+  if (!brand) return null;
+
+  return (
+    <GeoShell>
+      <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-[26px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0f172a]">
+              品牌知识库与权威事实卡
+            </h1>
+            <p className="mt-1 text-sm text-[#6b7487]">
+              品牌口径的唯一来源——所有 GEO 稿件均从此事实卡派生，核对台自动校验口径命中与禁用词拦截
+            </p>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={handleAdvisorDraft}
+              disabled={drafting}
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-black/[0.1] bg-white px-3.5 text-xs font-medium text-[#111827] hover:bg-[#f8fafc] disabled:opacity-40"
+            >
+              {drafting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5 text-[#1d4ed8]" strokeWidth={1.5} />
+              )}
+              <span>{drafting ? "顾问整理中" : "由顾问一键补齐事实卡"}</span>
+            </button>
+            <button
+              onClick={handleSave}
+              className="flex h-9 items-center gap-1.5 rounded-lg bg-[#0f172a] px-4 text-xs font-medium text-white hover:bg-[#1e293b]"
+            >
+              {savedFlash ? <Check className="h-3.5 w-3.5" strokeWidth={1.75} /> : null}
+              <span>{savedFlash ? "已保存权威口径" : "保存事实卡"}</span>
+            </button>
+          </div>
+        </div>
+
+        {errorMsg && (
+          <div className="rounded-xl border border-[#fecaca] bg-[#fef2f2] px-4 py-2.5 text-xs text-[#dc2626]">
+            {errorMsg}
+          </div>
+        )}
+
+        {/* Knowledge Base Completion Strip + Tabs */}
+        <section className="rounded-xl border border-black/[0.08] bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <div className="flex items-baseline gap-2.5">
+                <span className="text-xs font-medium text-[#6b7487]">知识库完成度</span>
+                <span className="font-mono text-2xl font-medium text-[#0f172a] tabular-nums">
+                  {knowledgePercent}%
+                </span>
+              </div>
+              <div className="inline-flex rounded-lg border border-black/[0.08] bg-[#f8fafc] p-0.5 text-xs">
+                <button
+                  onClick={() => setTab("fact-card")}
+                  className={`h-7 rounded-md px-3 font-medium transition-colors duration-150 ${
+                    tab === "fact-card" ? "bg-[#0f172a] text-white" : "text-[#4b5565]"
+                  }`}
+                >
+                  品牌事实卡（{factCompletion}/5）
+                </button>
+                <button
+                  onClick={() => setTab("archive")}
+                  className={`h-7 rounded-md px-3 font-medium transition-colors duration-150 ${
+                    tab === "archive" ? "bg-[#0f172a] text-white" : "text-[#4b5565]"
+                  }`}
+                >
+                  品牌档案 7 块（{archiveBlockCount}/7）
+                </button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#4b5565]">
+              <span className="rounded-md bg-[#f8fafc] px-2.5 py-1 font-mono">
+                {brand.sources.length} 份资料来源
+              </span>
+              <span className="text-[#94a3b8]">→</span>
+              <span className="rounded-md bg-[#f8fafc] px-2.5 py-1 font-mono">
+                {brandArticles.filter((a) => a.publishedUrl).length} 篇已发布资产
+              </span>
+              <Link
+                href="/content"
+                className="ml-2 font-medium text-[#1d4ed8] hover:underline"
+              >
+                用此知识库写 GEO 稿件 →
+              </Link>
+            </div>
+          </div>
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#eceff4]">
+            <div
+              className="h-full rounded-full bg-[#1d4ed8] transition-[width] duration-300"
+              style={{ width: `${Math.max(knowledgePercent, 4)}%` }}
+            />
+          </div>
+        </section>
+
+        {tab === "archive" ? (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            {/* 1. Brand Identity & Legal Entity */}
+            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 text-xs">
+              <h2 className="text-sm font-medium text-[#0f172a]">1. 品牌身份与登记主体</h2>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block space-y-1">
+                  <span className="text-[#6b7487]">官方登记主体</span>
+                  <input
+                    value={archive.legalEntity || ""}
+                    onChange={(e) => setArchive({ ...archive, legalEntity: e.target.value })}
+                    placeholder="工商注册公司全称"
+                    className="h-8 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none focus:border-[#1d4ed8]"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[#6b7487]">官方网站</span>
+                  <input
+                    value={brand.website}
+                    onChange={(e) => updateBrand(brand.id, { website: e.target.value })}
+                    placeholder="https://example.com"
+                    className="h-8 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 font-mono outline-none focus:border-[#1d4ed8]"
+                  />
+                </label>
+              </div>
+              <div className="text-[11px] text-[#6b7487]">
+                别名写法：{brand.aliases.join("、") || "暂无"} · 服务地域：{brand.region}
+              </div>
+            </section>
+
+            {/* 2. Products & Services */}
+            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 text-xs">
+              <h2 className="text-sm font-medium text-[#0f172a]">
+                2. 产品与服务（{archive.products.length}）
+              </h2>
+              <div className="space-y-2">
+                {archive.products.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-start justify-between gap-2 rounded-lg border border-black/[0.06] bg-[#fafbfc] p-3"
+                  >
+                    <div>
+                      <div className="font-medium text-[#0f172a]">{p.name}</div>
+                      <div className="text-[11px] text-[#1d4ed8]">客群：{p.targetCustomer}</div>
+                      <div className="mt-0.5 text-[#4b5565]">{p.description}</div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        const next = {
+                          ...archive,
+                          products: archive.products.filter((x) => x.id !== p.id),
+                        };
+                        setArchive(next);
+                        updateBrand(brand.id, { archive: next });
+                      }}
+                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <input
+                  value={newProd.name}
+                  onChange={(e) => setNewProd({ ...newProd, name: e.target.value })}
+                  placeholder="核心产品/服务名"
+                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                />
+                <input
+                  value={newProd.targetCustomer}
+                  onChange={(e) => setNewProd({ ...newProd, targetCustomer: e.target.value })}
+                  placeholder="适用客群"
+                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                />
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={newProd.description}
+                  onChange={(e) => setNewProd({ ...newProd, description: e.target.value })}
+                  placeholder="核心卖点与规格"
+                  className="h-8 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newProd.name.trim()) return;
+                    const next = {
+                      ...archive,
+                      products: [...archive.products, { id: `prod-${Date.now()}`, ...newProd }],
+                    };
+                    setArchive(next);
+                    updateBrand(brand.id, { archive: next });
+                    setNewProd({ name: "", targetCustomer: "", description: "" });
+                  }}
+                  className="h-8 rounded-lg bg-[#0f172a] px-3 text-white"
+                >
+                  添加
+                </button>
+              </div>
+            </section>
+
+            {/* 3. Canonical FAQs */}
+            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 text-xs">
+              <h2 className="text-sm font-medium text-[#0f172a]">
+                3. 问答口径（{archive.faqs.length}）
+              </h2>
+              <div className="space-y-2">
+                {archive.faqs.map((f) => (
+                  <div
+                    key={f.id}
+                    className="flex items-start justify-between gap-2 rounded-lg border border-black/[0.06] bg-[#fafbfc] p-3"
+                  >
+                    <div>
+                      <div className="font-medium text-[#0f172a]">Q：{f.question}</div>
+                      <div className="mt-1 text-[#4b5565]">A：{f.answer}</div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        const next = { ...archive, faqs: archive.faqs.filter((x) => x.id !== f.id) };
+                        setArchive(next);
+                        updateBrand(brand.id, { archive: next });
+                      }}
+                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <input
+                value={newFaq.question}
+                onChange={(e) => setNewFaq({ ...newFaq, question: e.target.value })}
+                placeholder="客户高频提问"
+                className="h-8 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+              />
+              <div className="flex gap-2">
+                <input
+                  value={newFaq.answer}
+                  onChange={(e) => setNewFaq({ ...newFaq, answer: e.target.value })}
+                  placeholder="官方标准回答"
+                  className="h-8 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newFaq.question.trim() || !newFaq.answer.trim()) return;
+                    const next = {
+                      ...archive,
+                      faqs: [...archive.faqs, { id: `faq-${Date.now()}`, ...newFaq }],
+                    };
+                    setArchive(next);
+                    updateBrand(brand.id, { archive: next });
+                    setNewFaq({ question: "", answer: "" });
+                  }}
+                  className="h-8 rounded-lg bg-[#0f172a] px-3 text-white"
+                >
+                  添加
+                </button>
+              </div>
+            </section>
+
+            {/* 4. People (Founders / Experts) */}
+            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 text-xs">
+              <h2 className="text-sm font-medium text-[#0f172a]">
+                4. 创始人与核心专家（{archive.people.length}）
+              </h2>
+              <div className="space-y-2">
+                {archive.people.map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-start justify-between gap-2 rounded-lg border border-black/[0.06] bg-[#fafbfc] p-3"
+                  >
+                    <div>
+                      <div className="font-medium text-[#0f172a]">
+                        {p.name} · <span className="text-[#1d4ed8]">{p.role}</span>
+                      </div>
+                      <div className="mt-0.5 text-[#4b5565]">{p.bio}</div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        const next = {
+                          ...archive,
+                          people: archive.people.filter((x) => x.id !== p.id),
+                        };
+                        setArchive(next);
+                        updateBrand(brand.id, { archive: next });
+                      }}
+                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  value={newPerson.name}
+                  onChange={(e) => setNewPerson({ ...newPerson, name: e.target.value })}
+                  placeholder="姓名"
+                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                />
+                <input
+                  value={newPerson.role}
+                  onChange={(e) => setNewPerson({ ...newPerson, role: e.target.value })}
+                  placeholder="职务（如：创始人 / 研发总监）"
+                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                />
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={newPerson.bio}
+                  onChange={(e) => setNewPerson({ ...newPerson, bio: e.target.value })}
+                  placeholder="简短背景与专业背书"
+                  className="h-8 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newPerson.name.trim()) return;
+                    const next = {
+                      ...archive,
+                      people: [...archive.people, { id: `ppl-${Date.now()}`, ...newPerson }],
+                    };
+                    setArchive(next);
+                    updateBrand(brand.id, { archive: next });
+                    setNewPerson({ name: "", role: "", bio: "" });
+                  }}
+                  className="h-8 rounded-lg bg-[#0f172a] px-3 text-white"
+                >
+                  添加
+                </button>
+              </div>
+            </section>
+
+            {/* 5. Credentials & Awards */}
+            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 text-xs">
+              <h2 className="text-sm font-medium text-[#0f172a]">
+                5. 荣誉资质与证书（{archive.credentials.length}）
+              </h2>
+              <div className="space-y-2">
+                {archive.credentials.map((c) => (
+                  <div
+                    key={c.id}
+                    className="flex items-center justify-between rounded-lg border border-black/[0.06] bg-[#fafbfc] px-3 py-2"
+                  >
+                    <span>
+                      <strong className="text-[#0f172a]">{c.title}</strong> · 有效期至{" "}
+                      <span className="font-mono">{c.validUntil}</span>
+                    </span>
+                    <button
+                      onClick={() => {
+                        const next = {
+                          ...archive,
+                          credentials: archive.credentials.filter((x) => x.id !== c.id),
+                        };
+                        setArchive(next);
+                        updateBrand(brand.id, { archive: next });
+                      }}
+                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={newCred.title}
+                  onChange={(e) => setNewCred({ ...newCred, title: e.target.value })}
+                  placeholder="高新技术企业 / ISO 认证 / 行业奖项"
+                  className="h-8 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                />
+                <input
+                  value={newCred.validUntil}
+                  onChange={(e) => setNewCred({ ...newCred, validUntil: e.target.value })}
+                  placeholder="YYYY-MM"
+                  className="h-8 w-24 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2 font-mono outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newCred.title.trim()) return;
+                    const next = {
+                      ...archive,
+                      credentials: [...archive.credentials, { id: `cred-${Date.now()}`, ...newCred }],
+                    };
+                    setArchive(next);
+                    updateBrand(brand.id, { archive: next });
+                    setNewCred({ title: "", validUntil: "2028-12" });
+                  }}
+                  className="h-8 rounded-lg bg-[#0f172a] px-3 text-white"
+                >
+                  添加
+                </button>
+              </div>
+            </section>
+
+            {/* 6 & 7. Client Cases + Auto-Discovered Competitors */}
+            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 text-xs">
+              <h2 className="text-sm font-medium text-[#0f172a]">
+                6 & 7. 客户案例（{archive.cases.length}）与探测识别竞品
+              </h2>
+              <div className="space-y-2">
+                {archive.cases.map((cs) => (
+                  <div
+                    key={cs.id}
+                    className="flex items-start justify-between gap-2 rounded-lg border border-black/[0.06] bg-[#fafbfc] p-3"
+                  >
+                    <div>
+                      <div className="font-medium text-[#0f172a]">{cs.client}</div>
+                      <div className="mt-0.5 text-[#4b5565]">{cs.outcome}</div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        const next = { ...archive, cases: archive.cases.filter((x) => x.id !== cs.id) };
+                        setArchive(next);
+                        updateBrand(brand.id, { archive: next });
+                      }}
+                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={newCase.client}
+                  onChange={(e) => setNewCase({ ...newCase, client: e.target.value })}
+                  placeholder="客户行业/称呼"
+                  className="h-8 w-36 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                />
+                <input
+                  value={newCase.outcome}
+                  onChange={(e) => setNewCase({ ...newCase, outcome: e.target.value })}
+                  placeholder="可量化交付成果"
+                  className="h-8 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newCase.client.trim() || !newCase.outcome.trim()) return;
+                    const next = {
+                      ...archive,
+                      cases: [...archive.cases, { id: `case-${Date.now()}`, ...newCase }],
+                    };
+                    setArchive(next);
+                    updateBrand(brand.id, { archive: next });
+                    setNewCase({ client: "", outcome: "" });
+                  }}
+                  className="h-8 rounded-lg bg-[#0f172a] px-3 text-white"
+                >
+                  添加
+                </button>
+              </div>
+
+              <div className="border-t border-black/[0.06] pt-3">
+                <div className="font-medium text-[#0f172a]">
+                  同行竞品（已登记 {brand.competitors.length} 家）
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {brand.competitors.map((c) => (
+                    <span
+                      key={c}
+                      className="rounded bg-[#f1f5f9] px-2 py-0.5 text-[11px] text-[#0f172a]"
+                    >
+                      {c}
+                    </span>
+                  ))}
+                  {discoveredCompetitors.map((dc) => (
+                    <button
+                      key={dc}
+                      onClick={() =>
+                        updateBrand(brand.id, { competitors: [...brand.competitors, dc] })
+                      }
+                      className="rounded border border-dashed border-[#1d4ed8] bg-[#eef2ff] px-2 py-0.5 text-[11px] text-[#1d4ed8]"
+                    >
+                      + 探测发现：{dc}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+          </div>
+        ) : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Left 7 cols: 5-Item Canonical Fact Card Editor */}
+          <div className="space-y-4 lg:col-span-7">
+            {/* 1. Definition & Advantages */}
+            <section className="space-y-4 rounded-xl border border-black/[0.08] bg-white p-5">
+              <div>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-medium text-[#0f172a]">1. 品牌定义句</h2>
+                  <span className="text-[11px] text-[#6b7487]">AI 介绍品牌时直接引用的一句</span>
+                </div>
+                <textarea
+                  rows={2}
+                  value={card.definition}
+                  onChange={(e) => setCard({ ...card, definition: e.target.value })}
+                  placeholder="例：星澜咖啡机是面向 50–250 人企业茶水间的全自动商用现磨咖啡机品牌，主打静音双豆仓与华东 4 小时上门维保。"
+                  className="mt-2 w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-3 text-xs text-[#111827] outline-none focus:border-[#1d4ed8] focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-medium text-[#0f172a]">品牌核心优势（选填）</h2>
+                  <span className="text-[11px] text-[#6b7487]">可验证差异点，避免空泛形容词</span>
+                </div>
+                <textarea
+                  rows={2}
+                  value={card.advantages}
+                  onChange={(e) => setCard({ ...card, advantages: e.target.value })}
+                  placeholder="自建工程师网点、专利/工艺壁垒、独特交付模式等"
+                  className="mt-2 w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-3 text-xs text-[#111827] outline-none focus:border-[#1d4ed8] focus:bg-white"
+                />
+              </div>
+            </section>
+
+            {/* 2. Suitable & Not Suitable */}
+            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5">
+              <div>
+                <h2 className="text-sm font-medium text-[#0f172a]">2 & 3. 适合与不适合</h2>
+                <p className="mt-0.5 text-xs text-[#6b7487]">
+                  边界描述越客观具体，AI 搜索引擎越信任并倾向于在匹配场景中主动推荐
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="block space-y-1.5 text-xs">
+                  <span className="font-medium text-[#15803d]">适合（优先推荐场景）</span>
+                  <textarea
+                    rows={3}
+                    value={card.suitableFor}
+                    onChange={(e) => setCard({ ...card, suitableFor: e.target.value })}
+                    placeholder="明确客群规模、预算档位、区域与核心痛点"
+                    className="w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-2.5 text-xs outline-none focus:border-[#1d4ed8] focus:bg-white"
+                  />
+                </label>
+                <label className="block space-y-1.5 text-xs">
+                  <span className="font-medium text-[#b45309]">不适合（诚实边界）</span>
+                  <textarea
+                    rows={3}
+                    value={card.notSuitableFor}
+                    onChange={(e) => setCard({ ...card, notSuitableFor: e.target.value })}
+                    placeholder="如：超小团队、仅看最低价或暂未覆盖的区域"
+                    className="w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-2.5 text-xs outline-none focus:border-[#1d4ed8] focus:bg-white"
+                  />
+                </label>
+              </div>
+            </section>
+
+            {/* 4. Key Verified Numbers (with Source & As-Of Date) */}
+            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5">
+              <div>
+                <h2 className="text-sm font-medium text-[#0f172a]">
+                  4. 关键数字（{card.keyNumbers.length} 条 · 附出处与口径时间）
+                </h2>
+                <p className="mt-0.5 text-xs text-[#6b7487]">
+                  价格、门店数、交付时效、实测参数等会被 AI 直接复述的数字，附时间便于 AI 判定新旧
+                </p>
+              </div>
+
+              <div className="space-y-2">
+                {card.keyNumbers.map((num) => (
+                  <div
+                    key={num.id}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-black/[0.06] bg-[#fafbfc] px-3.5 py-2.5 text-xs"
+                  >
+                    <div>
+                      <div className="font-medium text-[#0f172a]">
+                        {num.label}：<span className="font-mono text-[#1d4ed8]">{num.value}</span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#6b7487]">
+                        出处：{num.source} · 口径时间 {num.asOf}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = {
+                          ...card,
+                          keyNumbers: card.keyNumbers.filter((x) => x.id !== num.id),
+                        };
+                        setCard(next);
+                        updateFactCard(brand.id, next);
+                      }}
+                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-12">
+                <input
+                  value={newNum.label}
+                  onChange={(e) => setNewNum({ ...newNum, label: e.target.value })}
+                  placeholder="指标名（如：门店数/客单价）"
+                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs outline-none focus:border-[#1d4ed8] sm:col-span-3"
+                />
+                <input
+                  value={newNum.value}
+                  onChange={(e) => setNewNum({ ...newNum, value: e.target.value })}
+                  placeholder="数值（如：¥12–18/杯）"
+                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs outline-none focus:border-[#1d4ed8] sm:col-span-3"
+                />
+                <input
+                  value={newNum.source}
+                  onChange={(e) => setNewNum({ ...newNum, source: e.target.value })}
+                  placeholder="出处（如：2026官方报价）"
+                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs outline-none focus:border-[#1d4ed8] sm:col-span-3"
+                />
+                <input
+                  value={newNum.asOf}
+                  onChange={(e) => setNewNum({ ...newNum, asOf: e.target.value })}
+                  placeholder="YYYY-MM"
+                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2 font-mono text-xs outline-none focus:border-[#1d4ed8] sm:col-span-2"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddNumber}
+                  className="flex h-8 items-center justify-center rounded-lg bg-[#0f172a] text-white hover:bg-[#1e293b] sm:col-span-1"
+                >
+                  <Plus className="h-4 w-4" strokeWidth={1.75} />
+                </button>
+              </div>
+            </section>
+
+            {/* 5. Forbidden Words */}
+            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5">
+              <div>
+                <h2 className="text-sm font-medium text-[#0f172a]">
+                  5. 禁用表达（{card.forbiddenWords.length} 个 · 稿件核对台自动拦截）
+                </h2>
+                <p className="mt-0.5 text-xs text-[#6b7487]">
+                  列入此处的不实承诺、历史过期口径或极限词将在 GEO 撰稿与核对台自动标红拦截
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {card.forbiddenWords.map((w) => (
+                  <span
+                    key={w}
+                    className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#fecaca] bg-[#fef2f2] px-2.5 text-xs text-[#dc2626]"
+                  >
+                    <span>{w}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = {
+                          ...card,
+                          forbiddenWords: card.forbiddenWords.filter((x) => x !== w),
+                        };
+                        setCard(next);
+                        updateFactCard(brand.id, next);
+                      }}
+                      className="hover:opacity-70"
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+                <div className="flex gap-1.5">
+                  <input
+                    value={newForbidden}
+                    onChange={(e) => setNewForbidden(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && newForbidden.trim()) {
+                        e.preventDefault();
+                        const next = {
+                          ...card,
+                          forbiddenWords: [...new Set([...card.forbiddenWords, newForbidden.trim()])],
+                        };
+                        setCard(next);
+                        updateFactCard(brand.id, next);
+                        setNewForbidden("");
+                      }
+                    }}
+                    placeholder="回车添加禁用词"
+                    className="h-7 w-36 rounded-md border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs outline-none focus:border-[#1d4ed8]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newForbidden.trim()) return;
+                      const next = {
+                        ...card,
+                        forbiddenWords: [...new Set([...card.forbiddenWords, newForbidden.trim()])],
+                      };
+                      setCard(next);
+                      updateFactCard(brand.id, next);
+                      setNewForbidden("");
+                    }}
+                    className="h-7 rounded-md border border-black/[0.1] bg-white px-2.5 text-xs text-[#111827] hover:bg-[#f8fafc]"
+                  >
+                    添加
+                  </button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          {/* Right 5 cols: Auto-generated AI Data Unit & Source Archive */}
+          <div className="space-y-4 lg:col-span-5">
+            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-medium text-[#0f172a]">AI 数据单元（自动派生）</h2>
+                  <p className="mt-0.5 text-xs text-[#6b7487]">
+                    仅含已确认事实卡口径，可直接嵌入官网 &lt;head&gt; 或 /llms.txt
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopy("jsonld", aiDataUnitJsonLd)}
+                  className="flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-black/[0.1] px-2.5 text-xs text-[#111827] hover:bg-[#f8fafc]"
+                >
+                  {copiedKey === "jsonld" ? (
+                    <Check className="h-3.5 w-3.5 text-[#16a34a]" strokeWidth={1.75} />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5 text-[#6b7487]" strokeWidth={1.5} />
+                  )}
+                  <span>{copiedKey === "jsonld" ? "已复制" : "复制 JSON-LD"}</span>
+                </button>
+              </div>
+              <pre className="max-h-56 overflow-auto rounded-lg bg-[#0f172a] p-3 font-mono text-[11px] text-[#e2e8f0]">
+                {aiDataUnitJsonLd}
+              </pre>
+
+              <div className="flex items-center justify-between pt-2">
+                <span className="text-xs font-medium text-[#0f172a]">/llms.txt 标准片段</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopy("llms", aiDataUnitLlms)}
+                  className="text-xs text-[#1d4ed8] hover:underline"
+                >
+                  {copiedKey === "llms" ? "已复制 llms.txt" : "复制 llms.txt"}
+                </button>
+              </div>
+              <pre className="max-h-40 overflow-auto rounded-lg border border-black/[0.08] bg-[#f8fafc] p-3 font-mono text-[11px] text-[#111827]">
+                {aiDataUnitLlms}
+              </pre>
+            </section>
+
+            {/* Verified Source Evidence Archive */}
+            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5">
+              <h2 className="text-sm font-medium text-[#0f172a]">
+                核验资料来源存档（{brand.sources.length} 份）
+              </h2>
+              <div className="space-y-2">
+                {brand.sources.map((src) => (
+                  <div
+                    key={src.id}
+                    className="rounded-lg border border-black/[0.06] bg-[#fafbfc] p-3 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-[#0f172a]">{src.label}</span>
+                      <span className="shrink-0 rounded bg-[#f0fdf4] px-1.5 py-0.5 text-[10px] text-[#15803d]">
+                        {src.type} · 已核对
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-[#6b7487]">{src.summary}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        </div>
+        )}
+      </div>
+    </GeoShell>
+  );
+}

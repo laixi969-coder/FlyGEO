@@ -1,0 +1,434 @@
+"use client";
+
+import React, { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { AlertTriangle, Check, Copy, Link2, Loader2, Trash2 } from "lucide-react";
+import { GeoShell } from "@/components/shell/GeoShell";
+import { useGeoStore } from "@/store/useGeoStore";
+import type { GeoArticle, GeoContentPlatform } from "@/types/geo";
+
+const CONTENT_PLATFORMS: GeoContentPlatform[] = [
+  "知乎深度评测",
+  "小红书种草笔记",
+  "权威新闻稿 / 百家号",
+  "微信公众号长文",
+  "官网 FAQ + JSON-LD Schema",
+  "Reddit / Medium 出海评测",
+];
+
+function ContentStudioInner() {
+  const searchParams = useSearchParams();
+  const {
+    brands,
+    activeBrandId,
+    prompts,
+    articles,
+    engines,
+    primaryEngineId,
+    getAllSkills,
+    incrementSkillUsage,
+    addArticle,
+    updateArticle,
+    deleteArticle,
+  } = useGeoStore();
+
+  const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+  const brandPrompts = prompts.filter((p) => p.brandId === brand?.id);
+  const brandArticles = articles.filter((a) => a.brandId === brand?.id);
+  const allSkills = getAllSkills();
+  const primaryEngine = engines.find((e) => e.id === primaryEngineId) || engines[0];
+
+  const [targetPrompt, setTargetPrompt] = useState(brandPrompts[0]?.text || "");
+  const [platform, setPlatform] = useState<GeoContentPlatform>("知乎深度评测");
+  const [skillId, setSkillId] = useState("geo-zhihu-authority");
+  const [extraNotes, setExtraNotes] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [activeArticleId, setActiveArticleId] = useState<string>(brandArticles[0]?.id || "");
+  const [backfillUrl, setBackfillUrl] = useState(brandArticles[0]?.publishedUrl || "");
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    const qPrompt = searchParams.get("prompt");
+    const qPlatform = searchParams.get("platform") as GeoContentPlatform | null;
+    const qSkill = searchParams.get("skill");
+    if (qPrompt) setTargetPrompt(qPrompt);
+    if (qPlatform && CONTENT_PLATFORMS.includes(qPlatform)) setPlatform(qPlatform);
+    if (qSkill) setSkillId(qSkill);
+  }, [searchParams]);
+
+  const activeArticle: GeoArticle | undefined =
+    brandArticles.find((a) => a.id === activeArticleId) || brandArticles[0];
+
+  useEffect(() => {
+    setActiveArticleId(brandArticles[0]?.id || "");
+    if (!searchParams.get("prompt")) {
+      setTargetPrompt(brandPrompts[0]?.text || "");
+    }
+    setErrorMsg(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [brand?.id]);
+
+  useEffect(() => {
+    setBackfillUrl(activeArticle?.publishedUrl || "");
+  }, [activeArticle?.id, activeArticle?.publishedUrl]);
+
+  const handleGenerate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!brand || !targetPrompt.trim() || generating) return;
+    setGenerating(true);
+    setErrorMsg(null);
+    try {
+      const skill = allSkills.find((s) => s.id === skillId) || null;
+      if (skill) incrementSkillUsage(skill.id);
+
+      const res = await fetch("/api/geo/content", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          brand,
+          targetPrompt: targetPrompt.trim(),
+          platform,
+          skill,
+          extraNotes: extraNotes.trim(),
+          primaryEngine,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "生成失败");
+
+      const created = addArticle({
+        brandId: brand.id,
+        title: data.title,
+        targetPrompt: targetPrompt.trim(),
+        platform,
+        skillId: skill?.id,
+        content: data.content,
+        schemaJsonLd: data.schemaJsonLd,
+        complianceIssues: data.complianceIssues || [],
+        factCardHits: data.factCardHits || [],
+        forbiddenHits: data.forbiddenHits || [],
+        status: "draft",
+        providerMode: data.providerMode,
+        modelUsed: data.modelUsed,
+      });
+      setActiveArticleId(created.id);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "稿件生成失败，请检查模型配置");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleCopy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setErrorMsg("当前环境限制剪贴板写入，请手动选中复制");
+    }
+  };
+
+  return (
+    <GeoShell>
+      <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
+        <div>
+          <h1 className="text-[26px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0f172a]">
+            GEO 稿件工坊与发布回填闭环
+          </h1>
+          <p className="mt-1 text-sm text-[#6b7487]">
+            按目标信源平台规则生成高引用结构化稿件，自动扫描广告法极限词，发布后回填链接闭环追踪
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Left Composer */}
+          <form
+            onSubmit={handleGenerate}
+            className="space-y-4 rounded-xl border border-black/[0.08] bg-white p-5 lg:col-span-5"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-medium text-[#0f172a]">生成新 GEO 稿件</h2>
+              <span className="font-mono text-[11px] text-[#6b7487]">
+                引擎：{primaryEngine.shortName}
+              </span>
+            </div>
+
+            <label className="block space-y-1.5 text-xs">
+              <span className="font-medium text-[#111827]">目标攻克问句</span>
+              <textarea
+                required
+                rows={2}
+                value={targetPrompt}
+                onChange={(e) => setTargetPrompt(e.target.value)}
+                placeholder="输入希望提升 AI 排名的具体消费者问句"
+                className="w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-2.5 text-xs text-[#111827] outline-none focus:border-[#1d4ed8] focus:bg-white"
+              />
+              {brandPrompts.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {brandPrompts.slice(0, 3).map((p) => (
+                    <button
+                      type="button"
+                      key={p.id}
+                      onClick={() => setTargetPrompt(p.text)}
+                      className="max-w-full truncate rounded bg-[#f1f5f9] px-2 py-0.5 text-[11px] text-[#4b5565] hover:bg-[#eef2ff] hover:text-[#1d4ed8]"
+                    >
+                      {p.text}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </label>
+
+            <label className="block space-y-1.5 text-xs">
+              <span className="font-medium text-[#111827]">发布目标平台</span>
+              <select
+                value={platform}
+                onChange={(e) => setPlatform(e.target.value as GeoContentPlatform)}
+                className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs text-[#111827] outline-none focus:border-[#1d4ed8]"
+              >
+                {CONTENT_PLATFORMS.map((pl) => (
+                  <option key={pl} value={pl}>
+                    {pl}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block space-y-1.5 text-xs">
+              <span className="font-medium text-[#111827]">挂载 GEO Skill 规范</span>
+              <select
+                value={skillId}
+                onChange={(e) => setSkillId(e.target.value)}
+                className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs text-[#111827] outline-none focus:border-[#1d4ed8]"
+              >
+                {allSkills.map((sk) => (
+                  <option key={sk.id} value={sk.id}>
+                    [{sk.category}] {sk.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block space-y-1.5 text-xs">
+              <span className="font-medium text-[#111827]">补充数据 / 实测卖点（可选）</span>
+              <textarea
+                rows={3}
+                value={extraNotes}
+                onChange={(e) => setExtraNotes(e.target.value)}
+                placeholder="例如：质检报告编号、具体实测参数、价格区间或真实案例数据"
+                className="w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-2.5 text-xs text-[#111827] outline-none focus:border-[#1d4ed8] focus:bg-white"
+              />
+            </label>
+
+            {errorMsg && (
+              <div className="rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-xs text-[#dc2626]">
+                {errorMsg}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={generating || !targetPrompt.trim()}
+              className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#0f172a] text-xs font-medium text-white transition-colors duration-150 hover:bg-[#1e293b] disabled:opacity-40"
+            >
+              {generating ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} /> : null}
+              <span>{generating ? "生成结构化 GEO 稿件中" : "生成适配稿件与合规自检"}</span>
+            </button>
+
+            {/* Saved Articles Selector */}
+            <div className="border-t border-black/[0.06] pt-4">
+              <div className="mb-2 text-xs font-medium text-[#4b5565]">
+                稿件库（{brandArticles.length}）
+              </div>
+              <div className="max-h-60 space-y-1.5 overflow-y-auto">
+                {brandArticles.map((art) => (
+                  <div
+                    key={art.id}
+                    onClick={() => {
+                      setActiveArticleId(art.id);
+                      setBackfillUrl(art.publishedUrl || "");
+                    }}
+                    className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border p-2.5 text-xs transition-colors duration-150 ${
+                      activeArticle?.id === art.id
+                        ? "border-[#1d4ed8] bg-[#eef2ff]"
+                        : "border-black/[0.06] bg-[#fafbfc] hover:bg-white"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-[#0f172a]">{art.title}</div>
+                      <div className="mt-0.5 text-[11px] text-[#6b7487]">
+                        {art.platform} ·{" "}
+                        {art.status === "published"
+                          ? "已发布回填"
+                          : art.status === "indexed"
+                            ? "AI 已收录"
+                            : "草稿"}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteArticle(art.id);
+                      }}
+                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </form>
+
+          {/* Right Preview, Compliance & Link Backfill */}
+          <section className="flex flex-col rounded-xl border border-black/[0.08] bg-white p-6 lg:col-span-7">
+            {!activeArticle ? (
+              <div className="flex flex-1 items-center justify-center py-20 text-xs text-[#6b7487]">
+                在左侧选择问句与平台，生成你的第一篇 GEO 优化稿件
+              </div>
+            ) : (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-black/[0.06] pb-4">
+                  <div>
+                    <div className="flex items-center gap-2 text-xs text-[#6b7487]">
+                      <span>{activeArticle.platform}</span>
+                      <span>·</span>
+                      <span className="font-mono">{activeArticle.modelUsed}</span>
+                    </div>
+                    <h2 className="mt-1 text-base font-semibold text-[#0f172a]">
+                      {activeArticle.title}
+                    </h2>
+                  </div>
+                  <button
+                    onClick={() => handleCopy(`${activeArticle.title}\n\n${activeArticle.content}`)}
+                    className="flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.1] px-3 text-xs font-medium text-[#111827] hover:bg-[#f8fafc]"
+                  >
+                    {copied ? (
+                      <Check className="h-3.5 w-3.5 text-[#16a34a]" strokeWidth={1.75} />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5 text-[#6b7487]" strokeWidth={1.5} />
+                    )}
+                    <span>{copied ? "已复制" : "复制全文"}</span>
+                  </button>
+                </div>
+
+                {/* 核对台：Fact-Card Hits + Forbidden Words + Ad-Law Compliance */}
+                <div className="space-y-2">
+                  {(activeArticle.forbiddenHits?.length || 0) > 0 && (
+                    <div className="rounded-lg border border-[#fecaca] bg-[#fef2f2] p-3 text-xs text-[#dc2626]">
+                      <div className="flex items-center gap-1.5 font-medium">
+                        <AlertTriangle className="h-4 w-4" strokeWidth={1.5} />
+                        <span>核对台拦截：命中「品牌事实卡」禁用表达</span>
+                      </div>
+                      <p className="mt-1">
+                        请修改后再发布：{activeArticle.forbiddenHits?.join("、")}
+                      </p>
+                    </div>
+                  )}
+
+                  {(activeArticle.factCardHits?.length || 0) > 0 && (
+                    <div className="rounded-lg border border-[#dbeafe] bg-[#eff6ff] px-3 py-2 text-xs text-[#1d4ed8]">
+                      <span className="font-medium">事实卡口径已派生：</span>
+                      <span>{activeArticle.factCardHits?.join(" · ")}</span>
+                    </div>
+                  )}
+
+                  {activeArticle.complianceIssues.length > 0 ? (
+                    <div className="rounded-lg border border-[#fde68a] bg-[#fffbeb] p-3 text-xs text-[#b45309]">
+                      <div className="flex items-center gap-1.5 font-medium">
+                        <AlertTriangle className="h-4 w-4" strokeWidth={1.5} />
+                        <span>核对台合规提示（建议发布前替换）</span>
+                      </div>
+                      <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
+                        {activeArticle.complianceIssues.map((iss, i) => (
+                          <li key={i}>{iss}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : (
+                    <div className="rounded-lg bg-[#f0fdf4] px-3 py-2 text-xs text-[#15803d]">
+                      核对台通过：未检测到品牌禁用表达与广告法极限词
+                    </div>
+                  )}
+                </div>
+
+                {/* Article Content */}
+                <div className="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-xl border border-black/[0.08] bg-[#fafbfc] p-4 text-xs leading-relaxed text-[#111827]">
+                  {activeArticle.content}
+                </div>
+
+                {/* Optional JSON-LD Schema */}
+                {activeArticle.schemaJsonLd && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-medium text-[#0f172a]">
+                      <span>JSON-LD Schema 结构化代码（嵌入官网 &lt;head&gt;）</span>
+                      <button
+                        onClick={() => handleCopy(activeArticle.schemaJsonLd || "")}
+                        className="text-[#1d4ed8] hover:underline"
+                      >
+                        复制 Schema
+                      </button>
+                    </div>
+                    <pre className="max-h-44 overflow-auto rounded-lg bg-[#0f172a] p-3 font-mono text-[11px] text-[#e2e8f0]">
+                      {activeArticle.schemaJsonLd}
+                    </pre>
+                  </div>
+                )}
+
+                {/* Link Backfill Loop */}
+                <div className="rounded-xl border border-black/[0.08] bg-[#f8fafc] p-4">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-[#0f172a]">
+                    <Link2 className="h-4 w-4 text-[#6b7487]" strokeWidth={1.5} />
+                    <span>发布链接回填与收录复盘闭环</span>
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    <input
+                      value={backfillUrl}
+                      onChange={(e) => setBackfillUrl(e.target.value)}
+                      placeholder="粘贴发布后的知乎 / 小红书 / 公众号 / 官网文章 URL"
+                      className="h-9 flex-1 rounded-lg border border-black/[0.1] bg-white px-3 font-mono text-xs outline-none focus:border-[#1d4ed8]"
+                    />
+                    <button
+                      onClick={() => {
+                        updateArticle(activeArticle.id, {
+                          publishedUrl: backfillUrl.trim(),
+                          status: backfillUrl.trim() ? "published" : "draft",
+                        });
+                      }}
+                      className="h-9 rounded-lg bg-[#0f172a] px-4 text-xs font-medium text-white hover:bg-[#1e293b]"
+                    >
+                      保存回填链接
+                    </button>
+                    <button
+                      onClick={() => updateArticle(activeArticle.id, { status: "indexed" })}
+                      className="h-9 rounded-lg border border-black/[0.1] bg-white px-3 text-xs font-medium text-[#15803d] hover:bg-[#f0fdf4]"
+                    >
+                      标记 AI 已收录
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </GeoShell>
+  );
+}
+
+export default function ContentPage() {
+  return (
+    <Suspense
+      fallback={
+        <GeoShell>
+          <div className="p-8 text-xs text-[#6b7487]">加载稿件工坊中</div>
+        </GeoShell>
+      }
+    >
+      <ContentStudioInner />
+    </Suspense>
+  );
+}

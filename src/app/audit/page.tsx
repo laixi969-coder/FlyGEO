@@ -1,0 +1,349 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { AlertTriangle, Check, CheckCircle2, Copy, Globe, Loader2, ShieldCheck, XCircle } from "lucide-react";
+import { GeoShell } from "@/components/shell/GeoShell";
+import { useGeoStore } from "@/store/useGeoStore";
+
+const DOUYIN_CHECKS = [
+  {
+    id: "dy-name",
+    title: "账号昵称与官方简称完全一致",
+    desc: "昵称中保留核心品牌名 + 品类词（如「星澜商用咖啡机」），避免过多装饰符号导致豆包实体识别分散。",
+  },
+  {
+    id: "dy-bio",
+    title: "主页简介首行写明「品牌事实卡定义句 + 服务地域」",
+    desc: "豆包/头条 AI 抓取主页简介作为官方摘要来源，前 60 字必须包含主营品类、客群与地域。",
+  },
+  {
+    id: "dy-pin",
+    title: "3 条置顶视频分别对应「品牌介绍 / 实测对比 / 常见问答」",
+    desc: "带清晰字幕与口播关键词，让语音转写（ASR）直接沉淀为豆包可引用的事实语料。",
+  },
+  {
+    id: "dy-tag",
+    title: "合集命名使用真实消费者高频提问词",
+    desc: "例如「办公室咖啡机怎么选」「按杯订阅避坑指南」，提高搜索问句与主页内容的语义命中率。",
+  },
+  {
+    id: "dy-verify",
+    title: "已完成蓝 V 企业认证并挂载官网/门店 POI",
+    desc: "官方认证主体与地理 POI 坐标可显著提升本地地域问句在豆包中的置信度权重。",
+  },
+];
+
+export default function AuditPage() {
+  const { brands, activeBrandId, siteAudits, updateBrand, saveSiteAudit } = useGeoStore();
+  const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+
+  const [tab, setTab] = useState<"site" | "douyin">("site");
+  const [urlInput, setUrlInput] = useState(brand?.website || "");
+  const [running, setRunning] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [dyChecked, setDyChecked] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setUrlInput(brand?.website || "");
+    setErrorMsg(null);
+  }, [brand?.id, brand?.website]);
+
+  const report = brand ? siteAudits[brand.id] : undefined;
+
+  const handleRunAudit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!brand || running) return;
+    setRunning(true);
+    setErrorMsg(null);
+    try {
+      const clean = urlInput.trim();
+      if (clean && clean !== brand.website) {
+        updateBrand(brand.id, { website: clean });
+      }
+      const res = await fetch("/api/geo/site-audit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ brand: { ...brand, website: clean }, url: clean }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "官网 AI 体检失败");
+      if (data.report) saveSiteAudit(brand.id, data.report);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "官网 AI 体检请求异常");
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const handleCopy = async (key: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey(null), 1500);
+    } catch {
+      setErrorMsg("当前环境限制剪贴板写入，请手动选中复制");
+    }
+  };
+
+  if (!brand) return null;
+
+  const dyBioTemplate = `${brand.name}官方账号｜${brand.region}${brand.categories[0] || "核心品类"}
+${brand.factCard?.definition || brand.summary}
+${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[0].label} ${brand.factCard.keyNumbers[0].value}` : ""}`.trim();
+
+  const dyDoneCount = DOUYIN_CHECKS.filter((c) => dyChecked[c.id]).length;
+
+  return (
+    <GeoShell>
+      <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-[26px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0f172a]">
+              官网 AI 体检与抖音主页可读性诊断
+            </h1>
+            <p className="mt-1 text-sm text-[#6b7487]">
+              检查 AI 搜索引擎能否顺利抓取、理解并核对官网与抖音号事实口径，自动生成可部署修复代码
+            </p>
+          </div>
+
+          <div className="inline-flex rounded-lg border border-black/[0.08] bg-white p-0.5">
+            <button
+              onClick={() => setTab("site")}
+              className={`h-8 rounded-md px-3.5 text-xs font-medium transition-colors duration-150 ${
+                tab === "site" ? "bg-[#0f172a] text-white" : "text-[#4b5565] hover:text-[#111827]"
+              }`}
+            >
+              官网 AI 体检
+            </button>
+            <button
+              onClick={() => setTab("douyin")}
+              className={`h-8 rounded-md px-3.5 text-xs font-medium transition-colors duration-150 ${
+                tab === "douyin" ? "bg-[#0f172a] text-white" : "text-[#4b5565] hover:text-[#111827]"
+              }`}
+            >
+              抖音主页 AI 体检
+            </button>
+          </div>
+        </div>
+
+        {tab === "site" ? (
+          <div className="space-y-6">
+            {/* URL Form */}
+            <form
+              onSubmit={handleRunAudit}
+              className="flex flex-wrap items-center gap-3 rounded-xl border border-black/[0.08] bg-white p-5"
+            >
+              <Globe className="h-4 w-4 text-[#6b7487]" strokeWidth={1.5} />
+              <input
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder="输入品牌官网地址（如 https://example.com；留空则生成示例体检报告）"
+                className="h-9 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 font-mono text-xs text-[#111827] outline-none focus:border-[#1d4ed8] focus:bg-white"
+              />
+              <button
+                type="submit"
+                disabled={running}
+                className="flex h-9 items-center gap-1.5 rounded-lg bg-[#0f172a] px-4 text-xs font-medium text-white hover:bg-[#1e293b] disabled:opacity-40"
+              >
+                {running ? (
+                  <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} />
+                ) : (
+                  <ShieldCheck className="h-4 w-4" strokeWidth={1.5} />
+                )}
+                <span>{running ? "实时抓取体检中" : "立即执行官网 AI 体检"}</span>
+              </button>
+            </form>
+
+            {errorMsg && (
+              <div className="rounded-xl border border-[#fecaca] bg-[#fef2f2] px-4 py-2.5 text-xs text-[#dc2626]">
+                {errorMsg}
+              </div>
+            )}
+
+            {report ? (
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                {/* Checks */}
+                <section className="space-y-4 rounded-xl border border-black/[0.08] bg-white p-5 lg:col-span-7">
+                  <div className="flex items-center justify-between border-b border-black/[0.06] pb-4">
+                    <div>
+                      <div className="font-mono text-xs text-[#6b7487]">
+                        {report.url} · {report.mode === "live" ? "实网抓取" : "示例模式"}
+                      </div>
+                      <h2 className="mt-0.5 text-sm font-medium text-[#0f172a]">
+                        官网 AI 可读性诊断明细
+                      </h2>
+                    </div>
+                    <div className="text-right">
+                      <span className="font-mono text-2xl font-medium text-[#0f172a] tabular-nums">
+                        {report.score}
+                      </span>
+                      <span className="ml-1 font-mono text-xs text-[#6b7487]">/ 100</span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-3">
+                    {report.checks.map((chk) => (
+                      <div
+                        key={chk.id}
+                        className="rounded-xl border border-black/[0.06] bg-[#fafbfc] p-4 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 font-medium text-[#0f172a]">
+                            {chk.status === "pass" ? (
+                              <CheckCircle2 className="h-4 w-4 text-[#16a34a]" strokeWidth={1.75} />
+                            ) : chk.status === "warn" ? (
+                              <AlertTriangle className="h-4 w-4 text-[#d97706]" strokeWidth={1.75} />
+                            ) : (
+                              <XCircle className="h-4 w-4 text-[#dc2626]" strokeWidth={1.75} />
+                            )}
+                            <span>{chk.name}</span>
+                          </div>
+                          <span
+                            className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                              chk.status === "pass"
+                                ? "bg-[#f0fdf4] text-[#15803d]"
+                                : chk.status === "warn"
+                                  ? "bg-[#fffbeb] text-[#b45309]"
+                                  : "bg-[#fef2f2] text-[#dc2626]"
+                            }`}
+                          >
+                            {chk.status === "pass"
+                              ? "通过"
+                              : chk.status === "warn"
+                                ? "建议优化"
+                                : "需修复"}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[#4b5565]">{chk.detail}</p>
+                        <p className="mt-1 text-[11px] text-[#1d4ed8]">
+                          修复动作：{chk.fixSuggestion}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                {/* Auto-Generated Deployment Snippets */}
+                <section className="space-y-4 rounded-xl border border-black/[0.08] bg-white p-5 lg:col-span-5">
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-sm font-medium text-[#0f172a]">
+                        1. 标准 /llms.txt（部署至根目录）
+                      </h2>
+                      <button
+                        onClick={() => handleCopy("llms", report.generatedLlmsTxt)}
+                        className="flex items-center gap-1 text-xs text-[#1d4ed8] hover:underline"
+                      >
+                        {copiedKey === "llms" ? (
+                          <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+                        )}
+                        <span>{copiedKey === "llms" ? "已复制" : "复制"}</span>
+                      </button>
+                    </div>
+                    <pre className="mt-2 max-h-52 overflow-auto rounded-lg border border-black/[0.08] bg-[#f8fafc] p-3 font-mono text-[11px] text-[#111827]">
+                      {report.generatedLlmsTxt}
+                    </pre>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-sm font-medium text-[#0f172a]">
+                        2. Organization + FAQPage JSON-LD
+                      </h2>
+                      <button
+                        onClick={() => handleCopy("jsonld", report.generatedJsonLd)}
+                        className="flex items-center gap-1 text-xs text-[#1d4ed8] hover:underline"
+                      >
+                        {copiedKey === "jsonld" ? (
+                          <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
+                        )}
+                        <span>{copiedKey === "jsonld" ? "已复制" : "复制"}</span>
+                      </button>
+                    </div>
+                    <pre className="mt-2 max-h-60 overflow-auto rounded-lg bg-[#0f172a] p-3 font-mono text-[11px] text-[#e2e8f0]">
+                      {report.generatedJsonLd}
+                    </pre>
+                  </div>
+                </section>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-black/[0.08] bg-white px-6 py-14 text-center text-xs text-[#6b7487]">
+                输入你的品牌官网 URL（或留空体验示例体检），系统将自动检测 robots.txt AI 爬虫策略、/llms.txt、JSON-LD 结构化数据、SSR 可读性与品牌事实卡口径一致性。
+              </div>
+            )}
+          </div>
+        ) : (
+          /* Douyin Profile AI Readability Audit */
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 lg:col-span-7">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-medium text-[#0f172a]">
+                    抖音主页 AI 可读性清零清单（影响豆包 & 头条 AI 推荐）
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#6b7487]">
+                    逐项核对官方抖音号，将待改项清零后可显著提升豆包对品牌的实体识别与地域推荐准确度
+                  </p>
+                </div>
+                <span className="rounded-md bg-[#eef2ff] px-2.5 py-1 font-mono text-xs text-[#1d4ed8]">
+                  {dyDoneCount} / {DOUYIN_CHECKS.length} 已就绪
+                </span>
+              </div>
+
+              <div className="space-y-2.5 pt-1">
+                {DOUYIN_CHECKS.map((item) => (
+                  <label
+                    key={item.id}
+                    className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 text-xs transition-colors duration-150 ${
+                      dyChecked[item.id]
+                        ? "border-[#16a34a]/30 bg-[#f0fdf4]/60"
+                        : "border-black/[0.08] bg-[#fafbfc]"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={Boolean(dyChecked[item.id])}
+                      onChange={() =>
+                        setDyChecked((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
+                      }
+                      className="mt-0.5 h-4 w-4 accent-[#1d4ed8]"
+                    />
+                    <div>
+                      <div className="font-medium text-[#0f172a]">{item.title}</div>
+                      <div className="mt-1 text-[#6b7487]">{item.desc}</div>
+                    </div>
+                  </label>
+                ))}
+              </div>
+            </section>
+
+            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 lg:col-span-5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-medium text-[#0f172a]">
+                  一键生成高 AI 可读性抖音主页简介
+                </h2>
+                <button
+                  onClick={() => handleCopy("dybio", dyBioTemplate)}
+                  className="text-xs text-[#1d4ed8] hover:underline"
+                >
+                  {copiedKey === "dybio" ? "已复制" : "复制简介"}
+                </button>
+              </div>
+              <p className="text-xs text-[#6b7487]">
+                直接派生自「品牌事实卡」，确保豆包抓取主页时能准确复述定位与核心指标：
+              </p>
+              <pre className="whitespace-pre-wrap rounded-xl border border-black/[0.08] bg-[#f8fafc] p-4 text-xs leading-relaxed text-[#111827]">
+                {dyBioTemplate}
+              </pre>
+            </section>
+          </div>
+        )}
+      </div>
+    </GeoShell>
+  );
+}

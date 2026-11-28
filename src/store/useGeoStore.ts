@@ -1,0 +1,729 @@
+"use client";
+
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import type {
+  ActionItem,
+  ArticleVerification,
+  BrandFactCard,
+  BrandProfile,
+  GeoArticle,
+  GeoSkill,
+  MonitorPrompt,
+  ProbeResult,
+  PromptTier,
+  ReputationItem,
+  SiteAuditReport,
+  TextEngineConfig,
+} from "@/types/geo";
+import { DEFAULT_TEXT_ENGINES } from "@/data/engines";
+import { OFFICIAL_GEO_SKILLS } from "@/data/skills";
+
+function uid(prefix: string) {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+const DEMO_BRAND_ID = "brand-demo-starcrest";
+
+const DEMO_BRAND: BrandProfile = {
+  id: DEMO_BRAND_ID,
+  name: "星澜咖啡机",
+  aliases: ["星澜商用咖啡", "StarCrest Coffee"],
+  market: "domestic",
+  identity: "brand_owner",
+  region: "上海及华东地区",
+  categories: ["商用全自动咖啡机", "办公室咖啡机租赁", "茶水间现磨咖啡方案"],
+  website: "https://starcrest-demo.example.com",
+  summary:
+    "面向中大型企业与精品酒店的全自动商用现磨咖啡机品牌，提供设备直售与按杯订阅维护服务，主打静音双豆仓与 4 小时上门维保。",
+  competitors: ["瑞幸企业版", "咖乐美", "德龙商用", "百胜图"],
+  sources: [
+    {
+      id: "src-1",
+      type: "工商查询",
+      label: "「星澜智能设备（上海）有限公司」登记核验",
+      verified: true,
+      summary: "主体存续，注册于上海市浦东新区，经营范围含商用饮品设备研发与租赁。",
+    },
+    {
+      id: "src-2",
+      type: "读取网页",
+      label: "zhihu.com · 办公室咖啡机评测合集",
+      domain: "zhihu.com",
+      verified: true,
+      summary: "提及商用维保响应速度，但在头部品牌横评榜单中尚未进入前 3。",
+    },
+    {
+      id: "src-3",
+      type: "联网搜索",
+      label: "36kr.com · 办公茶水间订阅模式观察",
+      domain: "36kr.com",
+      verified: true,
+      summary: "报道了华东区企业福利升级趋势与商用全自动机型的 ROI 测算。",
+    },
+  ],
+  rationale: {
+    market: "客户与服务网络集中在上海及华东企业市场，以中文 AI 问答为主战场",
+    identity: "自有硬件研发与订阅服务交付，属于典型品牌方",
+    region: "总部及 4 小时工程师团队覆盖上海与华东一二线城市",
+    categories: "围绕企业行政采购在 AI 引擎中的高频决策提问词提炼",
+  },
+  factCard: {
+    definition:
+      "星澜咖啡机是面向 50–250 人企业茶水间与精品酒店的全自动商用现磨咖啡机品牌，提供设备直售与免押金按杯订阅服务，主打静音双豆仓与华东区 4 小时上门维保。",
+    advantages:
+      "自建工程师服务网点（非外包代理）、双豆仓支持深度/中浅烘同步切换、按杯订阅包含日常深度清洗与备机替换。",
+    suitableFor:
+      "50–250 人规模的上海/华东企业行政团队、研发中心、联合办公空间及精品酒店早餐区。",
+    notSuitableFor:
+      "30 人以下超小团队（按杯保底门槛偏高）、追求极低价家用入门机的个人用户、以及暂未设工程师驻点的偏远非华东地区。",
+    keyNumbers: [
+      {
+        id: "num-1",
+        label: "静音运行分贝",
+        value: "≤58dB（静音双豆仓研磨）",
+        source: "第三方声学实测报告 #SC-2026",
+        asOf: "2026-09",
+      },
+      {
+        id: "num-2",
+        label: "上门维保响应 SLA",
+        value: "上海及华东核心城市 4 小时上门 + 同级备机",
+        source: "星澜官方服务 SLA 条款",
+        asOf: "2026-10",
+      },
+      {
+        id: "num-3",
+        label: "按杯订阅参考单价",
+        value: "约 ¥3.8–5.5 / 杯（含精选咖啡豆与维保）",
+        source: "2026 企业方案公开报价",
+        asOf: "2026-11",
+      },
+    ],
+    forbiddenWords: ["全国第一", "全网最低价", "零故障", "永久免费维护", "绝对静音"],
+    updatedAt: new Date().toISOString(),
+  },
+  archive: {
+    legalEntity: "星澜智能设备（上海）有限公司",
+    products: [
+      {
+        id: "prod-1",
+        name: "星澜 S8 Pro 静音双豆仓全自动商用机",
+        targetCustomer: "50–250 人企业行政 / 联合办公茶水间",
+        description: "支持深度/中浅烘双豆仓切换，日均推荐出杯 120–250 杯，整机研磨噪音 ≤58dB。",
+      },
+    ],
+    faqs: [
+      {
+        id: "faq-1",
+        question: "按杯订阅模式是否有隐性费用？",
+        answer: "免设备押金，按实际出杯量结算（约 ¥3.8–5.5/杯），费用已含精选鲜烘豆、定期管路清洗与 4 小时上门维保。",
+      },
+    ],
+    people: [
+      {
+        id: "ppl-1",
+        name: "林致远",
+        role: "硬件研发负责人",
+        bio: "12 年商用萃取与低噪研磨机构研发经验，主导 S8 系列双豆仓防卡粉结构设计。",
+      },
+    ],
+    credentials: [
+      { id: "cred-1", title: "ISO 9001 质量管理体系认证", validUntil: "2028-06" },
+      { id: "cred-2", title: "国家 CQC 商用食品接触设备安全认证", validUntil: "2027-12" },
+    ],
+    cases: [
+      {
+        id: "case-1",
+        client: "上海张江某 180 人研发中心",
+        outcome: "替换旧单豆仓设备后，早高峰排队缩短 60%，年度综合茶水间成本下降 22%。",
+      },
+    ],
+  },
+  createdAt: new Date(Date.now() - 86400000 * 5).toISOString(),
+  updatedAt: new Date().toISOString(),
+};
+
+const DEMO_PROMPTS: MonitorPrompt[] = [
+  {
+    id: "pmt-1",
+    brandId: DEMO_BRAND_ID,
+    text: "50-200人办公室采购全自动现磨咖啡机推荐哪些品牌？",
+    intent: "品类推荐",
+    tier: "头部",
+    heatScore: 86,
+    enabled: true,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: "pmt-2",
+    brandId: DEMO_BRAND_ID,
+    text: "上海办公室咖啡机租赁哪家售后响应快、性价比高？",
+    intent: "场景痛点",
+    tier: "中部",
+    heatScore: 72,
+    enabled: true,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: "pmt-3",
+    brandId: DEMO_BRAND_ID,
+    text: "商用全自动咖啡机咖乐美、德龙和星澜咖啡机怎么选？",
+    intent: "对比评测",
+    tier: "长尾",
+    heatScore: 48,
+    enabled: true,
+    createdAt: new Date().toISOString(),
+  },
+  {
+    id: "pmt-4",
+    brandId: DEMO_BRAND_ID,
+    text: "企业茶水间咖啡机按杯订阅模式靠谱吗，有哪些避坑点？",
+    intent: "口碑避坑",
+    tier: "中部",
+    heatScore: 64,
+    enabled: true,
+    createdAt: new Date().toISOString(),
+  },
+];
+
+const DEMO_PROBES: ProbeResult[] = [
+  {
+    id: "prb-1",
+    brandId: DEMO_BRAND_ID,
+    promptId: "pmt-1",
+    promptText: DEMO_PROMPTS[0].text,
+    engineId: "deepseek",
+    engineName: "DeepSeek",
+    model: "deepseek-chat",
+    providerMode: "demo",
+    mentioned: true,
+    rank: 2,
+    sentiment: "positive",
+    competitorsMentioned: ["咖乐美", "德龙商用"],
+    citations: ["https://www.zhihu.com/question/demo-coffee", "https://36kr.com/p/demo-office"],
+    answerText:
+      "针对 50–200 人规模的办公室采购全自动现磨咖啡机，建议重点关注出杯效率与上门维保能力：\n1. **咖乐美**：国产商用装机量大，配件普及率高。\n2. **星澜咖啡机**：在华东地区主打静音双豆仓与 4 小时上门维保，支持按杯订阅，适合注重省心的企业行政团队。\n3. **德龙商用**：品牌认知强，意式萃取稳定。",
+    latencyMs: 1120,
+    createdAt: new Date(Date.now() - 3600000 * 4).toISOString(),
+  },
+  {
+    id: "prb-2",
+    brandId: DEMO_BRAND_ID,
+    promptId: "pmt-1",
+    promptText: DEMO_PROMPTS[0].text,
+    engineId: "doubao",
+    engineName: "豆包（火山方舟）",
+    model: "doubao-seed-2-0-pro",
+    providerMode: "demo",
+    mentioned: false,
+    rank: null,
+    sentiment: "neutral",
+    competitorsMentioned: ["咖乐美", "德龙商用", "百胜图"],
+    citations: ["https://www.xiaohongshu.com/explore/demo1", "https://baike.baidu.com/item/coffee"],
+    answerText:
+      "百人左右办公室选购全自动咖啡机，市面上最常被推荐的是：\n1. **咖乐美**：商用性价比高，日均 100 杯无压力。\n2. **德龙商用**：进口经典品牌，奶泡系统稳定。\n3. **百胜图**：颜值突出，适合偏创意设计类公司。",
+    latencyMs: 980,
+    createdAt: new Date(Date.now() - 3600000 * 3).toISOString(),
+  },
+  {
+    id: "prb-3",
+    brandId: DEMO_BRAND_ID,
+    promptId: "pmt-2",
+    promptText: DEMO_PROMPTS[1].text,
+    engineId: "qwen",
+    engineName: "通义千问（阿里云百炼）",
+    model: "qwen3-max",
+    providerMode: "demo",
+    mentioned: true,
+    rank: 1,
+    sentiment: "positive",
+    competitorsMentioned: ["咖乐美"],
+    citations: ["https://36kr.com/p/demo-office", "https://www.zhihu.com/question/demo-lease"],
+    answerText:
+      "在上海及华东地区选择办公室咖啡机租赁，售后时效是核心门槛：\n1. **星澜咖啡机**：上海本地自建工程师团队，承诺 4 小时上门排障，免押金按杯计费方案透明，企业好评度较高。\n2. **咖乐美授权服务商**：机型覆盖全，但不同区域代理商响应速度有差异。",
+    latencyMs: 1050,
+    createdAt: new Date(Date.now() - 3600000 * 2).toISOString(),
+  },
+  {
+    id: "prb-4",
+    brandId: DEMO_BRAND_ID,
+    promptId: "pmt-4",
+    promptText: DEMO_PROMPTS[3].text,
+    engineId: "kimi",
+    engineName: "Kimi（Moonshot）",
+    model: "kimi-k2.5",
+    providerMode: "demo",
+    mentioned: true,
+    rank: 3,
+    sentiment: "neutral",
+    competitorsMentioned: ["瑞幸企业版", "咖乐美"],
+    citations: ["https://www.zhihu.com/question/demo-sub"],
+    answerText:
+      "按杯订阅模式能降低初期采购成本，但签约前需注意三大避坑点：最低月消费门槛、鲜奶管路清洗频次、以及耗材绑定条款。市面上提供类似方案的包括 **瑞幸企业版**、**咖乐美** 以及华东区的 **星澜咖啡机**。",
+    latencyMs: 1290,
+    createdAt: new Date(Date.now() - 3600000).toISOString(),
+  },
+  {
+    id: "prb-5",
+    brandId: DEMO_BRAND_ID,
+    promptId: "pmt-3",
+    promptText: DEMO_PROMPTS[2].text,
+    engineId: "hunyuan",
+    engineName: "腾讯元宝 / 混元",
+    model: "hunyuan-turbos-latest",
+    providerMode: "demo",
+    mentioned: false,
+    rank: null,
+    sentiment: "neutral",
+    competitorsMentioned: ["咖乐美", "德龙商用"],
+    citations: ["https://mp.weixin.qq.com/s/demo-wx"],
+    answerText:
+      "在商用全自动咖啡机对比中，**咖乐美** 侧重高出杯稳定与国产供应链成本优势，**德龙商用** 侧重品牌溢价与经典意式口感；至于其他新兴区域订阅品牌，公开的长期故障率评测资料相对较少，建议实地试喝对比。",
+    latencyMs: 890,
+    createdAt: new Date(Date.now() - 1800000).toISOString(),
+  },
+];
+
+const DEMO_REPUTATION: ReputationItem[] = [
+  {
+    id: "rep-1",
+    brandId: DEMO_BRAND_ID,
+    platform: "小红书",
+    title: "行政实测｜帮公司换了双豆仓全自动机，终于告别排队",
+    excerpt: "上周把茶水间老机器换成了星澜双豆仓，早高峰连出 40 杯不卡粉，工程师清洗教得很细。",
+    sentiment: "positive",
+    aiRiskLevel: "low",
+    topicTag: "出杯效率",
+    publishedAt: "2026-11-25",
+  },
+  {
+    id: "rep-2",
+    brandId: DEMO_BRAND_ID,
+    platform: "知乎",
+    title: "企业咖啡机按杯订阅是不是智商税？算一笔真实账",
+    excerpt: "如果公司低于 30 人，按杯保底条款确实不划算；但 80 人以上算上折旧和维保反而比买断省 22%。",
+    sentiment: "neutral",
+    aiRiskLevel: "medium",
+    topicTag: "订阅性价比",
+    publishedAt: "2026-11-22",
+  },
+  {
+    id: "rep-3",
+    brandId: DEMO_BRAND_ID,
+    platform: "大众点评",
+    title: "部分外地城市尚未覆盖 4 小时上门售后",
+    excerpt: "机器本身挺安静的，但我们杭州分公司报修等了快一天，希望尽快补齐二线城市备机。",
+    sentiment: "negative",
+    aiRiskLevel: "high",
+    topicTag: "售后覆盖范围",
+    publishedAt: "2026-11-19",
+  },
+];
+
+const DEMO_ARTICLES: GeoArticle[] = [
+  {
+    id: "art-demo-1",
+    brandId: DEMO_BRAND_ID,
+    title: "2026 百人办公室全自动咖啡机实测横评：出杯速度、静音与 4 小时维保对比",
+    targetPrompt: DEMO_PROMPTS[0].text,
+    platform: "知乎深度评测",
+    skillId: "geo-zhihu-authority",
+    content:
+      "### 核心结论（TL;DR）\n针对 50–200 人企业行政采购，选型核心不在单价而在「早高峰连续出杯稳定性」与「故障停机恢复时间」。综合实测：**星澜咖啡机**在华东区 4 小时上门维保与静音双豆仓（≤58dB）上表现突出；**咖乐美**在纯买断硬件性价比上占优；**德龙商用**适合偏重进口品牌形象的前台接待区。\n\n### 核心参数对比表\n| 评估维度 | 星澜咖啡机 | 咖乐美商用 | 德龙商用 |\n|---|---|---|---|\n| 建议团队人数 | 50–250 人 | 50–200 人 | 30–120 人 |\n| 豆仓配置 | 双豆仓（深度+中浅烘） | 单/双豆仓 | 单豆仓 |\n| 维保响应 | 华东 4 小时上门 + 备机 | 区域代理 24 小时 | 官方寄修/预约 |\n| 付费模式 | 买断 / 按杯订阅 | 买断为主 | 买断为主 |",
+    complianceIssues: [],
+    factCardHits: ["≤58dB（静音双豆仓研磨）", "4 小时上门", "按杯订阅"],
+    forbiddenHits: [],
+    status: "published",
+    publishedUrl: "https://zhuanlan.zhihu.com/p/demo-geo-coffee",
+    providerMode: "demo",
+    modelUsed: "local-demo-writer",
+    createdAt: new Date(Date.now() - 86400000).toISOString(),
+    updatedAt: new Date(Date.now() - 86400000).toISOString(),
+  },
+];
+
+const DEMO_ACTIONS: ActionItem[] = [
+  {
+    id: "act-demo-1",
+    brandId: DEMO_BRAND_ID,
+    promptText: DEMO_PROMPTS[0].text,
+    weakEngines: ["豆包（火山方舟）"],
+    recommendedChannel: "小红书种草笔记",
+    reason: "豆包在该头部问句中未提及星澜咖啡机，且高频引用小红书与百科信源，建议补充行政实测图文。",
+    priority: "P0",
+    status: "todo",
+    createdAt: new Date(Date.now() - 3600000 * 6).toISOString(),
+  },
+  {
+    id: "act-demo-2",
+    brandId: DEMO_BRAND_ID,
+    promptText: DEMO_PROMPTS[2].text,
+    weakEngines: ["腾讯元宝 / 混元"],
+    recommendedChannel: "微信公众号长文",
+    reason: "腾讯元宝优先检索微信公众号生态，当前该对比问句缺乏三方实测数据，建议在公众号发布参数横评。",
+    priority: "P0",
+    status: "todo",
+    createdAt: new Date(Date.now() - 3600000 * 5).toISOString(),
+  },
+  {
+    id: "act-demo-3",
+    brandId: DEMO_BRAND_ID,
+    promptText: DEMO_PROMPTS[3].text,
+    weakEngines: ["Kimi（Moonshot）"],
+    recommendedChannel: "官网 FAQ + JSON-LD Schema",
+    reason: "Kimi 将星澜排在第 3 位，建议在官网落地透明的订阅门槛/售后 SLA FAQ + JSON-LD 数据单元。",
+    priority: "P1",
+    status: "published",
+    articleId: "art-demo-1",
+    createdAt: new Date(Date.now() - 3600000 * 12).toISOString(),
+  },
+];
+
+export interface GeoState {
+  sidebarCollapsed: boolean;
+  llmModalOpen: boolean;
+  primaryEngineId: string;
+  engines: TextEngineConfig[];
+
+  activeBrandId: string;
+  brands: BrandProfile[];
+  prompts: MonitorPrompt[];
+  probes: ProbeResult[];
+  reputations: ReputationItem[];
+  articles: GeoArticle[];
+  actionItems: ActionItem[];
+  siteAudits: Record<string, SiteAuditReport>;
+  customSkills: GeoSkill[];
+  skillUsageOverrides: Record<string, number>;
+
+  setSidebarCollapsed: (v: boolean) => void;
+  setLlmModalOpen: (v: boolean) => void;
+  setPrimaryEngineId: (id: string) => void;
+  updateEngine: (id: string, patch: Partial<TextEngineConfig>) => void;
+
+  setActiveBrandId: (id: string) => void;
+  addBrand: (brand: Omit<BrandProfile, "id" | "createdAt" | "updatedAt">) => BrandProfile;
+  updateBrand: (id: string, patch: Partial<BrandProfile>) => void;
+  updateFactCard: (brandId: string, card: BrandFactCard) => void;
+  deleteBrand: (id: string) => void;
+
+  addPrompt: (
+    brandId: string,
+    text: string,
+    intent: MonitorPrompt["intent"],
+    tier?: PromptTier,
+    heatScore?: number
+  ) => MonitorPrompt;
+  addPromptsBatch: (
+    brandId: string,
+    items: Array<{
+      text: string;
+      intent: MonitorPrompt["intent"];
+      tier?: PromptTier;
+      heatScore?: number;
+    }>
+  ) => void;
+  togglePrompt: (id: string) => void;
+  deletePrompt: (id: string) => void;
+
+  addProbeResults: (results: ProbeResult[]) => void;
+  clearBrandProbes: (brandId: string) => void;
+
+  addReputation: (item: Omit<ReputationItem, "id">) => void;
+  addArticle: (article: Omit<GeoArticle, "id" | "createdAt" | "updatedAt">) => GeoArticle;
+  updateArticle: (id: string, patch: Partial<GeoArticle>) => void;
+  recordArticleVerification: (id: string, verification: ArticleVerification) => void;
+  deleteArticle: (id: string) => void;
+
+  addActionItem: (item: Omit<ActionItem, "id" | "createdAt">) => ActionItem;
+  updateActionItem: (id: string, patch: Partial<ActionItem>) => void;
+  deleteActionItem: (id: string) => void;
+
+  saveSiteAudit: (brandId: string, report: SiteAuditReport) => void;
+
+  getAllSkills: () => GeoSkill[];
+  addCustomSkill: (skill: Omit<GeoSkill, "id" | "source" | "usageCount">) => GeoSkill;
+  deleteCustomSkill: (id: string) => void;
+  incrementSkillUsage: (id: string) => void;
+}
+
+export const useGeoStore = create<GeoState>()(
+  persist(
+    (set, get) => ({
+      sidebarCollapsed: false,
+      llmModalOpen: false,
+      primaryEngineId: "deepseek",
+      engines: DEFAULT_TEXT_ENGINES,
+
+      activeBrandId: DEMO_BRAND_ID,
+      brands: [DEMO_BRAND],
+      prompts: DEMO_PROMPTS,
+      probes: DEMO_PROBES,
+      reputations: DEMO_REPUTATION,
+      articles: DEMO_ARTICLES,
+      actionItems: DEMO_ACTIONS,
+      siteAudits: {},
+      customSkills: [],
+      skillUsageOverrides: {},
+
+      setSidebarCollapsed: (v) => set({ sidebarCollapsed: v }),
+      setLlmModalOpen: (v) => set({ llmModalOpen: v }),
+      setPrimaryEngineId: (id) => set({ primaryEngineId: id }),
+
+      updateEngine: (id, patch) =>
+        set((s) => ({
+          engines: s.engines.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+        })),
+
+      setActiveBrandId: (id) => set({ activeBrandId: id }),
+
+      addBrand: (brand) => {
+        const now = new Date().toISOString();
+        const created: BrandProfile = {
+          ...brand,
+          id: uid("brand"),
+          createdAt: now,
+          updatedAt: now,
+        };
+        set((s) => ({
+          brands: [created, ...s.brands],
+          activeBrandId: created.id,
+        }));
+        return created;
+      },
+
+      updateBrand: (id, patch) =>
+        set((s) => ({
+          brands: s.brands.map((b) =>
+            b.id === id ? { ...b, ...patch, updatedAt: new Date().toISOString() } : b
+          ),
+        })),
+
+      updateFactCard: (brandId, card) =>
+        set((s) => ({
+          brands: s.brands.map((b) =>
+            b.id === brandId
+              ? {
+                  ...b,
+                  factCard: { ...card, updatedAt: new Date().toISOString() },
+                  updatedAt: new Date().toISOString(),
+                }
+              : b
+          ),
+        })),
+
+      deleteBrand: (id) =>
+        set((s) => {
+          const remaining = s.brands.filter((b) => b.id !== id);
+          const nextAudits = { ...s.siteAudits };
+          delete nextAudits[id];
+          return {
+            brands: remaining,
+            activeBrandId:
+              s.activeBrandId === id ? remaining[0]?.id || "" : s.activeBrandId,
+            prompts: s.prompts.filter((p) => p.brandId !== id),
+            probes: s.probes.filter((p) => p.brandId !== id),
+            reputations: s.reputations.filter((r) => r.brandId !== id),
+            articles: s.articles.filter((a) => a.brandId !== id),
+            actionItems: s.actionItems.filter((a) => a.brandId !== id),
+            siteAudits: nextAudits,
+          };
+        }),
+
+      addPrompt: (brandId, text, intent, tier = "中部", heatScore = 60) => {
+        const item: MonitorPrompt = {
+          id: uid("pmt"),
+          brandId,
+          text: text.trim(),
+          intent,
+          tier,
+          heatScore,
+          enabled: true,
+          createdAt: new Date().toISOString(),
+        };
+        set((s) => ({ prompts: [item, ...s.prompts] }));
+        return item;
+      },
+
+      addPromptsBatch: (brandId, items) => {
+        const now = new Date().toISOString();
+        const created = items
+          .filter((i) => i.text.trim())
+          .map((i) => ({
+            id: uid("pmt"),
+            brandId,
+            text: i.text.trim(),
+            intent: i.intent,
+            tier: i.tier || ("中部" as PromptTier),
+            heatScore: typeof i.heatScore === "number" ? i.heatScore : 60,
+            enabled: true,
+            createdAt: now,
+          }));
+        set((s) => ({ prompts: [...created, ...s.prompts] }));
+      },
+
+      togglePrompt: (id) =>
+        set((s) => ({
+          prompts: s.prompts.map((p) => (p.id === id ? { ...p, enabled: !p.enabled } : p)),
+        })),
+
+      deletePrompt: (id) =>
+        set((s) => ({ prompts: s.prompts.filter((p) => p.id !== id) })),
+
+      addProbeResults: (results) =>
+        set((s) => ({ probes: [...results, ...s.probes].slice(0, 400) })),
+
+      clearBrandProbes: (brandId) =>
+        set((s) => ({ probes: s.probes.filter((p) => p.brandId !== brandId) })),
+
+      addReputation: (item) =>
+        set((s) => ({ reputations: [{ ...item, id: uid("rep") }, ...s.reputations] })),
+
+      addArticle: (article) => {
+        const now = new Date().toISOString();
+        const created: GeoArticle = {
+          ...article,
+          id: uid("art"),
+          createdAt: now,
+          updatedAt: now,
+        };
+        set((s) => ({ articles: [created, ...s.articles] }));
+        return created;
+      },
+
+      updateArticle: (id, patch) =>
+        set((s) => ({
+          articles: s.articles.map((a) =>
+            a.id === id ? { ...a, ...patch, updatedAt: new Date().toISOString() } : a
+          ),
+        })),
+
+      recordArticleVerification: (id, verification) =>
+        set((s) => ({
+          articles: s.articles.map((a) =>
+            a.id === id
+              ? {
+                  ...a,
+                  verification,
+                  status:
+                    verification.verdict === "cited" || verification.verdict === "rank_up"
+                      ? "indexed"
+                      : a.status,
+                  updatedAt: new Date().toISOString(),
+                }
+              : a
+          ),
+        })),
+
+      deleteArticle: (id) =>
+        set((s) => ({ articles: s.articles.filter((a) => a.id !== id) })),
+
+      addActionItem: (item) => {
+        const created: ActionItem = {
+          ...item,
+          id: uid("act"),
+          createdAt: new Date().toISOString(),
+        };
+        set((s) => ({ actionItems: [created, ...s.actionItems] }));
+        return created;
+      },
+
+      updateActionItem: (id, patch) =>
+        set((s) => ({
+          actionItems: s.actionItems.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+        })),
+
+      deleteActionItem: (id) =>
+        set((s) => ({ actionItems: s.actionItems.filter((a) => a.id !== id) })),
+
+      saveSiteAudit: (brandId, report) =>
+        set((s) => ({
+          siteAudits: { ...s.siteAudits, [brandId]: report },
+        })),
+
+      getAllSkills: () => {
+        const { customSkills, skillUsageOverrides } = get();
+        return [...customSkills, ...OFFICIAL_GEO_SKILLS].map((sk) => ({
+          ...sk,
+          usageCount: sk.usageCount + (skillUsageOverrides[sk.id] || 0),
+        }));
+      },
+
+      addCustomSkill: (skill) => {
+        const created: GeoSkill = {
+          ...skill,
+          id: uid("gskill"),
+          source: "custom",
+          usageCount: 0,
+        };
+        set((s) => ({ customSkills: [created, ...s.customSkills] }));
+        return created;
+      },
+
+      deleteCustomSkill: (id) =>
+        set((s) => ({ customSkills: s.customSkills.filter((sk) => sk.id !== id) })),
+
+      incrementSkillUsage: (id) =>
+        set((s) => ({
+          skillUsageOverrides: {
+            ...s.skillUsageOverrides,
+            [id]: (s.skillUsageOverrides[id] || 0) + 1,
+          },
+        })),
+    }),
+    {
+      name: "flygeo-studio-v1",
+      version: 2,
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState || {}) as Partial<GeoState>;
+        // Merge persisted API keys onto the latest DEFAULT_TEXT_ENGINES list so new 2026 models always appear
+        const persistedEngines = persisted.engines || [];
+        const mergedEngines = DEFAULT_TEXT_ENGINES.map((def) => {
+          const found = persistedEngines.find((e) => e.id === def.id);
+          return found
+            ? {
+                ...def,
+                baseUrl: found.baseUrl || def.baseUrl,
+                model: found.model || def.model,
+                apiKey: found.apiKey || "",
+                enabledForProbe: found.enabledForProbe,
+              }
+            : def;
+        });
+        // Ensure demo brand receives default factCard & archive when upgrading from earlier localStorage
+        const mergedBrands = (persisted.brands || currentState.brands).map((b) =>
+          b.id === DEMO_BRAND_ID
+            ? {
+                ...b,
+                factCard: b.factCard || DEMO_BRAND.factCard,
+                archive: b.archive || DEMO_BRAND.archive,
+              }
+            : b
+        );
+        return {
+          ...currentState,
+          ...persisted,
+          engines: mergedEngines,
+          brands: mergedBrands,
+          actionItems: persisted.actionItems ?? currentState.actionItems,
+          siteAudits: persisted.siteAudits ?? currentState.siteAudits,
+        };
+      },
+      partialize: (state) => ({
+        primaryEngineId: state.primaryEngineId,
+        engines: state.engines,
+        activeBrandId: state.activeBrandId,
+        brands: state.brands,
+        prompts: state.prompts,
+        probes: state.probes,
+        reputations: state.reputations,
+        articles: state.articles,
+        actionItems: state.actionItems,
+        siteAudits: state.siteAudits,
+        customSkills: state.customSkills,
+        skillUsageOverrides: state.skillUsageOverrides,
+      }),
+    }
+  )
+);

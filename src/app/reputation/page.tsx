@@ -1,0 +1,361 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { BellRing, Loader2, Plus, X } from "lucide-react";
+import { GeoShell } from "@/components/shell/GeoShell";
+import { useGeoStore } from "@/store/useGeoStore";
+import type { AlertWebhookConfig, ReputationItem, SentimentType } from "@/types/geo";
+
+const PLATFORMS = ["全部", "小红书", "抖音", "知乎", "微博", "大众点评", "快手"] as const;
+
+export default function ReputationPage() {
+  const router = useRouter();
+  const { brands, activeBrandId, reputations, addReputation, updateBrand } = useGeoStore();
+  const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+  const items = reputations.filter((r) => r.brandId === brand?.id);
+
+  const [platFilter, setPlatFilter] = useState<string>("全部");
+  const [sentFilter, setSentFilter] = useState<string>("all");
+  const [adding, setAdding] = useState(false);
+
+  // Enterprise Group Bot Alert Webhook (WeCom / DingTalk / Feishu)
+  const [webhookOpen, setWebhookOpen] = useState(false);
+  const [whProvider, setWhProvider] = useState<AlertWebhookConfig["provider"]>(
+    brand?.alertWebhook?.provider || "feishu"
+  );
+  const [whUrl, setWhUrl] = useState(brand?.alertWebhook?.url || "");
+  const [whTesting, setWhTesting] = useState(false);
+  const [whFeedback, setWhFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
+
+  useEffect(() => {
+    setWhProvider(brand?.alertWebhook?.provider || "feishu");
+    setWhUrl(brand?.alertWebhook?.url || "");
+    setWhFeedback(null);
+  }, [brand?.id, brand?.alertWebhook]);
+
+  const handleTestWebhook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!brand || !whUrl.trim() || whTesting) return;
+    setWhTesting(true);
+    setWhFeedback(null);
+    updateBrand(brand.id, {
+      alertWebhook: { provider: whProvider, url: whUrl.trim(), enabled: true },
+    });
+    try {
+      const res = await fetch("/api/geo/webhook-test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: whProvider,
+          url: whUrl.trim(),
+          brandName: brand.name,
+        }),
+      });
+      const data = await res.json();
+      setWhFeedback({ ok: Boolean(data.ok), msg: data.message || "已完成测试" });
+    } catch (err) {
+      setWhFeedback({
+        ok: false,
+        msg: err instanceof Error ? err.message : "测试推送失败",
+      });
+    } finally {
+      setWhTesting(false);
+    }
+  };
+
+  const [platform, setPlatform] = useState<ReputationItem["platform"]>("小红书");
+  const [title, setTitle] = useState("");
+  const [excerpt, setExcerpt] = useState("");
+  const [sentiment, setSentiment] = useState<SentimentType>("negative");
+  const [topicTag, setTopicTag] = useState("");
+
+  const filtered = items.filter((r) => {
+    if (platFilter !== "全部" && r.platform !== platFilter) return false;
+    if (sentFilter !== "all" && r.sentiment !== sentFilter) return false;
+    return true;
+  });
+
+  const handleAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!brand || !title.trim()) return;
+    addReputation({
+      brandId: brand.id,
+      platform,
+      title: title.trim(),
+      excerpt: excerpt.trim() || title.trim(),
+      sentiment,
+      aiRiskLevel: sentiment === "negative" ? "high" : sentiment === "neutral" ? "medium" : "low",
+      topicTag: topicTag.trim() || "用户反馈",
+      publishedAt: new Date().toISOString().slice(0, 10),
+    });
+    setTitle("");
+    setExcerpt("");
+    setTopicTag("");
+    setAdding(false);
+  };
+
+  return (
+    <GeoShell>
+      <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-[26px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0f172a]">
+              全网社媒口碑与情绪雷达
+            </h1>
+            <p className="mt-1 text-sm text-[#6b7487]">
+              追踪社媒平台中易被 AI 大模型抓取放大的品牌讨论与高风险负面槽点，及时生成事实澄清对冲稿
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setWebhookOpen(!webhookOpen)}
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-black/[0.1] bg-white px-3.5 text-xs font-medium text-[#111827] hover:bg-[#f8fafc]"
+            >
+              <BellRing className="h-3.5 w-3.5 text-[#1d4ed8]" strokeWidth={1.5} />
+              <span>群机器人告警（企微 / 钉钉 / 飞书）</span>
+            </button>
+            <button
+              onClick={() => setAdding(true)}
+              className="flex h-9 items-center gap-1.5 rounded-lg bg-[#0f172a] px-4 text-xs font-medium text-white hover:bg-[#1e293b]"
+            >
+              <Plus className="h-4 w-4" strokeWidth={1.75} />
+              <span>录入社媒舆情样本</span>
+            </button>
+          </div>
+        </div>
+
+        {webhookOpen && (
+          <form
+            onSubmit={handleTestWebhook}
+            className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-medium text-[#0f172a]">风险提醒推送到群</h2>
+                <p className="mt-0.5 text-[#6b7487]">
+                  接入企业微信、钉钉或飞书群机器人 Webhook，负面与危机告警实时推送，保存即试发一条验证连通
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWebhookOpen(false)}
+                className="text-[#6b7487] hover:text-[#111827]"
+              >
+                <X className="h-4 w-4" strokeWidth={1.5} />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <select
+                value={whProvider}
+                onChange={(e) => setWhProvider(e.target.value as AlertWebhookConfig["provider"])}
+                className="h-9 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs font-medium text-[#111827] outline-none"
+              >
+                <option value="feishu">飞书机器人</option>
+                <option value="wecom">企业微信机器人</option>
+                <option value="dingtalk">钉钉机器人</option>
+              </select>
+              <input
+                value={whUrl}
+                onChange={(e) => setWhUrl(e.target.value)}
+                placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."
+                className="h-9 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 font-mono text-xs outline-none focus:border-[#1d4ed8] focus:bg-white"
+              />
+              <button
+                type="submit"
+                disabled={whTesting || !whUrl.trim()}
+                className="flex h-9 items-center gap-1.5 rounded-lg bg-[#0f172a] px-4 text-xs font-medium text-white hover:bg-[#1e293b] disabled:opacity-40"
+              >
+                {whTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} /> : null}
+                <span>保存并试发一条</span>
+              </button>
+            </div>
+            {whFeedback && (
+              <div
+                className={`rounded-lg px-3 py-2 text-xs ${
+                  whFeedback.ok ? "bg-[#f0fdf4] text-[#15803d]" : "bg-[#fef2f2] text-[#dc2626]"
+                }`}
+              >
+                {whFeedback.msg}
+              </div>
+            )}
+          </form>
+        )}
+
+        {/* Filters */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-1.5">
+            {PLATFORMS.map((p) => (
+              <button
+                key={p}
+                onClick={() => setPlatFilter(p)}
+                className={`h-8 rounded-lg px-3 text-xs transition-colors duration-150 ${
+                  platFilter === p
+                    ? "bg-[#0f172a] font-medium text-white"
+                    : "border border-black/[0.08] bg-white text-[#4b5565] hover:text-[#111827]"
+                }`}
+              >
+                {p}
+              </button>
+            ))}
+          </div>
+
+          <div className="inline-flex rounded-lg border border-black/[0.08] bg-white p-0.5 text-xs">
+            {[
+              { id: "all", label: "全部情绪" },
+              { id: "positive", label: "正面" },
+              { id: "neutral", label: "中性" },
+              { id: "negative", label: "负面预警" },
+            ].map((s) => (
+              <button
+                key={s.id}
+                onClick={() => setSentFilter(s.id)}
+                className={`h-7 rounded-md px-3 ${
+                  sentFilter === s.id
+                    ? "bg-[#f1f5f9] font-medium text-[#0f172a]"
+                    : "text-[#6b7487]"
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Feed */}
+        <div className="space-y-3">
+          {filtered.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-black/[0.1] bg-white py-16 text-center text-xs text-[#6b7487]">
+              当前筛选条件下暂无口碑记录
+            </div>
+          ) : (
+            filtered.map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-col justify-between gap-4 rounded-xl border border-black/[0.08] bg-white p-5 sm:flex-row sm:items-center"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="rounded bg-[#f1f5f9] px-2 py-0.5 font-medium text-[#0f172a]">
+                      {item.platform}
+                    </span>
+                    <span
+                      className={`rounded px-2 py-0.5 font-medium ${
+                        item.sentiment === "positive"
+                          ? "bg-[#f0fdf4] text-[#15803d]"
+                          : item.sentiment === "negative"
+                            ? "bg-[#fef2f2] text-[#dc2626]"
+                            : "bg-[#f8fafc] text-[#4b5565]"
+                      }`}
+                    >
+                      {item.sentiment === "positive"
+                        ? "正面"
+                        : item.sentiment === "negative"
+                          ? "负面 · 高 AI 引用风险"
+                          : "中性讨论"}
+                    </span>
+                    <span className="text-[#6b7487]">#{item.topicTag}</span>
+                    <span className="font-mono text-[11px] text-[#94a3b8] tabular-nums">
+                      {item.publishedAt}
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-medium text-[#0f172a]">{item.title}</h3>
+                  <p className="text-xs leading-relaxed text-[#4b5565]">{item.excerpt}</p>
+                </div>
+
+                {item.sentiment === "negative" && (
+                  <button
+                    onClick={() =>
+                      router.push(
+                        `/content?prompt=${encodeURIComponent(
+                          `${brand?.name || ""}「${item.topicTag}」真实情况与服务升级说明`
+                        )}&skill=geo-reputation-shield`
+                      )
+                    }
+                    className="h-9 shrink-0 rounded-lg border border-black/[0.12] bg-white px-3.5 text-xs font-medium text-[#0f172a] transition-colors duration-150 hover:bg-[#0f172a] hover:text-white"
+                  >
+                    生成口碑澄清稿
+                  </button>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Add Modal */}
+      {adding && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f172a]/50 p-4">
+          <form
+            onSubmit={handleAdd}
+            className="w-full max-w-md space-y-4 rounded-2xl border border-black/[0.1] bg-white p-6"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[#0f172a]">录入社媒口碑样本</h2>
+              <button type="button" onClick={() => setAdding(false)}>
+                <X className="h-4 w-4 text-[#6b7487]" strokeWidth={1.5} />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <select
+                value={platform}
+                onChange={(e) => setPlatform(e.target.value as ReputationItem["platform"])}
+                className="h-9 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs outline-none"
+              >
+                {PLATFORMS.filter((p) => p !== "全部").map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={sentiment}
+                onChange={(e) => setSentiment(e.target.value as SentimentType)}
+                className="h-9 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs outline-none"
+              >
+                <option value="negative">负面</option>
+                <option value="neutral">中性</option>
+                <option value="positive">正面</option>
+              </select>
+            </div>
+            <input
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="帖子标题或评论核心观点"
+              className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs outline-none focus:border-[#1d4ed8]"
+            />
+            <input
+              value={topicTag}
+              onChange={(e) => setTopicTag(e.target.value)}
+              placeholder="话题标签（如：售后时效 / 性价比）"
+              className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs outline-none"
+            />
+            <textarea
+              rows={3}
+              value={excerpt}
+              onChange={(e) => setExcerpt(e.target.value)}
+              placeholder="原文摘录"
+              className="w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] p-3 text-xs outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setAdding(false)}
+                className="h-9 rounded-lg border border-black/[0.1] px-4 text-xs text-[#4b5565]"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                className="h-9 rounded-lg bg-[#0f172a] px-4 text-xs font-medium text-white"
+              >
+                保存样本
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </GeoShell>
+  );
+}
