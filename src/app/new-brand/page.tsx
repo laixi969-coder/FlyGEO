@@ -9,6 +9,7 @@ import {
   Globe,
   Loader2,
   Plus,
+  RotateCcw,
   Send,
   ShieldAlert,
   Trash2,
@@ -156,8 +157,24 @@ export default function NewBrandPage() {
     }
   };
 
+  const dealerNeedsRegion = draft.identity === "dealer" && !draft.region.trim();
+
+  const handleResetOnboarding = () => {
+    setStep(1);
+    setChatInput("");
+    setWebsiteInput("");
+    setHasWebsite(false);
+    setAdvisorReply(null);
+    setToolSteps([]);
+    setDraft(EMPTY_DRAFT);
+    setHasDraftCard(false);
+    setSuggestedPrompts([]);
+    setNewCatInput("");
+    setNewCompInput("");
+  };
+
   const handleConfirmProfileToStep2 = () => {
-    if (!draft.name.trim()) return;
+    if (!draft.name.trim() || dealerNeedsRegion) return;
     if (suggestedPrompts.length === 0) {
       const cat = draft.categories[0] || "核心产品";
       const reg = draft.region || "国内";
@@ -259,15 +276,27 @@ export default function NewBrandPage() {
           </div>
 
           {step === 1 && (
-            <button
-              onClick={() => {
-                setFormOnly(!formOnly);
-                setHasDraftCard(true);
-              }}
-              className="h-8 rounded-lg border border-[var(--border-strong)] bg-white px-3 text-xs font-medium text-[var(--ink-2)] transition-colors duration-150 hover:bg-[var(--panel-2)] hover:text-[var(--ink-1)]"
-            >
-              {formOnly ? "切回 AI 顾问对话" : "改用表单直接填写"}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleResetOnboarding}
+                title="重置建档对话与草稿"
+                aria-label="重置建档对话与草稿"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] text-[var(--ink-3)] transition-colors duration-150 hover:bg-[var(--panel-2)] hover:text-[var(--ink-1)]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.6} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFormOnly(!formOnly);
+                  setHasDraftCard(true);
+                }}
+                className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-xs font-medium text-[var(--ink-2)] transition-colors duration-150 hover:bg-[var(--panel-2)] hover:text-[var(--ink-1)]"
+              >
+                {formOnly ? "切回 AI 顾问对话" : "改用表单直接填写"}
+              </button>
+            </div>
           )}
         </div>
 
@@ -286,27 +315,56 @@ export default function NewBrandPage() {
               </div>
 
               <dl className="mt-5 space-y-3.5 border-t border-[var(--border)] pt-5 text-xs">
-                <div className="flex justify-between gap-4">
-                  <dt className="text-[var(--ink-3)]">目标市场</dt>
-                  <dd className="font-medium text-[var(--ink-1)]">
-                    {draft.market === "global" ? "海外市场" : "国内市场"}
-                  </dd>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <dt className="text-[var(--ink-3)]">品牌身份</dt>
-                  <dd className="font-medium text-[var(--ink-1)]">{identityLabels[draft.identity]}</dd>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <dt className="text-[var(--ink-3)]">品牌名</dt>
-                  <dd className="font-medium text-[var(--ink-1)]">{draft.name || "待输入"}</dd>
-                </div>
-                <div className="flex justify-between gap-4">
-                  <dt className="text-[var(--ink-3)]">主营地域</dt>
-                  <dd className="font-medium text-[var(--ink-1)]">{draft.region || "待确认"}</dd>
-                </div>
+                {[
+                  {
+                    label: "市场",
+                    value: draft.market === "global" ? "海外市场" : "国内市场",
+                    done: true,
+                  },
+                  {
+                    label: "身份",
+                    value: identityLabels[draft.identity],
+                    done: true,
+                  },
+                  {
+                    label: "品牌名",
+                    value: draft.name || "待输入",
+                    done: Boolean(draft.name.trim()),
+                  },
+                  {
+                    label: "地域",
+                    value: draft.region || "待确认",
+                    done: Boolean(draft.region.trim()),
+                  },
+                ].map((row) => (
+                  <div key={row.label} className="flex items-center justify-between gap-3">
+                    <dt className="flex items-center gap-2 text-[var(--ink-3)]">
+                      {row.done ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--up)]" strokeWidth={1.8} />
+                      ) : (
+                        <span className="h-3.5 w-3.5 shrink-0 rounded-full border border-[var(--border-strong)]" />
+                      )}
+                      <span>{row.label}</span>
+                    </dt>
+                    <dd
+                      className={`truncate font-medium ${
+                        row.done ? "text-[var(--ink-1)]" : "text-[var(--ink-3)]"
+                      }`}
+                    >
+                      {row.value}
+                    </dd>
+                  </div>
+                ))}
                 <div>
-                  <dt className="text-[var(--ink-3)]">品类词</dt>
-                  <dd className="mt-1.5 flex flex-wrap gap-1.5">
+                  <dt className="flex items-center gap-2 text-[var(--ink-3)]">
+                    {draft.categories.length > 0 ? (
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--up)]" strokeWidth={1.8} />
+                    ) : (
+                      <span className="h-3.5 w-3.5 shrink-0 rounded-full border border-[var(--border-strong)]" />
+                    )}
+                    <span>品类词</span>
+                  </dt>
+                  <dd className="mt-1.5 flex flex-wrap gap-1.5 pl-5">
                     {draft.categories.length === 0 ? (
                       <span className="text-[var(--ink-3)]">待提炼</span>
                     ) : (
@@ -550,25 +608,78 @@ export default function NewBrandPage() {
 
                       {/* Name & Region */}
                       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <label className="block space-y-1.5">
-                          <span className="font-medium text-[var(--ink-1)]">品牌名 *</span>
-                          <input
-                            value={draft.name}
-                            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                            placeholder="品牌常用简称"
-                            className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-sm text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-white"
-                          />
-                        </label>
-                        <label className="block space-y-1.5">
-                          <span className="font-medium text-[var(--ink-1)]">主营地域</span>
-                          <input
-                            value={draft.region}
-                            onChange={(e) => setDraft({ ...draft, region: e.target.value })}
-                            placeholder="如：上海及华东 / 重庆市 / 全国"
-                            className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-sm text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-white"
-                          />
-                        </label>
+                        <div className="space-y-1.5">
+                          <label className="block space-y-1.5">
+                            <span className="font-medium text-[var(--ink-1)]">品牌名 *</span>
+                            <input
+                              value={draft.name}
+                              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                              placeholder="品牌常用简称"
+                              className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-sm text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-[var(--bg)]"
+                            />
+                          </label>
+                          {draft.aliases.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--ink-3)]">
+                              <span>别名：{draft.aliases.join("、")}</span>
+                              <button
+                                type="button"
+                                onClick={() => setDraft({ ...draft, aliases: [] })}
+                                className="font-medium text-[var(--accent)] hover:underline"
+                              >
+                                清除
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block space-y-1.5">
+                            <span className="flex items-center justify-between gap-2">
+                              <span className="font-medium text-[var(--ink-1)]">
+                                主营地域
+                                {draft.identity === "dealer" && (
+                                  <span className="ml-1 font-normal text-[var(--down)]">
+                                    · 经销商必填 *
+                                  </span>
+                                )}
+                              </span>
+                            </span>
+                            <input
+                              value={draft.region}
+                              onChange={(e) => setDraft({ ...draft, region: e.target.value })}
+                              placeholder="如：上海及华东 / 重庆市 / 全国"
+                              className={`h-9 w-full rounded-lg border bg-[var(--panel-2)] px-3 text-sm text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-[var(--bg)] ${
+                                dealerNeedsRegion
+                                  ? "border-[var(--down)]/60"
+                                  : "border-[var(--border-strong)]"
+                              }`}
+                            />
+                          </label>
+                          {draft.rationale.region && (
+                            <p className="text-[11px] text-[var(--ink-3)]">
+                              依据：{draft.rationale.region}
+                            </p>
+                          )}
+                          {dealerNeedsRegion && (
+                            <p className="text-[11px] text-[var(--down)]">
+                              经销商 / 门店身份需填写主营城市或区域，以便生成本地化监测问句
+                            </p>
+                          )}
+                        </div>
                       </div>
+
+                      {/* Website (Optional) */}
+                      <label className="block space-y-1.5">
+                        <span className="font-medium text-[var(--ink-1)]">
+                          官网 <span className="font-normal text-[var(--ink-3)]">· 选填</span>
+                        </span>
+                        <input
+                          value={draft.website}
+                          onChange={(e) => setDraft({ ...draft, website: e.target.value })}
+                          placeholder="没有官网可留空，或填写 https://example.com"
+                          className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-[var(--bg)]"
+                        />
+                      </label>
 
                       {/* Categories */}
                       <div className="space-y-1.5">
@@ -713,16 +824,19 @@ export default function NewBrandPage() {
                         </div>
                       </label>
 
-                      <div className="flex items-center justify-end gap-3 border-t border-[var(--border)] pt-4">
+                      <div className="flex flex-col items-end gap-2 border-t border-[var(--border)] pt-4">
                         <button
                           type="button"
-                          disabled={!draft.name.trim()}
+                          disabled={!draft.name.trim() || dealerNeedsRegion}
                           onClick={handleConfirmProfileToStep2}
-                          className="flex h-10 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-5 text-xs font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-40"
+                          className="fg-btn-primary flex h-10 items-center gap-1.5 px-5 text-xs font-medium disabled:opacity-40"
                         >
                           <Check className="h-4 w-4" strokeWidth={1.75} />
                           <span>确认建档，进入第 2 步选监测问题</span>
                         </button>
+                        <span className="text-[11px] text-[var(--ink-3)]">
+                          确认后可在「品牌事实卡」中随时修改；顾问无权直接写入档案
+                        </span>
                       </div>
                     </div>
                   </div>
