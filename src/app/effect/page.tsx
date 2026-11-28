@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, ExternalLink, Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { GeoArticle, ProbeResult } from "@/types/geo";
@@ -36,6 +36,56 @@ export default function EffectPage() {
 
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Protocol Comparability Guard (compares the two latest probe rounds by protocolHash)
+  const roundComparison = useMemo(() => {
+    const byRound = new Map<string, ProbeResult[]>();
+    for (const p of brandProbes) {
+      if (!p.roundId) continue;
+      byRound.set(p.roundId, [...(byRound.get(p.roundId) || []), p]);
+    }
+    const rounds = [...byRound.entries()]
+      .map(([roundId, list]) => {
+        const latestAt = list.reduce(
+          (acc, x) => (x.createdAt > acc ? x.createdAt : acc),
+          list[0].createdAt
+        );
+        const mentioned = list.filter((x) => x.mentioned).length;
+        return {
+          roundId,
+          protocolHash: list[0].protocolHash || "",
+          latestAt,
+          samples: list.length,
+          mentionRate: Math.round((mentioned / list.length) * 100),
+        };
+      })
+      .sort((a, b) => b.latestAt.localeCompare(a.latestAt));
+
+    if (rounds.length < 2) {
+      return {
+        ready: false as const,
+        roundCount: rounds.length,
+        latest: rounds[0] || null,
+      };
+    }
+    const [after, before] = rounds;
+    const comparable =
+      Boolean(after.protocolHash) &&
+      after.protocolHash === before.protocolHash &&
+      after.samples === before.samples;
+    return {
+      ready: true as const,
+      comparable,
+      before,
+      after,
+      delta: after.mentionRate - before.mentionRate,
+    };
+  }, [brandProbes]);
+
+  const incorrectAnswerFlags = useMemo(
+    () => brandProbes.filter((p) => p.humanReview?.verdict === "incorrect_info"),
+    [brandProbes]
+  );
 
   const stats = useMemo(() => {
     const published = brandArticles.filter((a) => Boolean(a.publishedUrl));
@@ -186,6 +236,97 @@ export default function EffectPage() {
             {errorMsg}
           </div>
         )}
+
+        {/* Protocol Comparability Guard + Human-Verified Error Queue */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <section className="rounded-xl border border-black/[0.08] bg-white p-5 text-xs lg:col-span-7">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-medium text-[#0f172a]">
+                <ShieldCheck className="h-4 w-4 text-[#1d4ed8]" strokeWidth={1.5} />
+                <span>评测条件可比性校验（防止假阳性复盘）</span>
+              </div>
+              {roundComparison.ready && (
+                <span
+                  className={`rounded px-2 py-0.5 text-[10px] font-medium ${
+                    roundComparison.comparable
+                      ? "bg-[#f0fdf4] text-[#15803d]"
+                      : "bg-[#fffbeb] text-[#b45309]"
+                  }`}
+                >
+                  {roundComparison.comparable ? "两轮条件一致 · 可对比" : "评测条件已变化 · 谨慎对比"}
+                </span>
+              )}
+            </div>
+            {!roundComparison.ready ? (
+              <p className="mt-2 text-[#6b7487]">
+                当前记录了 {roundComparison.roundCount} 轮带条件指纹的探测。在「探测与监测题库」以相同问句、引擎与抽样次数完成第 2 轮探测后，系统将自动校核可比性并给出严格的变化结论。
+              </p>
+            ) : (
+              <div className="mt-3 space-y-2">
+                <div className="flex flex-wrap items-center gap-4 font-mono text-[11px] text-[#4b5565] tabular-nums">
+                  <span>
+                    基准轮：{roundComparison.before.mentionRate}%（{roundComparison.before.samples} 样本 · 指纹{" "}
+                    {roundComparison.before.protocolHash.slice(0, 8)}）
+                  </span>
+                  <span>→</span>
+                  <span>
+                    最新轮：{roundComparison.after.mentionRate}%（{roundComparison.after.samples} 样本 · 指纹{" "}
+                    {roundComparison.after.protocolHash.slice(0, 8)}）
+                  </span>
+                  <span
+                    className={`font-semibold ${
+                      roundComparison.delta > 0
+                        ? "text-[#16a34a]"
+                        : roundComparison.delta < 0
+                          ? "text-[#dc2626]"
+                          : "text-[#0f172a]"
+                    }`}
+                  >
+                    {roundComparison.delta >= 0 ? `+${roundComparison.delta}%` : `${roundComparison.delta}%`}
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#6b7487]">
+                  {roundComparison.comparable
+                    ? "两轮问句、品牌口径、启用模型与联网条件完全一致（仍需注意模型服务端更新与随机波动，单轮变动不构成因果证明）。"
+                    : "两轮的监测问句、启用模型或抽样次数发生了变化，请勿据此直接断言优化成效，建议使用相同配置复测。"}
+                </p>
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-xl border border-black/[0.08] bg-white p-5 text-xs lg:col-span-5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-medium text-[#0f172a]">
+                <AlertTriangle className="h-4 w-4 text-[#dc2626]" strokeWidth={1.5} />
+                <span>人工核验发现的 AI 信息错误（{incorrectAnswerFlags.length}）</span>
+              </div>
+              <Link href="/probes" className="text-[11px] text-[#1d4ed8] hover:underline">
+                去核验原话 →
+              </Link>
+            </div>
+            {incorrectAnswerFlags.length === 0 ? (
+              <p className="mt-2 text-[#6b7487]">
+                暂无标记为「推荐信息有误」的回答。点开任意探测结果抽屉即可做 5 态人工核验，优先纠偏 AI 幻觉。
+              </p>
+            ) : (
+              <div className="mt-2.5 space-y-2">
+                {incorrectAnswerFlags.slice(0, 3).map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-[11px]"
+                  >
+                    <div className="font-medium text-[#dc2626]">
+                      {item.engineName} · {item.promptText}
+                    </div>
+                    <div className="mt-0.5 text-[#7f1d1d]">
+                      核验备注：{item.humanReview?.note || "已标为信息有误，请补充事实卡并定向发稿纠偏"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
 
         {/* Per-Article Citation Verification Table */}
         <section className="rounded-xl border border-black/[0.08] bg-white p-5">

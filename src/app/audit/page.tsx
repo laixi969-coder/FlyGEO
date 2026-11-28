@@ -64,7 +64,11 @@ export default function AuditPage() {
       const res = await fetch("/api/geo/site-audit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brand: { ...brand, website: clean }, url: clean }),
+        body: JSON.stringify({
+          brand: { ...brand, website: clean },
+          url: clean,
+          previousReport: report || null,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "官网 AI 体检失败");
@@ -162,7 +166,27 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
             )}
 
             {report ? (
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <div className="space-y-6">
+                {/* Previous Audit Diff Banner */}
+                {report.previousDiff && report.previousDiff.length > 0 && (
+                  <section className="rounded-xl border border-[#dbeafe] bg-[#eff6ff] p-4 text-xs">
+                    <div className="font-medium text-[#1d4ed8]">
+                      与上次同 URL 体检对比变化（共 {report.previousDiff.length} 项变动）
+                    </div>
+                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                      {report.previousDiff.map((d, idx) => (
+                        <div key={idx} className="rounded-lg bg-white/90 px-3 py-2">
+                          <div className="font-medium text-[#0f172a]">{d.label}</div>
+                          <div className="mt-0.5 font-mono text-[11px] text-[#4b5565]">
+                            {d.before} → <span className="font-medium text-[#1d4ed8]">{d.after}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 {/* Checks */}
                 <section className="space-y-4 rounded-xl border border-black/[0.08] bg-white p-5 lg:col-span-7">
                   <div className="flex items-center justify-between border-b border-black/[0.06] pb-4">
@@ -181,6 +205,60 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                       <span className="ml-1 font-mono text-xs text-[#6b7487]">/ 100</span>
                     </div>
                   </div>
+
+                  {/* AI Search vs Training Crawler Separation Matrix */}
+                  {report.crawlerPolicies && report.crawlerPolicies.length > 0 && (
+                    <div className="rounded-xl border border-black/[0.08] bg-[#f8fafc] p-4 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium text-[#0f172a]">
+                          robots.txt 爬虫用途拆分（搜索访问 ≠ 训练抓取）
+                        </span>
+                        <span className="text-[11px] text-[#6b7487]">
+                          企业可屏蔽「训练」爬虫，但请勿误杀「搜索」爬虫
+                        </span>
+                      </div>
+                      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {report.crawlerPolicies.map((bot) => (
+                          <div
+                            key={bot.agent}
+                            className="flex items-center justify-between rounded-lg border border-black/[0.06] bg-white px-3 py-2"
+                          >
+                            <div>
+                              <div className="flex items-center gap-1.5 font-mono font-medium text-[#0f172a]">
+                                <span>{bot.agent}</span>
+                                <span
+                                  className={`rounded px-1.5 py-0.5 font-sans text-[10px] ${
+                                    bot.purpose === "搜索"
+                                      ? "bg-[#eef2ff] text-[#1d4ed8]"
+                                      : "bg-[#f1f5f9] text-[#4b5565]"
+                                  }`}
+                                >
+                                  {bot.purpose}
+                                </span>
+                              </div>
+                            </div>
+                            <span
+                              className={`rounded px-2 py-0.5 text-[10px] font-medium ${
+                                bot.status === "allowed"
+                                  ? "bg-[#f0fdf4] text-[#15803d]"
+                                  : bot.status === "blocked"
+                                    ? bot.purpose === "搜索"
+                                      ? "bg-[#fef2f2] text-[#dc2626]"
+                                      : "bg-[#fffbeb] text-[#b45309]"
+                                    : "bg-[#f1f5f9] text-[#6b7487]"
+                              }`}
+                            >
+                              {bot.status === "allowed"
+                                ? "放行"
+                                : bot.status === "blocked"
+                                  ? `第 ${bot.line || "?"} 行禁止`
+                                  : "未确认"}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="space-y-3">
                     {report.checks.map((chk) => (
@@ -222,6 +300,32 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                       </div>
                     ))}
                   </div>
+
+                  {report.claimSignals && report.claimSignals.length > 0 && (
+                    <div className="rounded-xl border border-black/[0.08] bg-[#fafbfc] p-4 text-xs">
+                      <div className="font-medium text-[#0f172a]">
+                        官网正文主张来源巡检（发现 {report.claimSignals.length} 处数据/比较表述）
+                      </div>
+                      <div className="mt-2 space-y-1.5 text-[11px] text-[#4b5565]">
+                        {report.claimSignals.slice(0, 5).map((cs, i) => (
+                          <div key={i} className="flex items-center justify-between gap-2">
+                            <span className="truncate">
+                              [{cs.kind}] {cs.excerpt}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${
+                                cs.hasSourceUrl
+                                  ? "bg-[#f0fdf4] text-[#15803d]"
+                                  : "bg-[#fffbeb] text-[#b45309]"
+                              }`}
+                            >
+                              {cs.hasSourceUrl ? "有出处线索" : "建议补来源"}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </section>
 
                 {/* Auto-Generated Deployment Snippets */}
@@ -270,6 +374,7 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                     </pre>
                   </div>
                 </section>
+                </div>
               </div>
             ) : (
               <div className="rounded-xl border border-black/[0.08] bg-white px-6 py-14 text-center text-xs text-[#6b7487]">

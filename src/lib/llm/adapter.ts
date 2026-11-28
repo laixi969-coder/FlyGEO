@@ -1,4 +1,9 @@
 import type { BrandProfile, SentimentType, TextEngineConfig } from "@/types/geo";
+import {
+  analyzeSentimentScoped,
+  buildEntityMatcher,
+  visibleAnswerText,
+} from "@/lib/geo/diagnostics";
 
 const BLOCKED_HOSTS = new Set([
   "169.254.169.254",
@@ -33,6 +38,7 @@ export function assertSafeLlmUrl(rawUrl: string): URL {
 const ENV_KEY_MAP: Record<string, string> = {
   deepseek: "DEEPSEEK_API_KEY",
   doubao: "DOUBAO_ARK_API_KEY",
+  "doubao-web": "DOUBAO_ARK_API_KEY",
   qwen: "QWEN_DASHSCOPE_API_KEY",
   kimi: "KIMI_MOONSHOT_API_KEY",
   hunyuan: "HUNYUAN_API_KEY",
@@ -214,73 +220,68 @@ export function analyzeProbeAnswer(
   competitorsMentioned: string[];
   citations: string[];
 } {
-  const lower = answerText.toLowerCase();
-  const brandTerms = [brand.name, ...(brand.aliases || [])]
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 2);
+  // Inspect only visible prose (excluding Markdown link URLs & raw URLs) to prevent slug false-positives
+  const prose = visibleAnswerText(answerText);
+  const brandMatcher = buildEntityMatcher([brand.name, ...(brand.aliases || [])]);
+  const brandMatch = brandMatcher ? brandMatcher.exec(prose) : null;
+  const mentioned = Boolean(brandMatch);
+  const firstProsePos = brandMatch ? brandMatch.index : -1;
 
-  let firstPos = -1;
-  for (const term of brandTerms) {
-    const idx = lower.indexOf(term.toLowerCase());
-    if (idx !== -1 && (firstPos === -1 || idx < firstPos)) {
-      firstPos = idx;
-    }
-  }
-  const mentioned = firstPos !== -1;
+  // Locate raw position for numbered heading/list rank inspection
+  const rawMatcher = brandMatcher;
+  const rawMatch = rawMatcher ? rawMatcher.exec(answerText.normalize("NFKC")) : null;
+  const rawPos = rawMatch ? rawMatch.index : -1;
 
-  // Detect competitors mentioned & their positions to infer recommendation rank
+  // Detect competitors mentioned with word-boundary-safe entity matchers
   const compPositions: Array<{ name: string; pos: number }> = [];
   for (const comp of brand.competitors || []) {
     const clean = comp.trim();
     if (!clean) continue;
-    const idx = lower.indexOf(clean.toLowerCase());
-    if (idx !== -1) {
-      compPositions.push({ name: clean, pos: idx });
+    const cm = buildEntityMatcher([clean]);
+    const hit = cm ? cm.exec(prose) : null;
+    if (hit) {
+      compPositions.push({ name: clean, pos: hit.index });
     }
   }
 
   let rank: number | null = null;
   if (mentioned) {
-    // 1) Inspect the exact line (or immediately preceding heading line) where the brand appears
-    //    to capture explicit list numbers like "2. **Brand**", "### 2、Brand", "2) Brand".
-    const lineStart = answerText.lastIndexOf("\n", firstPos) + 1;
-    const lineEndIdx = answerText.indexOf("\n", firstPos);
-    const currentLine = answerText.slice(lineStart, lineEndIdx === -1 ? undefined : lineEndIdx);
-    const directMatch = currentLine.match(/^\s*(?:#{1,4}\s*)?(?:\*\*)?(\d{1,2})\s*[\.\、\)\]]/);
+    const normalizedRaw = answerText.normalize("NFKC");
+    if (rawPos !== -1) {
+      const lineStart = normalizedRaw.lastIndexOf("\n", rawPos) + 1;
+      const lineEndIdx = normalizedRaw.indexOf("\n", rawPos);
+      const currentLine = normalizedRaw.slice(
+        lineStart,
+        lineEndIdx === -1 ? undefined : lineEndIdx
+      );
+      const directMatch = currentLine.match(/^\s*(?:#{1,4}\s*)?(?:\*\*)?(\d{1,2})\s*[\.\、\)\]]/);
 
-    if (directMatch) {
-      const parsed = Number(directMatch[1]);
-      if (parsed >= 1 && parsed <= 20) rank = parsed;
-    }
+      if (directMatch) {
+        const parsed = Number(directMatch[1]);
+        if (parsed >= 1 && parsed <= 20) rank = parsed;
+      }
 
-    if (rank === null) {
-      // 2) Check nearest numbered heading/bullet above the brand within 240 chars
-      const lookback = answerText.slice(Math.max(0, lineStart - 240), lineStart);
-      const headingMatches = [...lookback.matchAll(/(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*\*)?(\d{1,2})\s*[\.\、\)\]]/g)];
-      if (headingMatches.length > 0) {
-        const lastNum = Number(headingMatches[headingMatches.length - 1][1]);
-        if (lastNum >= 1 && lastNum <= 20) rank = lastNum;
+      if (rank === null) {
+        const lookback = normalizedRaw.slice(Math.max(0, lineStart - 240), lineStart);
+        const headingMatches = [
+          ...lookback.matchAll(/(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*\*)?(\d{1,2})\s*[\.\、\)\]]/g),
+        ];
+        if (headingMatches.length > 0) {
+          const lastNum = Number(headingMatches[headingMatches.length - 1][1]);
+          if (lastNum >= 1 && lastNum <= 20) rank = lastNum;
+        }
       }
     }
 
     if (rank === null) {
-      // 3) Fallback to relative position ahead of mentioned competitors
-      const ahead = compPositions.filter((c) => c.pos < firstPos).length;
+      const ahead = compPositions.filter((c) => c.pos < firstProsePos).length;
       rank = ahead + 1;
     }
   }
 
-  // Sentiment around brand mention
-  let sentiment: SentimentType = "neutral";
-  if (mentioned) {
-    const windowText = answerText.slice(Math.max(0, firstPos - 80), firstPos + 180);
-    const posWords = /推荐|首选|口碑好|性价比高|高品质|领先|值得|好评|扎实|出色|recommended|top choice|reliable|strong/gi;
-    const negWords = /避坑|差评|投诉|争议|偏贵|翻车|不建议|谨慎|风险|scam|poor|overpriced|avoid/gi;
-    const posScore = (windowText.match(posWords) || []).length;
-    const negScore = (windowText.match(negWords) || []).length;
-    if (posScore > negScore) sentiment = "positive";
-    else if (negScore > posScore) sentiment = "negative";
-  }
+  // Sentence-scoped sentiment (strips "不推荐" / "不建议" before positive cue counting)
+  const sentiment: SentimentType =
+    mentioned && brandMatcher ? analyzeSentimentScoped(prose, brandMatcher) : "neutral";
 
   const citations = [
     ...new Set([...explicitCitations, ...extractUrlsFromText(answerText)]),

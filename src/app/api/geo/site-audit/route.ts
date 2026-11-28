@@ -1,10 +1,164 @@
 import { NextResponse } from "next/server";
 import { assertSafeLlmUrl } from "@/lib/llm/adapter";
-import type { BrandProfile, SiteAuditCheck, SiteAuditReport } from "@/types/geo";
+import { inspectClaimSignals } from "@/lib/geo/diagnostics";
+import type {
+  BrandProfile,
+  CrawlerPolicyRow,
+  SiteAuditCheck,
+  SiteAuditReport,
+} from "@/types/geo";
 
 interface SiteAuditReq {
   brand: BrandProfile;
   url: string;
+  previousReport?: SiteAuditReport | null;
+}
+
+const CRAWLER_CATALOG: Array<{ agent: string; purpose: "搜索" | "训练" }> = [
+  { agent: "OAI-SearchBot", purpose: "搜索" },
+  { agent: "PerplexityBot", purpose: "搜索" },
+  { agent: "Claude-SearchBot", purpose: "搜索" },
+  { agent: "Googlebot", purpose: "搜索" },
+  { agent: "GPTBot", purpose: "训练" },
+  { agent: "ClaudeBot", purpose: "训练" },
+  { agent: "Bytespider", purpose: "训练" },
+];
+
+/**
+ * Pure robots.txt per-agent evaluator distinguishing AI Search vs AI Training bots.
+ */
+function evaluateRobotsPolicies(
+  robotsText: string,
+  robotsStatus: number | null,
+  targetPath: string
+): CrawlerPolicyRow[] {
+  const known =
+    robotsStatus !== null && ((robotsStatus >= 200 && robotsStatus < 300) || robotsStatus === 404 || robotsStatus === 410);
+
+  if (!known) {
+    return CRAWLER_CATALOG.map((c) => ({
+      ...c,
+      status: "unknown",
+      line: null,
+      detail: "未能获取有效的 robots.txt，无法判定允许或禁止。",
+    }));
+  }
+
+  if (robotsStatus === 404 || robotsStatus === 410) {
+    return CRAWLER_CATALOG.map((c) => ({
+      ...c,
+      status: "allowed",
+      line: null,
+      detail: "站点未配置 robots.txt（默认允许抓取，仍需检查 WAF/CDN 放行）。",
+    }));
+  }
+
+  // Parse user-agent groups line by line
+  const lines = robotsText.split(/\r?\n/);
+  interface Rule {
+    agents: string[];
+    rules: Array<{ type: "allow" | "disallow"; path: string; line: number }>;
+  }
+  const groups: Rule[] = [];
+  let current: Rule | null = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const clean = lines[i].replace(/#.*$/, "").trim();
+    if (!clean) continue;
+    const colon = clean.indexOf(":");
+    if (colon === -1) continue;
+    const field = clean.slice(0, colon).trim().toLowerCase();
+    const val = clean.slice(colon + 1).trim();
+
+    if (field === "user-agent") {
+      if (!current || current.rules.length > 0) {
+        current = { agents: [val.toLowerCase()], rules: [] };
+        groups.push(current);
+      } else {
+        current.agents.push(val.toLowerCase());
+      }
+    } else if (current && (field === "disallow" || field === "allow")) {
+      current.rules.push({ type: field, path: val, line: i + 1 });
+    }
+  }
+
+  return CRAWLER_CATALOG.map((c) => {
+    const agentLower = c.agent.toLowerCase();
+    const specificGroups = groups.filter((g) => g.agents.includes(agentLower));
+    const wildcardGroups = groups.filter((g) => g.agents.includes("*"));
+    const applicable = specificGroups.length > 0 ? specificGroups : wildcardGroups;
+
+    let bestMatch: { type: "allow" | "disallow"; len: number; line: number } | null = null;
+    for (const g of applicable) {
+      for (const r of g.rules) {
+        if (!r.path) continue;
+        if (targetPath.startsWith(r.path)) {
+          if (
+            !bestMatch ||
+            r.path.length > bestMatch.len ||
+            (r.path.length === bestMatch.len && r.type === "allow")
+          ) {
+            bestMatch = { type: r.type, len: r.path.length, line: r.line };
+          }
+        }
+      }
+    }
+
+    const blocked = bestMatch?.type === "disallow";
+    return {
+      ...c,
+      status: blocked ? "blocked" : "allowed",
+      line: bestMatch?.line || null,
+      detail: blocked
+        ? `robots.txt 第 ${bestMatch?.line} 行禁止访问此路径。${
+            c.purpose === "搜索" ? "将直接影响该引擎的实时检索引用。" : "属于训练爬虫限制（不影响搜索引用）。"
+          }`
+        : "robots.txt 规则未拦截此路径。",
+    };
+  });
+}
+
+function parseJsonLdBlocks(html: string): {
+  validBlocks: number;
+  invalidBlocks: number;
+  types: string[];
+} {
+  const re = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let validBlocks = 0;
+  let invalidBlocks = 0;
+  const types = new Set<string>();
+  let match: RegExpExecArray | null;
+
+  while ((match = re.exec(html)) !== null) {
+    try {
+      const parsed = JSON.parse(match[1].trim());
+      if (!parsed || typeof parsed !== "object") throw new Error("not object");
+      validBlocks += 1;
+      const stack: unknown[] = [parsed];
+      while (stack.length > 0) {
+        const cur = stack.pop();
+        if (!cur || typeof cur !== "object") continue;
+        if (Array.isArray(cur)) {
+          for (const item of cur) stack.push(item);
+          continue;
+        }
+        const rec = cur as Record<string, unknown>;
+        const rawTypes = Array.isArray(rec["@type"]) ? rec["@type"] : [rec["@type"]];
+        for (const t of rawTypes) {
+          if (typeof t === "string" && t.trim()) {
+            types.add(t.split(/[/#]/).pop()!.slice(0, 60));
+          }
+        }
+        for (const v of Object.values(rec)) {
+          if (v && typeof v === "object") stack.push(v);
+        }
+      }
+    } catch {
+      invalidBlocks += 1;
+    }
+  }
+
+  return { validBlocks, invalidBlocks, types: [...types].slice(0, 20) };
 }
 
 function generateLlmsTxt(brand: BrandProfile, targetUrl: string): string {
@@ -33,6 +187,12 @@ ${nums || "- Add 3 verifiable brand numbers with source & date in FlyGEO Fact Ca
 
 function generateBrandJsonLd(brand: BrandProfile, targetUrl: string): string {
   const fc = brand.factCard;
+  const archiveFaqs = (brand.archive?.faqs || []).map((f) => ({
+    "@type": "Question",
+    name: f.question,
+    acceptedAnswer: { "@type": "Answer", text: f.answer },
+  }));
+
   return JSON.stringify(
     {
       "@context": "https://schema.org",
@@ -57,14 +217,7 @@ function generateBrandJsonLd(brand: BrandProfile, targetUrl: string): string {
                 text: fc?.definition || brand.summary,
               },
             },
-            {
-              "@type": "Question",
-              name: `${brand.name}适合和不适合哪些客户？`,
-              acceptedAnswer: {
-                "@type": "Answer",
-                text: `适合：${fc?.suitableFor || brand.summary}；不适合：${fc?.notSuitableFor || "请结合预算与服务区域评估"}。`,
-              },
-            },
+            ...archiveFaqs,
           ],
         },
       ],
@@ -121,9 +274,6 @@ async function readBoundedText(res: Response): Promise<string> {
   return out;
 }
 
-/**
- * Redirect-safe public fetch: validates every hop against SSRF private/metadata rules.
- */
 async function safePublicFetch(
   targetUrl: string,
   headers: Record<string, string>,
@@ -151,10 +301,36 @@ async function safePublicFetch(
   throw new Error("重定向次数过多");
 }
 
+function buildAuditDiff(
+  prev: SiteAuditReport | null | undefined,
+  next: Omit<SiteAuditReport, "previousDiff">
+): Array<{ label: string; before: string; after: string }> {
+  if (!prev || prev.url !== next.url) return [];
+  const diffs: Array<{ label: string; before: string; after: string }> = [];
+  if (prev.score !== next.score) {
+    diffs.push({ label: "AI 可读性评分", before: `${prev.score} 分`, after: `${next.score} 分` });
+  }
+  const prevChecks = new Map(prev.checks.map((c) => [c.id, c]));
+  for (const c of next.checks) {
+    const old = prevChecks.get(c.id);
+    if (old && old.status !== c.status) {
+      diffs.push({ label: c.name, before: old.status, after: c.status });
+    }
+  }
+  const prevBots = new Map((prev.crawlerPolicies || []).map((b) => [b.agent, b.status]));
+  for (const b of next.crawlerPolicies || []) {
+    const oldStatus = prevBots.get(b.agent);
+    if (oldStatus && oldStatus !== b.status) {
+      diffs.push({ label: `爬虫 ${b.agent}（${b.purpose}）`, before: oldStatus, after: b.status });
+    }
+  }
+  return diffs;
+}
+
 export async function POST(req: Request) {
   try {
     const body = (await req.json()) as SiteAuditReq;
-    const { brand, url: rawUrl } = body;
+    const { brand, url: rawUrl, previousReport } = body;
     if (!brand?.name) {
       return NextResponse.json({ error: "缺少品牌档案" }, { status: 400 });
     }
@@ -164,14 +340,23 @@ export async function POST(req: Request) {
     const generatedJsonLd = generateBrandJsonLd(brand, cleanUrl);
 
     if (!cleanUrl || cleanUrl.includes(".example.com")) {
-      // Clean Demo Audit report
+      const demoCrawlers: CrawlerPolicyRow[] = CRAWLER_CATALOG.map((c) => ({
+        ...c,
+        status: c.agent === "Bytespider" ? "blocked" : "allowed",
+        line: c.agent === "Bytespider" ? 8 : null,
+        detail:
+          c.agent === "Bytespider"
+            ? "示例规则：训练爬虫已限制（不影响 AI 搜索引用）。"
+            : "示例规则：允许访问。",
+      }));
+
       const demoChecks: SiteAuditCheck[] = [
         {
           id: "robots",
-          name: "AI 爬虫放行策略（robots.txt）",
-          status: "warn",
-          detail: "示例域名未执行外网抓取；建议显式放行 GPTBot / OAI-SearchBot / PerplexityBot / Bytespider。",
-          fixSuggestion: "在网站根目录 /robots.txt 中显式添加 Allow: / 规则。",
+          name: "AI 搜索 vs 训练爬虫分离策略（robots.txt）",
+          status: "pass",
+          detail: "AI 搜索爬虫（OAI-SearchBot / PerplexityBot / Claude-SearchBot / Googlebot）均放行，仅示例性限制训练爬虫。",
+          fixSuggestion: "建议仅按需限制训练爬虫，务必放行搜索类 AI 爬虫。",
         },
         {
           id: "llms",
@@ -182,17 +367,17 @@ export async function POST(req: Request) {
         },
         {
           id: "schema",
-          name: "结构化数据（JSON-LD Schema）",
+          name: "结构化数据语法与类型（JSON-LD Schema）",
           status: "warn",
-          detail: "建议嵌入 Organization + FAQPage 双重 JSON-LD，帮助 AI 搜索引擎准确抽取实体属性。",
+          detail: "建议嵌入合法的 Organization + FAQPage 双重 JSON-LD，帮助 AI 搜索引擎准确抽取实体属性。",
           fixSuggestion: "复制下方「AI 数据单元」JSON-LD 代码粘贴进官网 <head>。",
         },
         {
-          id: "ssr",
-          name: "SSR 语义可读性（Title / Meta / H1）",
+          id: "directives",
+          name: "索引与摘要声明（noindex / nosnippet / canonical）",
           status: "pass",
-          detail: "核心业务简介与品类词已就绪，请确保官网首屏核心文字非纯图片或纯客户端延迟渲染。",
-          fixSuggestion: "核心品牌定义句与参数表务必使用纯 HTML 文本渲染。",
+          detail: "未发现通用 noindex 或 nosnippet 限制声明。",
+          fixSuggestion: "保持公开落地页可索引且不设置 max-snippet:0。",
         },
         {
           id: "fact-alignment",
@@ -205,15 +390,23 @@ export async function POST(req: Request) {
         },
       ];
 
-      const report: SiteAuditReport = {
+      const baseReport: Omit<SiteAuditReport, "previousDiff"> = {
         brandId: brand.id,
         url: cleanUrl || "（未配置真实官网 · 演示体检报告）",
         auditedAt: new Date().toISOString(),
         mode: "demo",
-        score: 64,
+        score: 72,
         checks: demoChecks,
+        crawlerPolicies: demoCrawlers,
+        jsonLdSummary: { validBlocks: 0, invalidBlocks: 0, types: [] },
+        directives: { noindex: false, nosnippet: false, canonical: cleanUrl || "" },
+        claimSignals: [],
         generatedLlmsTxt,
         generatedJsonLd,
+      };
+      const report: SiteAuditReport = {
+        ...baseReport,
+        previousDiff: buildAuditDiff(previousReport, baseReport),
       };
       return NextResponse.json({ report });
     }
@@ -225,7 +418,7 @@ export async function POST(req: Request) {
     }
 
     const origin = parsed.origin;
-    const headers = { "User-Agent": "FlyGEO-SiteAuditor/1.0 (+https://localhost)" };
+    const headers = { "User-Agent": "FlyGEO-SiteAuditor/2.1 (+https://localhost)" };
 
     const [htmlRes, robotsRes, llmsRes] = await Promise.allSettled([
       safePublicFetch(parsed.toString(), headers, 10000),
@@ -236,53 +429,60 @@ export async function POST(req: Request) {
     const checks: SiteAuditCheck[] = [];
     let score = 0;
 
-    // 1. HTML / SSR & Schema & Fact-card alignment
     let htmlText = "";
+    let xRobotsTag = "";
     if (htmlRes.status === "fulfilled" && htmlRes.value.ok) {
+      xRobotsTag = htmlRes.value.headers.get("x-robots-tag") || "";
       htmlText = await readBoundedText(htmlRes.value);
     }
 
-    // Check 1: robots.txt
-    if (robotsRes.status === "fulfilled" && robotsRes.value.ok) {
-      const robotsTxt = await readBoundedText(robotsRes.value);
-      const blocksAi =
-        /User-agent:\s*(GPTBot|OAI-SearchBot|PerplexityBot|ClaudeBot|Bytespider)[\s\S]{0,80}Disallow:\s*\//i.test(
-          robotsTxt
-        );
-      if (blocksAi) {
-        checks.push({
-          id: "robots",
-          name: "AI 爬虫放行策略（robots.txt）",
-          status: "fail",
-          detail: "检测到 robots.txt 拦截了部分主流 AI 搜索引擎爬虫，将直接导致官网无法被 AI 引用。",
-          fixSuggestion: "移除针对 GPTBot / PerplexityBot / Bytespider / ClaudeBot 的 Disallow: / 限制。",
-        });
-      } else {
-        score += 20;
-        checks.push({
-          id: "robots",
-          name: "AI 爬虫放行策略（robots.txt）",
-          status: "pass",
-          detail: "robots.txt 正常可访问且未拦截主流 AI 爬虫。",
-          fixSuggestion: "保持放行状态，并可补充 Sitemap 索引。",
-        });
+    // 1. robots.txt Search vs Training Crawler separation
+    let robotsText = "";
+    let robotsStatus: number | null = null;
+    if (robotsRes.status === "fulfilled") {
+      robotsStatus = robotsRes.value.status;
+      if (robotsRes.value.ok) {
+        robotsText = await readBoundedText(robotsRes.value);
       }
+    }
+    const crawlerPolicies = evaluateRobotsPolicies(robotsText, robotsStatus, parsed.pathname || "/");
+    const blockedSearchBots = crawlerPolicies.filter(
+      (c) => c.purpose === "搜索" && c.status === "blocked"
+    );
+
+    if (blockedSearchBots.length > 0) {
+      checks.push({
+        id: "robots",
+        name: "AI 搜索爬虫放行策略（robots.txt）",
+        status: "fail",
+        detail: `检测到 robots.txt 拦截了搜索类爬虫：${blockedSearchBots.map((b) => b.agent).join("、")}，将直接影响 AI 搜索实时引用。`,
+        fixSuggestion: "建议放行 OAI-SearchBot / PerplexityBot / Claude-SearchBot / Googlebot（如需防训练，可仅单独限制 GPTBot / ClaudeBot）。",
+      });
+    } else if (robotsStatus !== null && robotsStatus >= 200 && robotsStatus < 300) {
+      score += 20;
+      checks.push({
+        id: "robots",
+        name: "AI 搜索爬虫放行策略（robots.txt）",
+        status: "pass",
+        detail: "robots.txt 正常可访问，所有主流 AI 搜索类爬虫均未受阻。",
+        fixSuggestion: "保持搜索爬虫放行，并可按需单独管理训练爬虫策略。",
+      });
     } else {
       score += 12;
       checks.push({
         id: "robots",
-        name: "AI 爬虫放行策略（robots.txt）",
+        name: "AI 搜索爬虫放行策略（robots.txt）",
         status: "warn",
-        detail: "未检测到独立的 robots.txt（默认允许抓取，但建议显式声明 Sitemap）。",
+        detail: "未检测到独立的 robots.txt（默认允许抓取，建议显式声明 Sitemap）。",
         fixSuggestion: "创建 /robots.txt 并指向 sitemap.xml。",
       });
     }
 
-    // Check 2: llms.txt
+    // 2. llms.txt
     if (llmsRes.status === "fulfilled" && llmsRes.value.ok) {
       const llmsContent = await readBoundedText(llmsRes.value);
       if (llmsContent.trim().length > 40 && !llmsContent.includes("<html")) {
-        score += 20;
+        score += 15;
         checks.push({
           id: "llms",
           name: "AI 事实清单文件（/llms.txt）",
@@ -309,54 +509,98 @@ export async function POST(req: Request) {
       });
     }
 
-    // Check 3: JSON-LD Schema
-    const hasJsonLd = /<script[^>]+type=["']application\/ld\+json["'][^>]*>/i.test(htmlText);
-    if (hasJsonLd) {
+    // 3. Deep JSON-LD syntax & nested @type validation
+    const jsonLdSummary = parseJsonLdBlocks(htmlText);
+    if (jsonLdSummary.invalidBlocks > 0) {
+      checks.push({
+        id: "schema",
+        name: "结构化数据语法与类型（JSON-LD）",
+        status: "fail",
+        detail: `发现 ${jsonLdSummary.invalidBlocks} 段无法解析的 JSON-LD 语法错误（有效 ${jsonLdSummary.validBlocks} 段）。`,
+        fixSuggestion: "修复官网 JSON-LD 语法错误，避免搜索引擎完全丢弃结构化实体。",
+      });
+    } else if (jsonLdSummary.validBlocks > 0) {
       score += 20;
       checks.push({
         id: "schema",
-        name: "结构化数据（JSON-LD Schema）",
+        name: "结构化数据语法与类型（JSON-LD）",
         status: "pass",
-        detail: "页面已嵌入 application/ld+json 结构化标记。",
-        fixSuggestion: "核对其中是否包含最新的 Organization 与 FAQPage 实体描述。",
+        detail: `检测到 ${jsonLdSummary.validBlocks} 段合法 JSON-LD，实体类型：${jsonLdSummary.types.join("、") || "已声明"}。`,
+        fixSuggestion: "核对实体描述是否与「品牌事实卡」保持一致。",
       });
     } else {
       checks.push({
         id: "schema",
-        name: "结构化数据（JSON-LD Schema）",
-        status: "fail",
+        name: "结构化数据语法与类型（JSON-LD）",
+        status: "warn",
         detail: htmlText
           ? "首页 HTML 中未检测到 JSON-LD 结构化数据。"
-          : "无法抓取首页 HTML，请检查网站连通性或防火墙限制。",
-        fixSuggestion: "将下方自动生成的「AI 数据单元」JSON-LD 代码粘贴至官网 <head> 中。",
+          : "无法抓取首页 HTML，请检查网站连通性或 WAF 限制。",
+        fixSuggestion: "将下方自动生成的「AI 数据单元」JSON-LD 代码粘贴至官网 <head>。",
       });
     }
 
-    // Check 4: SSR Readability
+    // 4. Meta robots / X-Robots-Tag / Canonical directives
+    const metaRobotsMatch = htmlText.match(
+      /<meta[^>]+name=["']robots["'][^>]+content=["']([^"']+)["']/i
+    );
+    const combinedDirectives = `${metaRobotsMatch?.[1] || ""},${xRobotsTag}`.toLowerCase();
+    const noindex = /(?:^|[\s,])(?:noindex|none)(?:$|[\s,])/.test(combinedDirectives);
+    const nosnippet = /(?:^|[\s,])nosnippet(?:$|[\s,])|max-snippet\s*:\s*0(?:$|[\s,])/.test(
+      combinedDirectives
+    );
+    const canonicalMatch = htmlText.match(
+      /<link[^>]+rel=["'][^"']*canonical[^"']*["'][^>]+href=["']([^"']+)["']/i
+    );
+    const canonical = canonicalMatch?.[1] || "";
+
+    if (noindex || nosnippet) {
+      checks.push({
+        id: "directives",
+        name: "索引与摘要声明（noindex / nosnippet / canonical）",
+        status: "fail",
+        detail: `${noindex ? "检测到 noindex/none 禁止收录声明；" : ""}${nosnippet ? "检测到 nosnippet/max-snippet:0 禁止摘要声明。" : ""}`,
+        fixSuggestion: "公开品牌页面请移除 noindex 与 nosnippet，否则 AI 搜索引擎无法摘录引用。",
+      });
+    } else {
+      score += 15;
+      checks.push({
+        id: "directives",
+        name: "索引与摘要声明（noindex / nosnippet / canonical）",
+        status: "pass",
+        detail: `未发现 noindex/nosnippet 限制；Canonical：${canonical || "未显式声明"}。`,
+        fixSuggestion: canonical ? "保持规范地址一致。" : "建议添加 <link rel='canonical'> 避免重复 URL 权重分散。",
+      });
+    }
+
+    // 5. SSR Readability & Webpage Claim Signals
     const plainText = htmlText
       .replace(/<script[\s\S]*?<\/script>/gi, " ")
       .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, "\n\n")
       .replace(/<[^>]+>/g, " ")
-      .replace(/\s+/g, " ")
+      .replace(/[ \t]+/g, " ")
       .trim();
     const hasTitle = /<title[^>]*>[^<]{2,}<\/title>/i.test(htmlText);
     const hasH1 = /<h1[^>]*>[\s\S]*?<\/h1>/i.test(htmlText);
+    const claimSignals = inspectClaimSignals(plainText);
+
     if (plainText.length >= 250 && hasTitle && hasH1) {
-      score += 20;
+      score += 15;
       checks.push({
         id: "ssr",
         name: "SSR 语义可读性（HTML 正文 / Title / H1）",
         status: "pass",
         detail: `直出可读正文约 ${plainText.length} 字，包含完整 Title 与 H1 结构。`,
-        fixSuggestion: "确保核心产品参数表与服务承诺均以 HTML 文本呈现。",
+        fixSuggestion: "确保核心产品参数表与服务承诺均以纯 HTML 文本呈现。",
       });
     } else if (plainText.length >= 80) {
-      score += 10;
+      score += 8;
       checks.push({
         id: "ssr",
         name: "SSR 语义可读性（HTML 正文 / Title / H1）",
         status: "warn",
-        detail: `直出正文偏少（约 ${plainText.length} 字）或缺少清晰 H1/Title，可能存在纯客户端渲染或纯图展示。`,
+        detail: `直出正文偏少（约 ${plainText.length} 字）或缺少清晰 H1/Title。`,
         fixSuggestion: "开启 SSR/静态预渲染，并在首屏用清晰 H1 写出品牌名与核心品类。",
       });
     } else {
@@ -369,10 +613,10 @@ export async function POST(req: Request) {
       });
     }
 
-    // Check 5: Fact-Card Consistency
+    // 6. Fact-Card Consistency
     const fc = brand.factCard;
     if (!fc?.definition) {
-      score += 8;
+      score += 6;
       checks.push({
         id: "fact-alignment",
         name: "官网口径与「品牌事实卡」一致性",
@@ -386,7 +630,7 @@ export async function POST(req: Request) {
         plainText.toLowerCase().includes(c.toLowerCase())
       );
       if (hitsBrand && hitsCategory) {
-        score += 20;
+        score += 15;
         checks.push({
           id: "fact-alignment",
           name: "官网口径与「品牌事实卡」一致性",
@@ -395,7 +639,7 @@ export async function POST(req: Request) {
           fixSuggestion: "将事实卡中的「关键数字（附时间口径）」同步展示在官网首页。",
         });
       } else {
-        score += 8;
+        score += 6;
         checks.push({
           id: "fact-alignment",
           name: "官网口径与「品牌事实卡」一致性",
@@ -406,15 +650,24 @@ export async function POST(req: Request) {
       }
     }
 
-    const report: SiteAuditReport = {
+    const baseReport: Omit<SiteAuditReport, "previousDiff"> = {
       brandId: brand.id,
       url: parsed.toString(),
       auditedAt: new Date().toISOString(),
       mode: "live",
       score: Math.min(100, score),
       checks,
+      crawlerPolicies,
+      jsonLdSummary,
+      directives: { noindex, nosnippet, canonical },
+      claimSignals,
       generatedLlmsTxt,
       generatedJsonLd,
+    };
+
+    const report: SiteAuditReport = {
+      ...baseReport,
+      previousDiff: buildAuditDiff(previousReport, baseReport),
     };
 
     return NextResponse.json({ report });

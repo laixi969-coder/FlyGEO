@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
+import { inspectClaimSignals } from "@/lib/geo/diagnostics";
 import type { BrandProfile, GeoContentPlatform, GeoSkill, TextEngineConfig } from "@/types/geo";
 
 interface ContentGenRequest {
@@ -188,6 +189,7 @@ export async function POST(req: Request) {
         : `${targetPrompt.slice(0, 26)}｜${platform}`;
       const content = firstLine.startsWith("#") ? lines.slice(1).join("\n").trim() : res.text.trim();
       const deskCheck = runFactCardDeskCheck(content, brand);
+      const claimSignals = inspectClaimSignals(content);
 
       return NextResponse.json({
         providerMode: "live",
@@ -198,6 +200,7 @@ export async function POST(req: Request) {
         complianceIssues: scanCompliance(content),
         factCardHits: deskCheck.factCardHits,
         forbiddenHits: deskCheck.forbiddenHits,
+        claimSignals,
       });
     }
 
@@ -227,6 +230,7 @@ ${keyNumBullets ? `### 权威核验数据（派生自品牌事实卡）\n${keyNu
 *（本地 Demo 生成模板${skill ? ` · 已应用技能：${skill.name}` : ""} · 在右上角「文字大模型配置」填入任意文字大模型 Key 后即可产出深度定制实稿）*`;
 
     const deskCheck = runFactCardDeskCheck(content, brand);
+    const claimSignals = inspectClaimSignals(content);
 
     return NextResponse.json({
       providerMode: "demo",
@@ -237,6 +241,7 @@ ${keyNumBullets ? `### 权威核验数据（派生自品牌事实卡）\n${keyNu
       complianceIssues: scanCompliance(content),
       factCardHits: deskCheck.factCardHits,
       forbiddenHits: deskCheck.forbiddenHits,
+      claimSignals,
     });
   } catch (err) {
     return NextResponse.json(

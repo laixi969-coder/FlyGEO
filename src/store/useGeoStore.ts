@@ -9,6 +9,7 @@ import type {
   BrandProfile,
   GeoArticle,
   GeoSkill,
+  HumanAnswerReview,
   MonitorPrompt,
   ProbeResult,
   PromptTier,
@@ -196,6 +197,9 @@ const DEMO_PROBES: ProbeResult[] = [
     engineId: "deepseek",
     engineName: "DeepSeek",
     model: "deepseek-chat",
+    retrievalMode: "none",
+    roundId: "round-demo-init",
+    protocolHash: "demo-baseline-v2",
     providerMode: "demo",
     mentioned: true,
     rank: 2,
@@ -213,8 +217,11 @@ const DEMO_PROBES: ProbeResult[] = [
     promptId: "pmt-1",
     promptText: DEMO_PROMPTS[0].text,
     engineId: "doubao",
-    engineName: "豆包（火山方舟）",
+    engineName: "豆包（火山方舟 · 基础）",
     model: "doubao-seed-2-0-pro",
+    retrievalMode: "web",
+    roundId: "round-demo-init",
+    protocolHash: "demo-baseline-v2",
     providerMode: "demo",
     mentioned: false,
     rank: null,
@@ -234,6 +241,9 @@ const DEMO_PROBES: ProbeResult[] = [
     engineId: "qwen",
     engineName: "通义千问（阿里云百炼）",
     model: "qwen3-max",
+    retrievalMode: "none",
+    roundId: "round-demo-init",
+    protocolHash: "demo-baseline-v2",
     providerMode: "demo",
     mentioned: true,
     rank: 1,
@@ -253,6 +263,9 @@ const DEMO_PROBES: ProbeResult[] = [
     engineId: "kimi",
     engineName: "Kimi（Moonshot）",
     model: "kimi-k2.5",
+    retrievalMode: "web",
+    roundId: "round-demo-init",
+    protocolHash: "demo-baseline-v2",
     providerMode: "demo",
     mentioned: true,
     rank: 3,
@@ -272,6 +285,9 @@ const DEMO_PROBES: ProbeResult[] = [
     engineId: "hunyuan",
     engineName: "腾讯元宝 / 混元",
     model: "hunyuan-turbos-latest",
+    retrievalMode: "web",
+    roundId: "round-demo-init",
+    protocolHash: "demo-baseline-v2",
     providerMode: "demo",
     mentioned: false,
     rank: null,
@@ -428,7 +444,11 @@ export interface GeoState {
   deletePrompt: (id: string) => void;
 
   addProbeResults: (results: ProbeResult[]) => void;
+  reviewProbeAnswer: (probeId: string, review: HumanAnswerReview) => void;
   clearBrandProbes: (brandId: string) => void;
+
+  exportWorkspaceBackup: () => string;
+  importWorkspaceBackup: (rawJson: string) => { ok: boolean; message: string };
 
   addReputation: (item: Omit<ReputationItem, "id">) => void;
   addArticle: (article: Omit<GeoArticle, "id" | "createdAt" | "updatedAt">) => GeoArticle;
@@ -572,10 +592,71 @@ export const useGeoStore = create<GeoState>()(
         set((s) => ({ prompts: s.prompts.filter((p) => p.id !== id) })),
 
       addProbeResults: (results) =>
-        set((s) => ({ probes: [...results, ...s.probes].slice(0, 400) })),
+        set((s) => ({ probes: [...results, ...s.probes].slice(0, 600) })),
+
+      reviewProbeAnswer: (probeId, review) =>
+        set((s) => ({
+          probes: s.probes.map((p) => (p.id === probeId ? { ...p, humanReview: review } : p)),
+        })),
 
       clearBrandProbes: (brandId) =>
         set((s) => ({ probes: s.probes.filter((p) => p.brandId !== brandId) })),
+
+      exportWorkspaceBackup: () => {
+        const s = get();
+        // Never export API keys or secrets
+        return JSON.stringify(
+          {
+            schema: "flygeo-backup-v2",
+            exportedAt: new Date().toISOString(),
+            activeBrandId: s.activeBrandId,
+            brands: s.brands,
+            prompts: s.prompts,
+            probes: s.probes,
+            reputations: s.reputations,
+            articles: s.articles,
+            actionItems: s.actionItems,
+            siteAudits: s.siteAudits,
+            customSkills: s.customSkills,
+          },
+          null,
+          2
+        );
+      },
+
+      importWorkspaceBackup: (rawJson) => {
+        try {
+          const parsed = JSON.parse(rawJson);
+          if (!parsed || !Array.isArray(parsed.brands) || parsed.brands.length === 0) {
+            return { ok: false, message: "无效的 FlyGEO 备份文件（缺少 brands 数组）" };
+          }
+          set((s) => ({
+            activeBrandId: parsed.activeBrandId || parsed.brands[0].id,
+            brands: parsed.brands,
+            prompts: Array.isArray(parsed.prompts) ? parsed.prompts : s.prompts,
+            probes: Array.isArray(parsed.probes) ? parsed.probes : s.probes,
+            reputations: Array.isArray(parsed.reputations) ? parsed.reputations : s.reputations,
+            articles: Array.isArray(parsed.articles) ? parsed.articles : s.articles,
+            actionItems: Array.isArray(parsed.actionItems) ? parsed.actionItems : s.actionItems,
+            siteAudits:
+              parsed.siteAudits && typeof parsed.siteAudits === "object"
+                ? parsed.siteAudits
+                : s.siteAudits,
+            customSkills: Array.isArray(parsed.customSkills)
+              ? parsed.customSkills
+              : s.customSkills,
+          }));
+          return {
+            ok: true,
+            message: `已恢复 ${parsed.brands.length} 个品牌档案与全部 GEO 资产（本机 API Key 未被覆盖）`,
+          };
+        } catch (err) {
+          return {
+            ok: false,
+            message: err instanceof Error ? `JSON 解析失败：${err.message}` : "备份导入失败",
+          };
+        }
+      },
 
       addReputation: (item) =>
         set((s) => ({ reputations: [{ ...item, id: uid("rep") }, ...s.reputations] })),
@@ -687,6 +768,7 @@ export const useGeoStore = create<GeoState>()(
                 baseUrl: found.baseUrl || def.baseUrl,
                 model: found.model || def.model,
                 apiKey: found.apiKey || "",
+                retrievalMode: found.retrievalMode || def.retrievalMode,
                 enabledForProbe: found.enabledForProbe,
               }
             : def;

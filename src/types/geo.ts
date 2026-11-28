@@ -3,6 +3,43 @@ export type BrandIdentity = "brand_owner" | "dealer" | "service_provider";
 export type PromptIntent = "品类推荐" | "场景痛点" | "对比评测" | "口碑避坑";
 export type PromptTier = "头部" | "中部" | "长尾" | "品牌词";
 export type SentimentType = "positive" | "neutral" | "negative";
+export type RetrievalMode = "web" | "none";
+
+export type HumanVerdict =
+  | "correct_recommend"
+  | "mentioned_not_recommended"
+  | "incorrect_info"
+  | "not_recommended"
+  | "absent";
+
+export interface HumanAnswerReview {
+  verdict: HumanVerdict;
+  note: string;
+  reviewedAt: string;
+}
+
+export interface ClaimSignal {
+  blockIndex: number;
+  kind: "数据或价格" | "比较结论" | "研究归因";
+  excerpt: string;
+  hasSourceUrl: boolean;
+}
+
+export type EditorialDimensionKey = "industry" | "brand" | "legal" | "ethics" | "channel";
+
+export interface EditorialCheck {
+  key: EditorialDimensionKey;
+  status: "checked" | "revise" | "na";
+  note: string;
+}
+
+export interface CrawlerPolicyRow {
+  agent: string;
+  purpose: "搜索" | "训练";
+  status: "allowed" | "blocked" | "unknown";
+  line: number | null;
+  detail: string;
+}
 
 export type LlmProtocol = "openai-compat" | "anthropic" | "perplexity";
 
@@ -62,6 +99,11 @@ export interface SiteAuditReport {
   mode: "live" | "demo";
   score: number;
   checks: SiteAuditCheck[];
+  crawlerPolicies?: CrawlerPolicyRow[];
+  jsonLdSummary?: { validBlocks: number; invalidBlocks: number; types: string[] };
+  directives?: { noindex: boolean; nosnippet: boolean; canonical: string };
+  claimSignals?: ClaimSignal[];
+  previousDiff?: Array<{ label: string; before: string; after: string }>;
   generatedLlmsTxt: string;
   generatedJsonLd: string;
 }
@@ -72,6 +114,7 @@ export interface TextEngineConfig {
   shortName: string;
   market: MarketScope;
   protocol: LlmProtocol;
+  retrievalMode?: RetrievalMode;
   baseUrl: string;
   model: string;
   availableModels: string[];
@@ -149,6 +192,10 @@ export interface ProbeResult {
   engineId: string;
   engineName: string;
   model: string;
+  retrievalMode?: RetrievalMode;
+  roundId?: string;
+  protocolHash?: string;
+  sampleIndex?: number;
   providerMode: "demo" | "live";
   mentioned: boolean;
   rank: number | null; // 1, 2, 3... or null if unmentioned
@@ -156,6 +203,7 @@ export interface ProbeResult {
   competitorsMentioned: string[];
   citations: string[];
   answerText: string;
+  humanReview?: HumanAnswerReview;
   latencyMs: number;
   createdAt: string;
 }
@@ -202,6 +250,8 @@ export interface GeoArticle {
   complianceIssues: string[];
   factCardHits?: string[];
   forbiddenHits?: string[];
+  claimSignals?: ClaimSignal[];
+  editorialChecks?: EditorialCheck[];
   status: "draft" | "published" | "rechecking" | "indexed";
   publishedUrl?: string;
   verification?: ArticleVerification;

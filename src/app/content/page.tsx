@@ -4,8 +4,9 @@ import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, Check, Copy, Link2, Loader2, Trash2 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { EDITORIAL_DIMENSIONS, inspectClaimSignals } from "@/lib/geo/diagnostics";
 import { useGeoStore } from "@/store/useGeoStore";
-import type { GeoArticle, GeoContentPlatform } from "@/types/geo";
+import type { EditorialCheck, EditorialDimensionKey, GeoArticle, GeoContentPlatform } from "@/types/geo";
 
 const CONTENT_PLATFORMS: GeoContentPlatform[] = [
   "知乎深度评测",
@@ -108,6 +109,7 @@ function ContentStudioInner() {
         complianceIssues: data.complianceIssues || [],
         factCardHits: data.factCardHits || [],
         forbiddenHits: data.forbiddenHits || [],
+        claimSignals: data.claimSignals || [],
         status: "draft",
         providerMode: data.providerMode,
         modelUsed: data.modelUsed,
@@ -353,6 +355,33 @@ function ContentStudioInner() {
                       核对台通过：未检测到品牌禁用表达与广告法极限词
                     </div>
                   )}
+
+                  {/* Claim Source-Gap Scanner (inspired by echogeo claim-signals) */}
+                  {(() => {
+                    const claims =
+                      activeArticle.claimSignals && activeArticle.claimSignals.length > 0
+                        ? activeArticle.claimSignals
+                        : inspectClaimSignals(activeArticle.content);
+                    const unsourced = claims.filter((c) => !c.hasSourceUrl);
+                    if (unsourced.length === 0) return null;
+                    return (
+                      <div className="rounded-lg border border-black/[0.08] bg-[#f8fafc] p-3 text-xs">
+                        <div className="font-medium text-[#0f172a]">
+                          主张缺来源巡检：发现 {unsourced.length} 处数据/比较表述未附出处链接或口径标注
+                        </div>
+                        <ul className="mt-1.5 space-y-1 text-[11px] text-[#4b5565]">
+                          {unsourced.slice(0, 4).map((c, idx) => (
+                            <li key={idx} className="truncate">
+                              <span className="mr-1.5 rounded bg-[#e2e8f0] px-1.5 py-0.5 text-[10px] text-[#0f172a]">
+                                {c.kind}
+                              </span>
+                              <span>{c.excerpt}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Article Content */}
@@ -377,6 +406,63 @@ function ContentStudioInner() {
                     </pre>
                   </div>
                 )}
+
+                {/* 5-Dimension Editorial Review Checklist */}
+                <div className="rounded-xl border border-black/[0.08] bg-[#fafbfc] p-4 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-medium text-[#0f172a]">
+                      发布前五维人工审校单（核对台）
+                    </span>
+                    <span className="font-mono text-[11px] text-[#6b7487]">
+                      {(activeArticle.editorialChecks || []).filter((c) => c.status === "checked").length} / 5 已核对
+                    </span>
+                  </div>
+                  <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-5">
+                    {EDITORIAL_DIMENSIONS.map((dim) => {
+                      const current = (activeArticle.editorialChecks || []).find(
+                        (c) => c.key === dim.key
+                      );
+                      const status = current?.status || "na";
+                      const cycleStatus = (key: EditorialDimensionKey) => {
+                        const nextStatus: EditorialCheck["status"] =
+                          status === "checked" ? "revise" : status === "revise" ? "na" : "checked";
+                        const rest = (activeArticle.editorialChecks || []).filter(
+                          (c) => c.key !== key
+                        );
+                        updateArticle(activeArticle.id, {
+                          editorialChecks: [
+                            ...rest,
+                            { key, status: nextStatus, note: dim.hint },
+                          ],
+                        });
+                      };
+                      return (
+                        <button
+                          key={dim.key}
+                          type="button"
+                          title={dim.hint}
+                          onClick={() => cycleStatus(dim.key)}
+                          className={`rounded-lg border px-2.5 py-2 text-left transition-colors duration-150 ${
+                            status === "checked"
+                              ? "border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d]"
+                              : status === "revise"
+                                ? "border-[#fecaca] bg-[#fef2f2] text-[#dc2626]"
+                                : "border-black/[0.08] bg-white text-[#4b5565]"
+                          }`}
+                        >
+                          <div className="font-medium">{dim.label}</div>
+                          <div className="mt-0.5 text-[10px]">
+                            {status === "checked"
+                              ? "已核对"
+                              : status === "revise"
+                                ? "需修改"
+                                : "点击核对"}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 {/* Link Backfill Loop */}
                 <div className="rounded-xl border border-black/[0.08] bg-[#f8fafc] p-4">

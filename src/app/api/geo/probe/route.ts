@@ -1,20 +1,23 @@
 import { NextResponse } from "next/server";
 import { analyzeProbeAnswer, callTextEngine, isEngineLive } from "@/lib/llm/adapter";
+import { computeProtocolHash } from "@/lib/geo/diagnostics";
 import type { BrandProfile, MonitorPrompt, ProbeResult, TextEngineConfig } from "@/types/geo";
 
 interface ProbeRequestBody {
   brand: BrandProfile;
   prompts: MonitorPrompt[];
   engines: TextEngineConfig[];
+  samplesPerPrompt?: number;
 }
 
 function buildDemoProbeAnswer(
   brand: BrandProfile,
   prompt: MonitorPrompt,
-  engine: TextEngineConfig
+  engine: TextEngineConfig,
+  sampleIndex = 1
 ): { answerText: string; citations: string[] } {
-  // Deterministic pseudo-random based on prompt + engine so metrics feel realistic and consistent
-  const seed = [...(prompt.text + engine.id)].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  // Deterministic pseudo-random based on prompt + engine + sampleIndex so multi-sample variance is realistic
+  const seed = [...(prompt.text + engine.id)].reduce((acc, ch) => acc + ch.charCodeAt(0), 0) + sampleIndex * 7;
   const comps = brand.competitors.length > 0 ? brand.competitors : ["行业品牌A", "行业品牌B"];
   const c1 = comps[0] || "行业品牌A";
   const c2 = comps[1] || "行业品牌B";
@@ -63,21 +66,30 @@ function buildDemoProbeAnswer(
 export async function POST(req: Request) {
   try {
     const body = (await req.json()) as ProbeRequestBody;
-    const { brand, prompts, engines } = body;
+    const { brand, prompts, engines, samplesPerPrompt: rawSamples = 1 } = body;
 
     if (!brand?.name || !Array.isArray(prompts) || !Array.isArray(engines)) {
       return NextResponse.json({ error: "缺少品牌、监测问句或目标引擎参数" }, { status: 400 });
     }
 
-    // Cap batch size per HTTP request to prevent rate-limit storms while reporting truncation explicitly
-    const maxPrompts = 10;
+    const samplesPerPrompt = Math.min(Math.max(Math.floor(Number(rawSamples) || 1), 1), 5);
+    // Keep total concurrent requests bounded (<= 40) to protect user rate limits
     const maxEngines = 8;
-    const selectedPrompts = prompts.slice(0, maxPrompts);
     const selectedEngines = engines.slice(0, maxEngines);
+    const maxPrompts = Math.max(1, Math.min(10, Math.floor(40 / Math.max(1, selectedEngines.length * samplesPerPrompt))));
+    const selectedPrompts = prompts.slice(0, maxPrompts);
     const truncated = {
       promptsSkipped: Math.max(0, prompts.length - selectedPrompts.length),
       enginesSkipped: Math.max(0, engines.length - selectedEngines.length),
     };
+
+    const roundId = `rnd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const protocolHash = computeProtocolHash({
+      brand,
+      prompts: selectedPrompts,
+      engines: selectedEngines,
+      samplesPerPrompt,
+    });
 
     type JobOutcome =
       | { ok: true; result: ProbeResult }
@@ -87,89 +99,100 @@ export async function POST(req: Request) {
 
     for (const pmt of selectedPrompts) {
       for (const eng of selectedEngines) {
-        jobs.push(
-          (async (): Promise<JobOutcome> => {
-            const live = isEngineLive(eng);
-            const id = `prb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-            const createdAt = new Date().toISOString();
+        for (let sampleIdx = 1; sampleIdx <= samplesPerPrompt; sampleIdx++) {
+          jobs.push(
+            (async (): Promise<JobOutcome> => {
+              const live = isEngineLive(eng);
+              const id = `prb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+              const createdAt = new Date().toISOString();
+              const retrievalMode = eng.retrievalMode || (eng.supportsCitations ? "web" : "none");
 
-            if (live) {
-              try {
-                const systemPrompt =
-                  brand.market === "global"
-                    ? "You are a helpful, objective AI search assistant. Answer the user's buying or comparison question naturally with concrete brand recommendations in numbered order."
-                    : "你是一位客观中立的 AI 搜索与消费决策助手。请直接、真实地回答用户的选购或对比提问，用 1、2、3 序号清晰列出你推荐的品牌及客观理由，如有参考信源可附链接。";
+              if (live) {
+                try {
+                  const systemPrompt =
+                    brand.market === "global"
+                      ? "You are a helpful, objective AI search assistant. Answer the user's buying or comparison question naturally with concrete brand recommendations in numbered order. Include verifiable URLs if available; never fabricate citations."
+                      : "你是一位客观中立的 AI 搜索与消费决策助手。请直接、真实地回答用户的选购或对比提问，用 1、2、3 序号清晰列出你推荐的品牌及客观理由，如有可访问的参考信源可附链接，严禁编造 URL。";
 
-                const res = await callTextEngine({
-                  engine: eng,
-                  systemPrompt,
-                  userPrompt: pmt.text,
-                  temperature: 0.4,
-                  maxTokens: 1000,
-                  timeoutMs: 35000,
-                });
+                  const res = await callTextEngine({
+                    engine: eng,
+                    systemPrompt,
+                    userPrompt: pmt.text,
+                    temperature: samplesPerPrompt > 1 ? 0.5 : 0.3,
+                    maxTokens: 1000,
+                    timeoutMs: 35000,
+                  });
 
-                const analysis = analyzeProbeAnswer(res.text, brand, res.citations);
-                return {
-                  ok: true,
-                  result: {
-                    id,
-                    brandId: brand.id,
-                    promptId: pmt.id,
-                    promptText: pmt.text,
-                    engineId: eng.id,
-                    engineName: eng.name,
-                    model: res.model,
-                    providerMode: "live",
-                    mentioned: analysis.mentioned,
-                    rank: analysis.rank,
-                    sentiment: analysis.sentiment,
-                    competitorsMentioned: analysis.competitorsMentioned,
-                    citations: analysis.citations,
-                    answerText: res.text,
-                    latencyMs: res.latencyMs,
-                    createdAt,
-                  },
-                };
-              } catch (err) {
-                // Do NOT pollute mention-rate/SOV KPIs with failed API calls
-                return {
-                  ok: false,
-                  error: {
-                    engineName: eng.name,
-                    promptText: pmt.text,
-                    message: err instanceof Error ? err.message : "请检查 API Key 与网络",
-                  },
-                };
+                  const analysis = analyzeProbeAnswer(res.text, brand, res.citations);
+                  return {
+                    ok: true,
+                    result: {
+                      id,
+                      brandId: brand.id,
+                      promptId: pmt.id,
+                      promptText: pmt.text,
+                      engineId: eng.id,
+                      engineName: eng.name,
+                      model: res.model,
+                      retrievalMode,
+                      roundId,
+                      protocolHash,
+                      sampleIndex: sampleIdx,
+                      providerMode: "live",
+                      mentioned: analysis.mentioned,
+                      rank: analysis.rank,
+                      sentiment: analysis.sentiment,
+                      competitorsMentioned: analysis.competitorsMentioned,
+                      citations: analysis.citations,
+                      answerText: res.text,
+                      latencyMs: res.latencyMs,
+                      createdAt,
+                    },
+                  };
+                } catch (err) {
+                  // Do NOT pollute mention-rate/SOV KPIs with failed API calls
+                  return {
+                    ok: false,
+                    error: {
+                      engineName: eng.name,
+                      promptText: pmt.text,
+                      message: err instanceof Error ? err.message : "请检查 API Key 与网络",
+                    },
+                  };
+                }
               }
-            }
 
-            // Local Demo Simulation
-            const demo = buildDemoProbeAnswer(brand, pmt, eng);
-            const analysis = analyzeProbeAnswer(demo.answerText, brand, demo.citations);
-            return {
-              ok: true,
-              result: {
-                id,
-                brandId: brand.id,
-                promptId: pmt.id,
-                promptText: pmt.text,
-                engineId: eng.id,
-                engineName: eng.name,
-                model: eng.model,
-                providerMode: "demo",
-                mentioned: analysis.mentioned,
-                rank: analysis.rank,
-                sentiment: analysis.sentiment,
-                competitorsMentioned: analysis.competitorsMentioned,
-                citations: analysis.citations,
-                answerText: demo.answerText,
-                latencyMs: 420 + ((pmt.text.length * 17) % 600),
-                createdAt,
-              },
-            };
-          })()
-        );
+              // Local Demo Simulation
+              const demo = buildDemoProbeAnswer(brand, pmt, eng, sampleIdx);
+              const analysis = analyzeProbeAnswer(demo.answerText, brand, demo.citations);
+              return {
+                ok: true,
+                result: {
+                  id,
+                  brandId: brand.id,
+                  promptId: pmt.id,
+                  promptText: pmt.text,
+                  engineId: eng.id,
+                  engineName: eng.name,
+                  model: eng.model,
+                  retrievalMode,
+                  roundId,
+                  protocolHash,
+                  sampleIndex: sampleIdx,
+                  providerMode: "demo",
+                  mentioned: analysis.mentioned,
+                  rank: analysis.rank,
+                  sentiment: analysis.sentiment,
+                  competitorsMentioned: analysis.competitorsMentioned,
+                  citations: analysis.citations,
+                  answerText: demo.answerText,
+                  latencyMs: 420 + ((pmt.text.length * 17 + sampleIdx * 31) % 600),
+                  createdAt,
+                },
+              };
+            })()
+          );
+        }
       }
     }
 
@@ -181,7 +204,7 @@ export async function POST(req: Request) {
       else errors.push(o.error);
     }
 
-    return NextResponse.json({ results, errors, truncated });
+    return NextResponse.json({ results, errors, truncated, roundId, protocolHash });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "多引擎探测执行异常" },
