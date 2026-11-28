@@ -14,6 +14,10 @@ import {
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { useGeoStore } from "@/store/useGeoStore";
+import {
+  getActiveMediaGateways,
+  resolveGatewayForChannel,
+} from "@/data/gatewayTemplates";
 import type { MediaChannel } from "@/types/geo";
 
 export default function MediaDistributionPage() {
@@ -23,14 +27,21 @@ export default function MediaDistributionPage() {
     probes,
     articles,
     integrations,
+    distributionGateways,
     mediaChannels,
     mediaOrders,
     addMediaOrder,
     updateMediaOrder,
     deleteMediaOrder,
     updateArticle,
-    setLlmModalOpen,
   } = useGeoStore();
+
+  const activeMediaGateways = useMemo(
+    () => getActiveMediaGateways(distributionGateways),
+    [distributionGateways]
+  );
+  const hasLegacyWebhook = Boolean(integrations.mediaPublishWebhookUrl?.trim());
+  const totalReadyGateways = activeMediaGateways.length + (activeMediaGateways.length === 0 && hasLegacyWebhook ? 1 : 0);
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
   const brandProbes = probes.filter((p) => p.brandId === brand?.id);
@@ -45,6 +56,7 @@ export default function MediaDistributionPage() {
   // Order submission drawer state
   const [selectedChannel, setSelectedChannel] = useState<MediaChannel | null>(null);
   const [selectedArticleId, setSelectedArticleId] = useState<string>("");
+  const [selectedGatewayId, setSelectedGatewayId] = useState<string>("");
   const [customTitle, setCustomTitle] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [dispatchMsg, setDispatchMsg] = useState<string | null>(null);
@@ -91,10 +103,37 @@ export default function MediaDistributionPage() {
     try {
       let publishedUrl = "";
       let externalOrderId = "";
-      let dispatchNote = "已建立本地发稿跟踪单（配置外部发稿 API 后可自动推送下单）";
+      let dispatchNote = "已建立本地发稿跟踪单（在后台配置外部发稿 API 网关后可自动推单）";
       let status: "pending" | "submitted" | "published" = "pending";
+      const chosenGateway =
+        selectedGatewayId && selectedGatewayId !== "__local__" && selectedGatewayId !== "__legacy__"
+          ? activeMediaGateways.find((g) => g.id === selectedGatewayId) || null
+          : null;
 
-      if (integrations.mediaPublishWebhookUrl?.trim()) {
+      if (chosenGateway) {
+        const res = await fetch("/api/geo/publish-media", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            gateway: chosenGateway,
+            brandName: brand.name,
+            channelId: selectedChannel.id,
+            channelName: selectedChannel.name,
+            platform: selectedChannel.platform,
+            priceYuan: selectedChannel.priceYuan,
+            title,
+            content,
+            targetPrompt: art?.targetPrompt || "",
+          }),
+        });
+        const data = await res.json();
+        dispatchNote = data.message || dispatchNote;
+        if (data.ok) {
+          publishedUrl = data.publishedUrl || "";
+          externalOrderId = data.externalOrderId || "";
+          status = publishedUrl ? "published" : "submitted";
+        }
+      } else if (selectedGatewayId === "__legacy__" && integrations.mediaPublishWebhookUrl?.trim()) {
         const res = await fetch("/api/geo/publish-media", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -106,6 +145,7 @@ export default function MediaDistributionPage() {
             channelId: selectedChannel.id,
             channelName: selectedChannel.name,
             platform: selectedChannel.platform,
+            priceYuan: selectedChannel.priceYuan,
             title,
             content,
             targetPrompt: art?.targetPrompt || "",
@@ -131,6 +171,12 @@ export default function MediaDistributionPage() {
         status,
         publishedUrl: publishedUrl || undefined,
         externalOrderId: externalOrderId || undefined,
+        gatewayId: chosenGateway?.id,
+        gatewayName:
+          chosenGateway?.name ||
+          (selectedGatewayId === "__legacy__"
+            ? integrations.mediaPublishProviderName || "自定义网关"
+            : undefined),
         dispatchNote,
       });
 
@@ -167,18 +213,17 @@ export default function MediaDistributionPage() {
               按「弱势 AI 引擎」自动匹配高收录新闻媒体、自媒体与海外付费媒体网络，出稿链接自动回填至效果验证
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setLlmModalOpen(true)}
+          <Link
+            href="/admin?tab=gateways"
             className="fg-btn-secondary flex h-9 items-center gap-2 px-3.5 text-xs font-medium"
           >
             <Settings2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />
             <span>
-              {integrations.mediaPublishWebhookUrl?.trim()
-                ? `已接发稿 API：${integrations.mediaPublishProviderName || "自定义网关"}`
-                : "配置外部发稿平台 API / Webhook"}
+              {totalReadyGateways > 0
+                ? `已启用 ${totalReadyGateways} 个发稿 API 网关 · 后台管理`
+                : "前往后台配置发稿 API 网关（支持多个）"}
             </span>
-          </button>
+          </Link>
         </div>
 
         {/* Weak Engines Banner */}
@@ -329,6 +374,10 @@ export default function MediaDistributionPage() {
                     onClick={() => {
                       setSelectedChannel(ch);
                       setSelectedArticleId(brandArticles[0]?.id || "");
+                      const matched = resolveGatewayForChannel(ch, distributionGateways);
+                      setSelectedGatewayId(
+                        matched?.id || (hasLegacyWebhook ? "__legacy__" : "__local__")
+                      );
                     }}
                     className="fg-btn-primary inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium"
                   >
@@ -369,6 +418,11 @@ export default function MediaDistributionPage() {
                       <span className="rounded bg-[var(--panel-2)] px-2 py-0.5 text-[11px] text-[var(--ink-2)]">
                         {ord.channelName}
                       </span>
+                      {ord.gatewayName && (
+                        <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] text-[var(--accent)]">
+                          网关：{ord.gatewayName}
+                        </span>
+                      )}
                       <span className="font-mono text-[var(--ink-3)] tabular-nums">¥{ord.priceYuan}</span>
                     </div>
                     {ord.dispatchNote && (
@@ -470,10 +524,44 @@ export default function MediaDistributionPage() {
                   </label>
                 )}
 
+                <label className="block space-y-1.5">
+                  <span className="font-medium text-[var(--ink-1)]">执行发稿的 API 网关</span>
+                  <select
+                    value={selectedGatewayId}
+                    onChange={(e) => setSelectedGatewayId(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs text-[var(--ink-1)] outline-none"
+                  >
+                    {activeMediaGateways.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.name}
+                        {typeof g.referenceUnitPrice === "number" && g.referenceUnitPrice > 0
+                          ? `（参考均价 ¥${g.referenceUnitPrice}/篇）`
+                          : ""}
+                        {selectedChannel.gatewayId === g.id ? " · 渠道指定" : g.isDefault ? " · 默认" : ""}
+                      </option>
+                    ))}
+                    {hasLegacyWebhook && (
+                      <option value="__legacy__">
+                        {integrations.mediaPublishProviderName || "自定义发稿 Webhook"}（兼容旧配置）
+                      </option>
+                    )}
+                    <option value="__local__">仅在本地建立发稿跟踪单（不推送外部接口）</option>
+                  </select>
+                </label>
+
                 <div className="rounded-lg bg-[var(--panel-2)] p-3 text-[11.5px] text-[var(--ink-2)]">
-                  {integrations.mediaPublishWebhookUrl?.trim()
-                    ? `提交后将实时 POST 推送至：${integrations.mediaPublishWebhookUrl}`
-                    : "当前未配置外部发稿平台 API，提交后将在本地建立发稿单，支持出稿后回填链接闭环追踪。"}
+                  {selectedGatewayId &&
+                  selectedGatewayId !== "__local__" &&
+                  selectedGatewayId !== "__legacy__"
+                    ? (() => {
+                        const gw = activeMediaGateways.find((g) => g.id === selectedGatewayId);
+                        return gw
+                          ? `提交后将通过「${gw.name}」实时推送至：${gw.endpointUrl}`
+                          : "将仅在本地建立发稿跟踪单。";
+                      })()
+                    : selectedGatewayId === "__legacy__" && hasLegacyWebhook
+                      ? `提交后将实时 POST 推送至：${integrations.mediaPublishWebhookUrl}`
+                      : "当前为本地建单模式，可前往「管理后台 → 发稿与达人 API 网关」启用任意多个发稿 API 或履约 Webhook。"}
                 </div>
               </div>
 

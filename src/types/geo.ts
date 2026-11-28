@@ -249,6 +249,49 @@ export type GeoContentPlatform =
 
 export type WebSearchProvider = "auto" | "deepseek" | "bocha" | "tavily" | "serper";
 
+export type GatewayPresetType =
+  | "cn_meijiehezi"
+  | "cn_ruanwenjie"
+  | "cn_meijiejishi"
+  | "cn_178rw"
+  | "cn_jumei"
+  | "cn_meitiguanjia"
+  | "cn_pr_api"
+  | "global_pr_api"
+  | "wordpress"
+  | "ghost"
+  | "feishu_webhook"
+  | "wecom_webhook"
+  | "dingtalk_webhook"
+  | "custom_webhook";
+
+export type GatewayScope = "media" | "creator" | "both";
+
+export type GatewayAuthMode = "bearer" | "api_key_header" | "basic" | "hmac_sign" | "none";
+
+export interface DistributionGateway {
+  id: string;
+  name: string;
+  preset: GatewayPresetType;
+  scope: GatewayScope;
+  enabled: boolean;
+  isDefault?: boolean;
+  endpointUrl: string;
+  authMode: GatewayAuthMode;
+  apiKey?: string;
+  apiSecret?: string;
+  authHeaderName?: string;
+  extraHeadersJson?: string;
+  defaultChannelTypes?: Array<"新闻媒体" | "自媒体" | "海外媒体">;
+  publishStatus?: "publish" | "draft";
+  referenceUnitPrice?: number;
+  note?: string;
+  lastTestedAt?: string;
+  lastTestOk?: boolean;
+  lastTestMessage?: string;
+  createdAt: string;
+}
+
 export interface ExternalIntegrationsConfig {
   searchProvider: WebSearchProvider;
   bochaApiKey: string;
@@ -281,6 +324,7 @@ export interface MediaChannel {
   allowsBacklink: boolean;
   turnaroundHours: number;
   note: string;
+  gatewayId?: string; // Optional pinned DistributionGateway id; empty = auto-route by channelType/default
 }
 
 export interface MediaOrder {
@@ -295,6 +339,8 @@ export interface MediaOrder {
   status: "pending" | "submitted" | "published" | "cited";
   publishedUrl?: string;
   externalOrderId?: string;
+  gatewayId?: string;
+  gatewayName?: string;
   dispatchNote?: string;
   createdAt: string;
 }
@@ -324,6 +370,9 @@ export interface CreatorInquiry {
   brief: string;
   status: "scouting" | "contacted" | "scheduled" | "published";
   publishedUrl?: string;
+  gatewayName?: string;
+  dispatchNote?: string;
+  externalOrderId?: string;
   createdAt: string;
 }
 

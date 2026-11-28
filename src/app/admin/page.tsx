@@ -11,6 +11,7 @@ import {
   KeyRound,
   LogOut,
   Newspaper,
+  PlugZap,
   Plus,
   RotateCcw,
   ShieldCheck,
@@ -18,6 +19,7 @@ import {
   Users,
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { DistributionGatewaysPanel } from "@/components/admin/DistributionGatewaysPanel";
 import { useGeoStore } from "@/store/useGeoStore";
 import { SUPER_ADMIN_EMAIL } from "@/data/pricing";
 import type { MediaChannel } from "@/types/geo";
@@ -40,7 +42,7 @@ function randomSaltHex(): string {
     .join("");
 }
 
-type AdminTab = "plans" | "credits" | "media" | "tenants" | "security";
+type AdminTab = "plans" | "credits" | "media" | "gateways" | "tenants" | "security";
 
 export default function SuperAdminPage() {
   const {
@@ -57,6 +59,7 @@ export default function SuperAdminPage() {
     updateMediaChannel,
     addMediaChannel,
     deleteMediaChannel,
+    distributionGateways,
     adminTenants,
     updateAdminTenant,
     addAdminTenant,
@@ -99,6 +102,17 @@ export default function SuperAdminPage() {
         sessionStorage.getItem(SESSION_KEY) === adminAuth.passwordHash.slice(0, 16)
       ) {
         setAuthed(true);
+      }
+      const tabParam = new URLSearchParams(window.location.search).get("tab");
+      if (
+        tabParam === "plans" ||
+        tabParam === "credits" ||
+        tabParam === "media" ||
+        tabParam === "gateways" ||
+        tabParam === "tenants" ||
+        tabParam === "security"
+      ) {
+        setActiveTab(tabParam);
       }
     } catch {
       // ignore storage errors
@@ -331,6 +345,7 @@ export default function SuperAdminPage() {
               { id: "plans", label: "套餐改价与权益", icon: CreditCard },
               { id: "credits", label: "算力包与扣费标准", icon: Coins },
               { id: "media", label: "媒体发稿渠道改价", icon: Newspaper },
+              { id: "gateways", label: "发稿与达人 API 网关", icon: PlugZap },
               { id: "tenants", label: "客户与点数 / 发公告", icon: Users },
               { id: "security", label: "超管密码与审计日志", icon: History },
             ] as const
@@ -652,7 +667,32 @@ export default function SuperAdminPage() {
                       {ch.channelType} · {ch.platform}
                     </span>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="flex items-center gap-1.5">
+                      <span className="text-[var(--ink-3)]">发稿网关</span>
+                      <select
+                        value={ch.gatewayId || ""}
+                        onChange={(e) => {
+                          const gwId = e.target.value || undefined;
+                          updateMediaChannel(ch.id, { gatewayId: gwId });
+                          const gwName =
+                            distributionGateways.find((g) => g.id === gwId)?.name ||
+                            "自动匹配默认网关";
+                          appendAdminAuditLog("绑定媒体发稿网关", `${ch.name} → ${gwName}`);
+                        }}
+                        className="h-8 max-w-[200px] rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-[11px] text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
+                      >
+                        <option value="">自动按类型匹配网关</option>
+                        {distributionGateways
+                          .filter((g) => g.scope === "media" || g.scope === "both")
+                          .map((g) => (
+                            <option key={g.id} value={g.id}>
+                              {g.name}
+                              {g.enabled && g.endpointUrl?.trim() ? "" : "（未启用）"}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
                     <label className="flex items-center gap-1.5">
                       <span className="text-[var(--ink-3)]">¥/篇</span>
                       <input
@@ -684,6 +724,9 @@ export default function SuperAdminPage() {
             </div>
           </section>
         )}
+
+        {/* TAB 3.5: Distribution & Creator API Gateways */}
+        {activeTab === "gateways" && <DistributionGatewaysPanel onNotice={flash} />}
 
         {/* TAB 4: Tenants & System Broadcast */}
         {activeTab === "tenants" && (

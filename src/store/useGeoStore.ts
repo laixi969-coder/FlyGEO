@@ -13,6 +13,7 @@ import type {
   CreatorInquiry,
   CreditCostConfig,
   CreditPack,
+  DistributionGateway,
   ExternalIntegrationsConfig,
   GeoArticle,
   GeoSkill,
@@ -32,6 +33,7 @@ import type {
 import { DEFAULT_TEXT_ENGINES } from "@/data/engines";
 import { OFFICIAL_GEO_SKILLS } from "@/data/skills";
 import { CURATED_MEDIA_CHANNELS } from "@/data/mediaChannels";
+import { DEFAULT_DISTRIBUTION_GATEWAYS } from "@/data/gatewayTemplates";
 import {
   DEFAULT_ADMIN_TENANTS,
   DEFAULT_CREDIT_COSTS,
@@ -465,6 +467,7 @@ export interface GeoState {
   mediaChannels: MediaChannel[];
   mediaOrders: MediaOrder[];
   creatorInquiries: CreatorInquiry[];
+  distributionGateways: DistributionGateway[];
   keywordPools: Record<string, BrandKeywordPool>;
 
   pricingPlans: PricingPlan[];
@@ -498,6 +501,11 @@ export interface GeoState {
   addCreatorInquiry: (inq: Omit<CreatorInquiry, "id" | "createdAt">) => CreatorInquiry;
   updateCreatorInquiry: (id: string, patch: Partial<CreatorInquiry>) => void;
   deleteCreatorInquiry: (id: string) => void;
+
+  addDistributionGateway: (gw: Omit<DistributionGateway, "id" | "createdAt">) => DistributionGateway;
+  updateDistributionGateway: (id: string, patch: Partial<DistributionGateway>) => void;
+  deleteDistributionGateway: (id: string) => void;
+  setDefaultDistributionGateway: (id: string) => void;
 
   updateKeywordPool: (brandId: string, pool: BrandKeywordPool) => void;
 
@@ -591,6 +599,7 @@ export const useGeoStore = create<GeoState>()(
       mediaChannels: CURATED_MEDIA_CHANNELS,
       mediaOrders: [],
       creatorInquiries: [],
+      distributionGateways: DEFAULT_DISTRIBUTION_GATEWAYS,
       keywordPools: DEFAULT_KEYWORD_POOLS,
 
       pricingPlans: DEFAULT_PRICING_PLANS,
@@ -699,6 +708,44 @@ export const useGeoStore = create<GeoState>()(
         set((s) => ({
           creatorInquiries: s.creatorInquiries.filter((c) => c.id !== id),
         })),
+
+      addDistributionGateway: (gw) => {
+        const created: DistributionGateway = {
+          ...gw,
+          id: uid("gw"),
+          createdAt: new Date().toISOString(),
+        };
+        set((s) => ({ distributionGateways: [created, ...s.distributionGateways] }));
+        return created;
+      },
+
+      updateDistributionGateway: (id, patch) =>
+        set((s) => ({
+          distributionGateways: s.distributionGateways.map((g) =>
+            g.id === id ? { ...g, ...patch } : g
+          ),
+        })),
+
+      deleteDistributionGateway: (id) =>
+        set((s) => ({
+          distributionGateways: s.distributionGateways.filter((g) => g.id !== id),
+          mediaChannels: s.mediaChannels.map((ch) =>
+            ch.gatewayId === id ? { ...ch, gatewayId: undefined } : ch
+          ),
+        })),
+
+      setDefaultDistributionGateway: (id) =>
+        set((s) => {
+          const target = s.distributionGateways.find((g) => g.id === id);
+          if (!target) return {};
+          return {
+            distributionGateways: s.distributionGateways.map((g) => {
+              if (g.id === id) return { ...g, isDefault: true };
+              if (g.scope === target.scope) return { ...g, isDefault: false };
+              return g;
+            }),
+          };
+        }),
 
       updateKeywordPool: (brandId, pool) =>
         set((s) => ({
@@ -1105,6 +1152,24 @@ export const useGeoStore = create<GeoState>()(
               }
             : b
         );
+        // Upgrade persisted distributionGateways: replace unconfigured legacy combined slot
+        // and ensure all 6 individually listed domestic PR platforms are present.
+        const persistedGateways = Array.isArray(persisted.distributionGateways)
+          ? persisted.distributionGateways
+          : [];
+        let mergedGateways: DistributionGateway[];
+        if (persistedGateways.length === 0) {
+          mergedGateways = currentState.distributionGateways;
+        } else {
+          const cleaned = persistedGateways.filter(
+            (g) => !(g.id === "gw-cn-pr-main" && !g.endpointUrl?.trim() && !g.apiKey?.trim())
+          );
+          const existingIds = new Set(cleaned.map((g) => g.id));
+          const missingDefaults = DEFAULT_DISTRIBUTION_GATEWAYS.filter(
+            (def) => !existingIds.has(def.id)
+          );
+          mergedGateways = [...missingDefaults, ...cleaned];
+        }
         return {
           ...currentState,
           ...persisted,
@@ -1117,6 +1182,7 @@ export const useGeoStore = create<GeoState>()(
           mediaChannels: persisted.mediaChannels ?? currentState.mediaChannels,
           mediaOrders: persisted.mediaOrders ?? currentState.mediaOrders,
           creatorInquiries: persisted.creatorInquiries ?? currentState.creatorInquiries,
+          distributionGateways: mergedGateways,
           keywordPools: persisted.keywordPools ?? currentState.keywordPools,
           pricingPlans: persisted.pricingPlans ?? currentState.pricingPlans,
           creditPacks: persisted.creditPacks ?? currentState.creditPacks,
@@ -1152,6 +1218,7 @@ export const useGeoStore = create<GeoState>()(
         mediaChannels: state.mediaChannels,
         mediaOrders: state.mediaOrders,
         creatorInquiries: state.creatorInquiries,
+        distributionGateways: state.distributionGateways,
         keywordPools: state.keywordPools,
         pricingPlans: state.pricingPlans,
         creditPacks: state.creditPacks,

@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Check, Download, Globe, Loader2, PlugZap, Plus, Trash2, Upload, X } from "lucide-react";
 import { useGeoStore } from "@/store/useGeoStore";
+import { getActiveCreatorGateways, getActiveMediaGateways } from "@/data/gatewayTemplates";
 import type { MediaAccount, RetrievalMode, TextEngineConfig, WebSearchProvider } from "@/types/geo";
 import { ScopeDot } from "@/components/ui/ScopeMark";
 
@@ -16,6 +18,7 @@ export function LlmHubModal() {
     updateEngine,
     integrations,
     updateIntegrations,
+    distributionGateways,
     mediaAccounts,
     addMediaAccount,
     deleteMediaAccount,
@@ -267,51 +270,91 @@ export function LlmHubModal() {
                 </div>
               </div>
 
-              {/* 2. External Paid Media / Self-Hosted Publishing API */}
+              {/* 2. Multi-Gateway Media Publishing & Creator Fulfillment Hub */}
               <div className="fg-card space-y-3 p-4">
-                <div>
-                  <h3 className="text-sm font-semibold text-[var(--ink-1)]">
-                    外部发稿平台 API / Webhook 通道
-                  </h3>
-                  <p className="mt-0.5 text-[11.5px] text-[var(--ink-3)]">
-                    支持对接第三方付费软文发稿平台（如媒介盒子/软文街网关）或自有 WordPress / Ghost / 微信公众号草稿箱网关，在「媒体发稿」页提交时自动 POST 推送并回填出稿链接
-                  </p>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--ink-1)]">
+                      发稿与达人履约多网关 API（统一在管理后台配置，支持多个）
+                    </h3>
+                    <p className="mt-0.5 text-[11.5px] text-[var(--ink-3)]">
+                      支持同时接入国内聚合发稿（媒介盒子/软文街等）、海外 PR（EIN/Accesswire）、WordPress / Ghost 直发，以及飞书/企微/钉钉履约派单群
+                    </p>
+                  </div>
+                  <Link
+                    href="/admin?tab=gateways"
+                    onClick={() => setLlmModalOpen(false)}
+                    className="fg-btn-primary inline-flex h-8 shrink-0 items-center gap-1.5 px-3 text-xs font-medium"
+                  >
+                    <PlugZap className="h-3.5 w-3.5" />
+                    <span>前往后台管理多个 API 网关</span>
+                  </Link>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <label className="block space-y-1">
-                    <span className="font-medium text-[var(--ink-2)]">渠道商 / 网关名称</span>
-                    <input
-                      value={integrations.mediaPublishProviderName}
-                      onChange={(e) =>
-                        updateIntegrations({ mediaPublishProviderName: e.target.value })
-                      }
-                      placeholder="例：媒介盒子 / 自有 WordPress"
-                      className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs outline-none focus:border-[var(--accent)]"
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="font-medium text-[var(--ink-2)]">POST 接收地址（HTTPS）</span>
-                    <input
-                      value={integrations.mediaPublishWebhookUrl}
-                      onChange={(e) =>
-                        updateIntegrations({ mediaPublishWebhookUrl: e.target.value })
-                      }
-                      placeholder="https://api.example.com/v1/publish"
-                      className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 font-mono text-xs outline-none focus:border-[var(--accent)]"
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="font-medium text-[var(--ink-2)]">Bearer Token（可选）</span>
-                    <input
-                      type="password"
-                      value={integrations.mediaPublishToken}
-                      onChange={(e) => updateIntegrations({ mediaPublishToken: e.target.value })}
-                      placeholder="Authorization Bearer Token"
-                      className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 font-mono text-xs outline-none focus:border-[var(--accent)]"
-                    />
-                  </label>
+                <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <span className="rounded-md bg-[var(--panel-2)] px-2.5 py-1 text-[var(--ink-2)]">
+                    已启用发稿网关：
+                    <strong className="ml-1 font-mono text-[var(--accent)]">
+                      {getActiveMediaGateways(distributionGateways).length}
+                    </strong>
+                  </span>
+                  <span className="rounded-md bg-[var(--panel-2)] px-2.5 py-1 text-[var(--ink-2)]">
+                    已启用达人履约网关：
+                    <strong className="ml-1 font-mono text-[var(--up)]">
+                      {getActiveCreatorGateways(distributionGateways).length}
+                    </strong>
+                  </span>
+                  {distributionGateways
+                    .filter((g) => g.enabled && g.endpointUrl?.trim())
+                    .map((g) => (
+                      <span
+                        key={g.id}
+                        className="rounded-md border border-[var(--up)]/25 bg-[var(--up-soft)] px-2 py-0.5 font-medium text-[var(--up)]"
+                      >
+                        {g.name}
+                      </span>
+                    ))}
                 </div>
+
+                <details className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)]/50 px-3 py-2">
+                  <summary className="cursor-pointer text-[11.5px] font-medium text-[var(--ink-2)]">
+                    快速单一 Webhook 兜底配置（兼容旧版，推荐使用上方「管理后台多网关」）
+                  </summary>
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <label className="block space-y-1">
+                      <span className="font-medium text-[var(--ink-2)]">渠道商 / 网关名称</span>
+                      <input
+                        value={integrations.mediaPublishProviderName}
+                        onChange={(e) =>
+                          updateIntegrations({ mediaPublishProviderName: e.target.value })
+                        }
+                        placeholder="例：媒介盒子 / 自有 WordPress"
+                        className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-xs outline-none focus:border-[var(--accent)]"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="font-medium text-[var(--ink-2)]">POST 接收地址（HTTPS）</span>
+                      <input
+                        value={integrations.mediaPublishWebhookUrl}
+                        onChange={(e) =>
+                          updateIntegrations({ mediaPublishWebhookUrl: e.target.value })
+                        }
+                        placeholder="https://api.example.com/v1/publish"
+                        className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 font-mono text-xs outline-none focus:border-[var(--accent)]"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="font-medium text-[var(--ink-2)]">Bearer Token（可选）</span>
+                      <input
+                        type="password"
+                        value={integrations.mediaPublishToken}
+                        onChange={(e) => updateIntegrations({ mediaPublishToken: e.target.value })}
+                        placeholder="Authorization Bearer Token"
+                        className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 font-mono text-xs outline-none focus:border-[var(--accent)]"
+                      />
+                    </label>
+                  </div>
+                </details>
               </div>
 
               {/* 3. Own Media Accounts Registry */}

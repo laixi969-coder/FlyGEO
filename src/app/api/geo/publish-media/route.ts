@@ -1,93 +1,77 @@
 import { NextResponse } from "next/server";
-import { assertSafeLlmUrl } from "@/lib/llm/adapter";
+import { dispatchToGateway } from "@/lib/geo/gatewayDispatcher";
+import type { DistributionGateway } from "@/types/geo";
 
 interface PublishMediaRequest {
-  webhookUrl: string;
+  // New multi-gateway format
+  gateway?: DistributionGateway;
+  testOnly?: boolean;
+
+  // Legacy single-gateway fallback format
+  webhookUrl?: string;
   token?: string;
   providerName?: string;
-  brandName: string;
-  channelId: string;
-  channelName: string;
-  platform: string;
-  title: string;
-  content: string;
+
+  // Media payload
+  brandName?: string;
+  channelId?: string;
+  channelName?: string;
+  platform?: string;
+  priceYuan?: number;
+  title?: string;
+  content?: string;
   targetPrompt?: string;
 }
 
 /**
- * Dispatches a media placement order to a configured third-party PR / media distribution API
- * or self-hosted publishing gateway (WordPress / Ghost / WeChat Draft API).
+ * Dispatches a media placement order (or gateway connectivity test) to any configured
+ * DistributionGateway (CN PR API / Global PR API / WordPress / Ghost / Feishu / WeCom / DingTalk / Custom).
  */
 export async function POST(req: Request) {
   try {
     const body = (await req.json()) as PublishMediaRequest;
-    const rawUrl = (body.webhookUrl || "").trim();
-    if (!rawUrl) {
+
+    const gateway: DistributionGateway | null = body.gateway
+      ? body.gateway
+      : body.webhookUrl?.trim()
+        ? {
+            id: "legacy-webhook",
+            name: body.providerName?.trim() || "外部发稿接口",
+            preset: "custom_webhook",
+            scope: "media",
+            enabled: true,
+            endpointUrl: body.webhookUrl.trim(),
+            authMode: body.token?.trim() ? "bearer" : "none",
+            apiKey: body.token?.trim() || "",
+            createdAt: new Date().toISOString(),
+          }
+        : null;
+
+    if (!gateway || !gateway.endpointUrl?.trim()) {
       return NextResponse.json(
         { ok: false, message: "未配置外部发稿 API / Webhook 地址，已仅在本地创建发稿跟踪单" },
         { status: 400 }
       );
     }
 
-    const parsed = assertSafeLlmUrl(rawUrl);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-      return NextResponse.json({ ok: false, message: "发稿接口仅支持 HTTP/HTTPS 协议" }, { status: 400 });
-    }
-
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-    };
-    if (body.token?.trim()) {
-      headers.Authorization = `Bearer ${body.token.trim()}`;
-    }
-
-    const res = await fetch(parsed.toString(), {
-      method: "POST",
-      headers,
-      redirect: "error",
-      body: JSON.stringify({
-        source: "FlyGEO",
-        brandName: body.brandName,
-        channelId: body.channelId,
-        channelName: body.channelName,
-        platform: body.platform,
-        title: body.title,
-        content: body.content,
-        targetPrompt: body.targetPrompt || "",
-        submittedAt: new Date().toISOString(),
-      }),
-      signal: AbortSignal.timeout(15000),
+    const result = await dispatchToGateway({
+      gateway,
+      kind: body.testOnly ? "test" : "media",
+      mediaPayload: body.testOnly
+        ? undefined
+        : {
+            brandName: body.brandName || "",
+            channelId: body.channelId || "",
+            channelName: body.channelName || "",
+            platform: body.platform || "",
+            priceYuan: body.priceYuan,
+            title: body.title || "",
+            content: body.content || "",
+            targetPrompt: body.targetPrompt || "",
+          },
     });
 
-    const text = await res.text();
-    if (!res.ok) {
-      return NextResponse.json(
-        {
-          ok: false,
-          message: `外部发稿接口返回异常 (${res.status}): ${text.slice(0, 160)}`,
-        },
-        { status: 200 }
-      );
-    }
-
-    let publishedUrl = "";
-    let externalOrderId = "";
-    try {
-      const json = JSON.parse(text) as Record<string, unknown>;
-      publishedUrl = String(json.publishedUrl || json.url || json.articleUrl || "").trim();
-      externalOrderId = String(json.orderId || json.id || json.taskId || "").trim();
-    } catch {
-      // Plain text 200 acknowledgement
-    }
-
-    return NextResponse.json({
-      ok: true,
-      publishedUrl,
-      externalOrderId,
-      message: publishedUrl
-        ? `已推送至 ${body.providerName || "外部发稿接口"} 并自动回填出稿链接`
-        : `已成功提交发稿单至 ${body.providerName || "外部发稿接口"}，等待平台出稿回调`,
-    });
+    return NextResponse.json(result, { status: 200 });
   } catch (err) {
     return NextResponse.json(
       { ok: false, message: err instanceof Error ? err.message : "发稿接口调用失败" },
