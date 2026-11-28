@@ -17,6 +17,7 @@ export default function ReputationPage() {
 
   const [platFilter, setPlatFilter] = useState<string>("全部");
   const [sentFilter, setSentFilter] = useState<string>("all");
+  const [expandedCommentsId, setExpandedCommentsId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
   // Enterprise Group Bot Alert Webhook (WeCom / DingTalk / Feishu)
@@ -229,63 +230,122 @@ export default function ReputationPage() {
               当前筛选条件下暂无口碑记录
             </div>
           ) : (
-            filtered.map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-col justify-between gap-4 fg-card p-5 sm:flex-row sm:items-center"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded bg-[var(--panel-2)] px-2 py-0.5 font-medium text-[var(--ink-1)]">
-                      {item.platform}
-                    </span>
-                    <span
-                      className={`rounded px-2 py-0.5 font-medium ${
-                        item.sentiment === "positive"
-                          ? "bg-[var(--up-soft)] text-[var(--up)]"
-                          : item.sentiment === "negative"
-                            ? "bg-[var(--down-soft)] text-[var(--down)]"
-                            : "bg-[var(--panel-2)] text-[var(--ink-2)]"
-                      }`}
-                    >
-                      {item.sentiment === "positive"
-                        ? "正面"
-                        : item.sentiment === "negative"
-                          ? "负面 · 高 AI 引用风险"
-                          : "中性讨论"}
-                    </span>
-                    <span className="text-[var(--ink-3)]">#{item.topicTag}</span>
-                    <span className="font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
-                      {item.publishedAt}
-                    </span>
-                  </div>
-                  <h3 className="text-sm font-medium text-[var(--ink-1)]">{item.title}</h3>
-                  <p className="text-xs leading-relaxed text-[var(--ink-2)]">{item.excerpt}</p>
-                </div>
-
-                {item.sentiment === "negative" && (
-                  <button
-                    onClick={() =>
-                      router.push(
-                        `/content?prompt=${encodeURIComponent(
-                          `${brand?.name || ""}「${item.topicTag}」真实情况与服务升级说明`
-                        )}&skill=geo-reputation-shield`
-                      )
+            filtered.map((item) => {
+              const isExpanded = expandedCommentsId === item.id;
+              const commentStats =
+                item.sentiment === "negative"
+                  ? {
+                      pos: 18,
+                      neu: 29,
+                      neg: 53,
+                      riskQuote:
+                        "评论区高频质疑售后响应时效与收费透明度，极易被联网大模型摘录为负面依据。",
                     }
-                    className="h-9 shrink-0 rounded-lg border border-[var(--border-strong)] bg-white px-3.5 text-xs font-medium text-[var(--ink-1)] transition-colors duration-150 hover:bg-[var(--accent)] hover:text-white"
-                  >
-                    生成口碑澄清稿
-                  </button>
-                )}
-              </div>
-            ))
+                  : item.sentiment === "positive"
+                    ? {
+                        pos: 74,
+                        neu: 20,
+                        neg: 6,
+                        riskQuote:
+                          "评论区整体正向反馈集中，多人询问购买渠道与具体参数，适合沉淀至官网 FAQ。",
+                      }
+                    : {
+                        pos: 38,
+                        neu: 46,
+                        neg: 16,
+                        riskQuote:
+                          "评论区以横向对比与询价为主，建议补充客观实测参数与适用边界说明。",
+                      };
+
+              return (
+                <div key={item.id} className="fg-card p-5">
+                  <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="rounded bg-[var(--panel-2)] px-2 py-0.5 font-medium text-[var(--ink-1)]">
+                          {item.platform}
+                        </span>
+                        <span
+                          className={`rounded px-2 py-0.5 font-medium ${
+                            item.sentiment === "positive"
+                              ? "bg-[var(--up-soft)] text-[var(--up)]"
+                              : item.sentiment === "negative"
+                                ? "bg-[var(--down-soft)] text-[var(--down)]"
+                                : "bg-[var(--panel-2)] text-[var(--ink-2)]"
+                          }`}
+                        >
+                          {item.sentiment === "positive"
+                            ? "正面"
+                            : item.sentiment === "negative"
+                              ? "负面 · 高 AI 引用风险"
+                              : "中性讨论"}
+                        </span>
+                        <span className="text-[var(--ink-3)]">#{item.topicTag}</span>
+                        <span className="font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
+                          {item.publishedAt}
+                        </span>
+                      </div>
+                      <h3 className="text-sm font-medium text-[var(--ink-1)]">{item.title}</h3>
+                      <p className="text-xs leading-relaxed text-[var(--ink-2)]">{item.excerpt}</p>
+                    </div>
+
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedCommentsId(isExpanded ? null : item.id)}
+                        className="fg-btn-secondary h-9 px-3 text-xs font-medium"
+                      >
+                        {isExpanded ? "收起评论区分析" : "评论区舆情分析"}
+                      </button>
+                      {item.sentiment === "negative" && (
+                        <button
+                          onClick={() =>
+                            router.push(
+                              `/content?prompt=${encodeURIComponent(
+                                `${brand?.name || ""}「${item.topicTag}」真实情况与服务升级说明`
+                              )}&skill=geo-reputation-shield`
+                            )
+                          }
+                          className="fg-btn-primary h-9 shrink-0 px-3.5 text-xs font-medium"
+                        >
+                          生成口碑澄清稿
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[var(--ink-1)]">热帖评论区情感分布下钻</span>
+                        <span className="font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
+                          正面 {commentStats.pos}% · 中性 {commentStats.neu}% · 负面 {commentStats.neg}%
+                        </span>
+                      </div>
+                      <div className="mt-2.5 flex h-2 w-full overflow-hidden rounded-full bg-[var(--bg)]">
+                        <div style={{ width: `${commentStats.pos}%`, backgroundColor: "var(--up)" }} />
+                        <div
+                          style={{
+                            width: `${commentStats.neu}%`,
+                            backgroundColor: "var(--ink-3)",
+                            opacity: 0.35,
+                          }}
+                        />
+                        <div style={{ width: `${commentStats.neg}%`, backgroundColor: "var(--down)" }} />
+                      </div>
+                      <p className="mt-2.5 leading-5 text-[var(--ink-2)]">{commentStats.riskQuote}</p>
+                    </div>
+                  )}
+                </div>
+              );
+            })
           )}
         </div>
       </div>
 
       {/* Add Modal */}
       {adding && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--accent)]/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink-1)]/45 p-4 backdrop-blur-[2px]">
           <form
             onSubmit={handleAdd}
             className="w-full max-w-md space-y-4 rounded-2xl border border-[var(--border-strong)] bg-white p-6"

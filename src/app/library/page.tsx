@@ -97,7 +97,7 @@ export default function LibraryPage() {
     return c;
   }, [brand, archive]);
 
-  // 5-item Fact Card completion count (mirrors PilotAI 0/5)
+  // 5-item Fact Card completion count (0/5)
   const factCompletion = useMemo(() => {
     let count = 0;
     if (card.definition.trim()) count += 1;

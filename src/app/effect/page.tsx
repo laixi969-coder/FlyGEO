@@ -457,6 +457,64 @@ export default function EffectPage() {
           </div>
         </section>
 
+        {/* Instant & Monthly Marketing Report Generator + Export */}
+        <section className="fg-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--ink-1)]">
+                即时 / 月度营销报告导出（Markdown · PDF 打印）
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--ink-3)]">
+                一键汇总品牌 AI 可见度、各引擎提及率、已验证收录稿件与核心行动清单，可直接发给管理层或客户
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const total = brandProbes.length;
+                  const hits = brandProbes.filter((p) => p.mentioned).length;
+                  const rate = total > 0 ? Math.round((hits / total) * 100) : 0;
+                  const md = [
+                    `# ${brand.name} · FlyGEO 营销效果报告`,
+                    `生成时间：${new Date().toLocaleString("zh-CN")}`,
+                    `目标市场：${brand.market === "global" ? "海外市场" : "国内市场"} · ${brand.region}`,
+                    "",
+                    "## 一、核心曝光指标",
+                    `- 累计多引擎探测次数：${total} 次`,
+                    `- 品牌综合提及率：${rate}%`,
+                    `- 已生成 GEO 优化稿件：${brandArticles.length} 篇`,
+                    `- 已验证被 AI 引用/提排：${brandArticles.filter((a) => a.status === "indexed").length} 篇`,
+                    "",
+                    "## 二、核心监测稿件明细",
+                    ...brandArticles.map(
+                      (a, idx) =>
+                        `${idx + 1}. [${a.platform}] ${a.title}（状态：${a.status}${a.publishedUrl ? ` · ${a.publishedUrl}` : ""}）`
+                    ),
+                  ].join("\n");
+                  const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `FlyGEO-Report-${brand.name}-${new Date().toISOString().slice(0, 10)}.md`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+                className="fg-btn-primary h-8 px-3.5 text-xs font-medium"
+              >
+                导出 Markdown 报告
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="fg-btn-secondary h-8 px-3.5 text-xs font-medium"
+              >
+                打印 / 另存 PDF
+              </button>
+            </div>
+          </div>
+        </section>
+
         {/* AI Referral Visitor Attribution Snippet */}
         <section className="fg-card p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">

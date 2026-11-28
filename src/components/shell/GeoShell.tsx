@@ -114,6 +114,7 @@ const NAV_GROUPS = [
       { href: "/pricing", label: "价格与套餐", icon: CreditCard },
       { href: "/account", label: "账户与账单", icon: Wallet },
       { href: "/inbox", label: "消息中心", icon: Bell },
+      { href: "/help", label: "使用手册", icon: BookOpen },
       { href: "/admin", label: "超级管理后台", icon: ShieldCheck },
     ],
   },

@@ -27,6 +27,7 @@ export default function GeoDashboardPage() {
     reputations,
     engines,
     addProbeResults,
+    updateBrand,
   } = useGeoStore();
 
   const [probing, setProbing] = useState(false);
@@ -38,16 +39,28 @@ export default function GeoDashboardPage() {
   const brandProbes = probes.filter((p) => p.brandId === brand?.id);
   const brandReps = reputations.filter((r) => r.brandId === brand?.id);
 
-  // Compute Core GEO KPIs
+  // Compute Core GEO KPIs (4-dimension visibility score + #1 rate + SOV)
   const metrics = useMemo(() => {
     const total = brandProbes.length;
     if (total === 0) {
-      return { score: 0, mentionRate: 0, top3Rate: 0, avgRank: null as number | null, posRate: 0 };
+      return {
+        score: 0,
+        mentionRate: 0,
+        top3Rate: 0,
+        rank1Rate: 0,
+        avgRank: null as number | null,
+        posRate: 0,
+        citationRate: 0,
+        sovRate: 0,
+        rankScore: 0,
+      };
     }
     const mentionedList = brandProbes.filter((p) => p.mentioned);
     const mentionRate = Math.round((mentionedList.length / total) * 100);
     const top3List = mentionedList.filter((p) => p.rank !== null && p.rank <= 3);
     const top3Rate = Math.round((top3List.length / total) * 100);
+    const rank1List = mentionedList.filter((p) => p.rank === 1);
+    const rank1Rate = Math.round((rank1List.length / total) * 100);
     const ranks = mentionedList.map((p) => p.rank).filter((r): r is number => r !== null);
     const avgRank =
       ranks.length > 0 ? Number((ranks.reduce((a, b) => a + b, 0) / ranks.length).toFixed(1)) : null;
@@ -57,10 +70,46 @@ export default function GeoDashboardPage() {
     const posTotal = brandReps.length + mentionedList.length;
     const posRate = posTotal > 0 ? Math.round(((posReps + posProbes) / posTotal) * 100) : 0;
 
-    // Composite 0-100 GEO Visibility Score
-    const score = Math.min(100, Math.round(mentionRate * 0.45 + top3Rate * 0.35 + posRate * 0.2));
-    return { score, mentionRate, top3Rate, avgRank, posRate };
+    const citedCount = brandProbes.filter((p) => (p.citations || []).length > 0).length;
+    const citationRate = Math.round((citedCount / total) * 100);
+
+    const compMentions = brandProbes.reduce((sum, p) => sum + p.competitorsMentioned.length, 0);
+    const sovDenom = mentionedList.length + compMentions;
+    const sovRate = sovDenom > 0 ? Math.round((mentionedList.length / sovDenom) * 100) : 0;
+
+    const rankScore = Math.min(100, Math.round(top3Rate * 0.7 + rank1Rate * 0.3));
+    // 4-dimension weighted composite 0-100 GEO Visibility Score: 曝光 35% · 排名 30% · 口碑 20% · 信源 15%
+    const score = Math.min(
+      100,
+      Math.round(mentionRate * 0.35 + rankScore * 0.3 + posRate * 0.2 + citationRate * 0.15)
+    );
+    return {
+      score,
+      mentionRate,
+      top3Rate,
+      rank1Rate,
+      avgRank,
+      posRate,
+      citationRate,
+      sovRate,
+      rankScore,
+    };
   }, [brandProbes, brandReps]);
+
+  // Auto-discovered competitors mentioned by AI but not yet tracked
+  const untrackedCompetitors = useMemo(() => {
+    if (!brand) return [];
+    const tracked = new Set(brand.competitors.map((c) => c.toLowerCase()));
+    const discovered = new Set<string>();
+    for (const p of brandProbes) {
+      for (const c of p.competitorsMentioned) {
+        if (c.trim() && !tracked.has(c.trim().toLowerCase())) {
+          discovered.add(c.trim());
+        }
+      }
+    }
+    return [...discovered].slice(0, 5);
+  }, [brand, brandProbes]);
 
   // Engine breakdown
   const engineStats = useMemo(() => {
@@ -192,25 +241,54 @@ export default function GeoDashboardPage() {
           </div>
         </div>
 
+        {untrackedCompetitors.length > 0 && (
+          <div className="fg-card flex flex-wrap items-center justify-between gap-3 border-[var(--accent)]/25 bg-[var(--accent-soft)]/50 px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-[var(--ink-1)]">
+              <span className="font-semibold">
+                AI 回答里新发现 {untrackedCompetitors.length} 个尚未追踪的同行竞品：
+              </span>
+              {untrackedCompetitors.map((c) => (
+                <span
+                  key={c}
+                  className="rounded-md bg-[var(--bg)] px-2 py-0.5 font-medium text-[var(--accent)]"
+                >
+                  {c}
+                </span>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                updateBrand(brand.id, {
+                  competitors: [...new Set([...brand.competitors, ...untrackedCompetitors])],
+                })
+              }
+              className="fg-btn-primary h-7 px-3 text-[11.5px] font-medium"
+            >
+              一键加入竞品追踪
+            </button>
+          </div>
+        )}
+
         {probeBanner && (
           <div className="rounded-xl border border-[var(--warn)]/25 bg-[var(--warn-soft)] px-4 py-3 text-xs text-[var(--warn)]">
             {probeBanner}
           </div>
         )}
 
-        {/* Asymmetric KPI Row: Hero Composite Score + 3 Supporting Stat Tiles */}
+        {/* Asymmetric KPI Row: Hero 4-Dim Composite Score + 4 Core Metrics */}
         <div
-          className="fg-enter grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[1.35fr_1fr_1fr_1fr]"
+          className="fg-enter grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[1.45fr_1fr_1fr_1fr_1fr]"
           style={{ ["--stagger" as string]: 0 }}
         >
-          {/* Hero KPI Tile */}
+          {/* Hero KPI Tile — 4-Dimension Breakdown (曝光 / 排名 / 口碑 / 信源) */}
           <div className="fg-card fg-card-interactive flex flex-col justify-between p-5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
                   <Activity className="h-4 w-4" strokeWidth={1.75} />
                 </span>
-                <span className="text-xs font-medium text-[var(--ink-2)]">AI 可见度综合评分</span>
+                <span className="text-xs font-medium text-[var(--ink-2)]">AI 可见度综合分</span>
               </div>
               <span
                 className="rounded-md px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums"
@@ -219,44 +297,41 @@ export default function GeoDashboardPage() {
                   color: metrics.score >= 60 ? "var(--up)" : "var(--warn)",
                 }}
               >
-                {metrics.score >= 70 ? "领先区间" : metrics.score >= 50 ? "稳步爬坡" : "亟待补位"}
+                {metrics.score >= 70 ? "领先" : metrics.score >= 50 ? "爬坡" : "待补位"}
               </span>
             </div>
 
-            <div className="mt-4 flex items-baseline gap-2">
+            <div className="mt-3 flex items-baseline gap-2">
               <span className="font-mono text-[34px] font-semibold leading-none tracking-[-0.03em] text-[var(--ink-1)] tabular-nums">
                 {metrics.score}
               </span>
               <span className="font-mono text-xs text-[var(--ink-3)]">/ 100</span>
             </div>
 
-            <div className="mt-3.5 space-y-2">
-              {/* 3-segment weighted contribution bar: Mention 45% + Top3 35% + Sentiment 20% */}
-              <div className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-[var(--panel-2)]">
-                <div
-                  className="h-full rounded-l-full bg-[var(--accent)] transition-all duration-500"
-                  style={{ width: `${Math.round(metrics.mentionRate * 0.45)}%` }}
-                  title={`提及率贡献：${Math.round(metrics.mentionRate * 0.45)} 分`}
-                />
-                <div
-                  className="h-full bg-[var(--accent)]/60 transition-all duration-500"
-                  style={{ width: `${Math.round(metrics.top3Rate * 0.35)}%` }}
-                  title={`Top-3 位次贡献：${Math.round(metrics.top3Rate * 0.35)} 分`}
-                />
-                <div
-                  className="h-full rounded-r-full bg-[var(--up)]/75 transition-all duration-500"
-                  style={{ width: `${Math.round(metrics.posRate * 0.2)}%` }}
-                  title={`正面口碑贡献：${Math.round(metrics.posRate * 0.2)} 分`}
-                />
-              </div>
-              <div className="flex items-center justify-between text-[11px] text-[var(--ink-3)]">
-                <span>基于 {brandProbes.length} 次实测</span>
-                <span className="font-mono tabular-nums">提及 45% · 位次 35% · 口碑 20%</span>
-              </div>
+            <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+              {[
+                { label: "曝光", val: metrics.mentionRate },
+                { label: "排名", val: metrics.rankScore },
+                { label: "口碑", val: metrics.posRate },
+                { label: "信源", val: metrics.citationRate },
+              ].map((dim) => (
+                <div key={dim.label} className="flex items-center gap-1.5">
+                  <span className="w-6 text-[var(--ink-3)]">{dim.label}</span>
+                  <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--panel-2)]">
+                    <div
+                      className="h-full rounded-full bg-[var(--accent)]"
+                      style={{ width: `${Math.max(dim.val, 4)}%` }}
+                    />
+                  </div>
+                  <span className="w-6 text-right font-mono text-[var(--ink-2)] tabular-nums">
+                    {dim.val}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
 
-          {/* Stat 2 */}
+          {/* Stat 2: Mention Rate */}
           <div className="fg-card fg-card-interactive flex flex-col justify-between p-5">
             <div className="flex items-center justify-between gap-2">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--panel-2)] text-[var(--ink-2)]">
@@ -267,17 +342,17 @@ export default function GeoDashboardPage() {
               </span>
             </div>
             <div className="mt-4">
-              <div className="text-xs text-[var(--ink-3)]">AI 回答品牌提及率</div>
-              <div className="mt-1.5 font-mono text-[28px] font-semibold leading-none tracking-[-0.02em] text-[var(--accent)] tabular-nums">
+              <div className="text-xs text-[var(--ink-3)]">品牌提及率</div>
+              <div className="mt-1.5 font-mono text-[26px] font-semibold leading-none tracking-[-0.02em] text-[var(--accent)] tabular-nums">
                 {metrics.mentionRate}%
               </div>
             </div>
-            <div className="mt-3 text-[11.5px] text-[var(--ink-3)]">
-              监测词库已启用 {brandPrompts.length} 条问句
+            <div className="mt-3 text-[11px] text-[var(--ink-3)]">
+              基于 {brandProbes.length} 次实测
             </div>
           </div>
 
-          {/* Stat 3 */}
+          {/* Stat 3: Top-3 Rate & Avg Rank */}
           <div className="fg-card fg-card-interactive flex flex-col justify-between p-5">
             <div className="flex items-center justify-between gap-2">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--panel-2)] text-[var(--ink-2)]">
@@ -289,14 +364,40 @@ export default function GeoDashboardPage() {
             </div>
             <div className="mt-4">
               <div className="text-xs text-[var(--ink-3)]">Top-3 推荐率</div>
-              <div className="mt-1.5 font-mono text-[28px] font-semibold leading-none tracking-[-0.02em] text-[var(--ink-1)] tabular-nums">
+              <div className="mt-1.5 font-mono text-[26px] font-semibold leading-none tracking-[-0.02em] text-[var(--ink-1)] tabular-nums">
                 {metrics.top3Rate}%
               </div>
             </div>
-            <div className="mt-3 text-[11.5px] text-[var(--ink-3)]">答案前 3 位推荐占比</div>
+            <div className="mt-3 font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
+              首位推荐率 (#1)：{metrics.rank1Rate}%
+            </div>
           </div>
 
-          {/* Stat 4 */}
+          {/* Stat 4: SOV Share of Voice */}
+          <div className="fg-card fg-card-interactive flex flex-col justify-between p-5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--panel-2)] text-[var(--ink-2)]">
+                <Radar className="h-4 w-4" strokeWidth={1.6} />
+              </span>
+              <Link
+                href="/competitors"
+                className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+              >
+                看席位
+              </Link>
+            </div>
+            <div className="mt-4">
+              <div className="text-xs text-[var(--ink-3)]">声量份额（SOV）</div>
+              <div className="mt-1.5 font-mono text-[26px] font-semibold leading-none tracking-[-0.02em] text-[var(--ink-1)] tabular-nums">
+                {metrics.sovRate}%
+              </div>
+            </div>
+            <div className="mt-3 text-[11px] text-[var(--ink-3)]">
+              对比 {brand.competitors.length} 个追踪竞品
+            </div>
+          </div>
+
+          {/* Stat 5: Sentiment */}
           <div className="fg-card fg-card-interactive flex flex-col justify-between p-5">
             <div className="flex items-center justify-between gap-2">
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--panel-2)] text-[var(--ink-2)]">
@@ -314,12 +415,12 @@ export default function GeoDashboardPage() {
             </div>
             <div className="mt-4">
               <div className="text-xs text-[var(--ink-3)]">正面口碑占比</div>
-              <div className="mt-1.5 font-mono text-[28px] font-semibold leading-none tracking-[-0.02em] text-[var(--ink-1)] tabular-nums">
+              <div className="mt-1.5 font-mono text-[26px] font-semibold leading-none tracking-[-0.02em] text-[var(--ink-1)] tabular-nums">
                 {metrics.posRate}%
               </div>
             </div>
-            <div className="mt-3 text-[11.5px] text-[var(--ink-3)]">
-              社媒雷达累计追踪 {brandReps.length} 条声量
+            <div className="mt-3 text-[11px] text-[var(--ink-3)]">
+              社媒累计 {brandReps.length} 条声量
             </div>
           </div>
         </div>
