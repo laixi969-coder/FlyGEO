@@ -136,7 +136,7 @@ function ContentStudioInner() {
     <GeoShell>
       <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
         <div>
-          <h1 className="text-[26px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0f172a]">
+          <h1 className="text-[28px] font-medium leading-[1.2] text-[#0f172a]">
             GEO 稿件工坊与发布回填闭环
           </h1>
           <p className="mt-1 text-sm text-[#6b7487]">
@@ -165,7 +165,7 @@ function ContentStudioInner() {
                 value={targetPrompt}
                 onChange={(e) => setTargetPrompt(e.target.value)}
                 placeholder="输入希望提升 AI 排名的具体消费者问句"
-                className="w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-2.5 text-xs text-[#111827] outline-none focus:border-[#1d4ed8] focus:bg-white"
+                className="w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-2.5 text-xs text-[#111827] outline-none focus:border-[#0e6e7e] focus:bg-white"
               />
               {brandPrompts.length > 0 && (
                 <div className="flex flex-wrap gap-1 pt-1">
@@ -174,7 +174,7 @@ function ContentStudioInner() {
                       type="button"
                       key={p.id}
                       onClick={() => setTargetPrompt(p.text)}
-                      className="max-w-full truncate rounded bg-[#f1f5f9] px-2 py-0.5 text-[11px] text-[#4b5565] hover:bg-[#eef2ff] hover:text-[#1d4ed8]"
+                      className="max-w-full truncate rounded bg-[#f1f5f9] px-2 py-0.5 text-[11px] text-[#4b5565] hover:bg-[#eceff4] hover:text-[#0e6e7e]"
                     >
                       {p.text}
                     </button>
@@ -188,7 +188,7 @@ function ContentStudioInner() {
               <select
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value as GeoContentPlatform)}
-                className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs text-[#111827] outline-none focus:border-[#1d4ed8]"
+                className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs text-[#111827] outline-none focus:border-[#0e6e7e]"
               >
                 {CONTENT_PLATFORMS.map((pl) => (
                   <option key={pl} value={pl}>
@@ -203,7 +203,7 @@ function ContentStudioInner() {
               <select
                 value={skillId}
                 onChange={(e) => setSkillId(e.target.value)}
-                className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs text-[#111827] outline-none focus:border-[#1d4ed8]"
+                className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs text-[#111827] outline-none focus:border-[#0e6e7e]"
               >
                 {allSkills.map((sk) => (
                   <option key={sk.id} value={sk.id}>
@@ -220,7 +220,7 @@ function ContentStudioInner() {
                 value={extraNotes}
                 onChange={(e) => setExtraNotes(e.target.value)}
                 placeholder="例如：质检报告编号、具体实测参数、价格区间或真实案例数据"
-                className="w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-2.5 text-xs text-[#111827] outline-none focus:border-[#1d4ed8] focus:bg-white"
+                className="w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-2.5 text-xs text-[#111827] outline-none focus:border-[#0e6e7e] focus:bg-white"
               />
             </label>
 
@@ -254,7 +254,7 @@ function ContentStudioInner() {
                     }}
                     className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border p-2.5 text-xs transition-colors duration-150 ${
                       activeArticle?.id === art.id
-                        ? "border-[#1d4ed8] bg-[#eef2ff]"
+                        ? "border-[#0e6e7e] bg-[#eaf3f4]"
                         : "border-black/[0.06] bg-[#fafbfc] hover:bg-white"
                     }`}
                   >
@@ -332,7 +332,7 @@ function ContentStudioInner() {
                   )}
 
                   {(activeArticle.factCardHits?.length || 0) > 0 && (
-                    <div className="rounded-lg border border-[#dbeafe] bg-[#eff6ff] px-3 py-2 text-xs text-[#1d4ed8]">
+                    <div className="rounded-lg border border-[#c9e3e7] bg-[#eaf3f4] px-3 py-2 text-xs text-[#0e6e7e]">
                       <span className="font-medium">事实卡口径已派生：</span>
                       <span>{activeArticle.factCardHits?.join(" · ")}</span>
                     </div>
@@ -372,7 +372,7 @@ function ContentStudioInner() {
                         <ul className="mt-1.5 space-y-1 text-[11px] text-[#4b5565]">
                           {unsourced.slice(0, 4).map((c, idx) => (
                             <li key={idx} className="truncate">
-                              <span className="mr-1.5 rounded bg-[#e2e8f0] px-1.5 py-0.5 text-[10px] text-[#0f172a]">
+                              <span className="mr-1.5 rounded bg-[#e2e8f0] px-1.5 py-0.5 text-[11px] text-[#0f172a]">
                                 {c.kind}
                               </span>
                               <span>{c.excerpt}</span>
@@ -396,7 +396,7 @@ function ContentStudioInner() {
                       <span>JSON-LD Schema 结构化代码（嵌入官网 &lt;head&gt;）</span>
                       <button
                         onClick={() => handleCopy(activeArticle.schemaJsonLd || "")}
-                        className="text-[#1d4ed8] hover:underline"
+                        className="text-[#0e6e7e] hover:underline"
                       >
                         复制 Schema
                       </button>
@@ -451,7 +451,7 @@ function ContentStudioInner() {
                           }`}
                         >
                           <div className="font-medium">{dim.label}</div>
-                          <div className="mt-0.5 text-[10px]">
+                          <div className="mt-0.5 text-[11px]">
                             {status === "checked"
                               ? "已核对"
                               : status === "revise"
@@ -475,7 +475,7 @@ function ContentStudioInner() {
                       value={backfillUrl}
                       onChange={(e) => setBackfillUrl(e.target.value)}
                       placeholder="粘贴发布后的知乎 / 小红书 / 公众号 / 官网文章 URL"
-                      className="h-9 flex-1 rounded-lg border border-black/[0.1] bg-white px-3 font-mono text-xs outline-none focus:border-[#1d4ed8]"
+                      className="h-9 flex-1 rounded-lg border border-black/[0.1] bg-white px-3 font-mono text-xs outline-none focus:border-[#0e6e7e]"
                     />
                     <button
                       onClick={() => {

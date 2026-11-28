@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Check, Download, Globe, Loader2, PlugZap, Upload, X } from "lucide-react";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { RetrievalMode, TextEngineConfig } from "@/types/geo";
+import { ScopeDot } from "@/components/ui/ScopeMark";
 
 export function LlmHubModal() {
   const {
@@ -151,7 +152,7 @@ export function LlmHubModal() {
             <select
               value={primaryEngineId}
               onChange={(e) => setPrimaryEngineId(e.target.value)}
-              className="h-8 rounded-lg border border-black/[0.12] bg-white px-2.5 text-xs font-medium text-[#111827] outline-none focus:border-[#1d4ed8]"
+              className="h-8 rounded-lg border border-black/[0.12] bg-white px-2.5 text-xs font-medium text-[#111827] outline-none focus:border-[#0e6e7e]"
             >
               {engines.map((e) => (
                 <option key={e.id} value={e.id}>
@@ -185,11 +186,7 @@ export function LlmHubModal() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`h-2 w-2 rounded-full ${
-                        configured ? "bg-[#16a34a]" : "bg-[#cbd5e1]"
-                      }`}
-                    />
+                    <ScopeDot live={Boolean(configured)} />
                     <span className="text-sm font-medium text-[#0f172a]">{eng.name}</span>
                     <button
                       type="button"
@@ -199,9 +196,9 @@ export function LlmHubModal() {
                         })
                       }
                       title="点击切换联网检索 / 不联网内参标注"
-                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-medium transition-colors duration-150 ${
+                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 ${
                         retMode === "web"
-                          ? "bg-[#eef2ff] text-[#1d4ed8]"
+                          ? "bg-[#eaf3f4] text-[#0e6e7e]"
                           : "bg-[#f1f5f9] text-[#4b5565]"
                       }`}
                     >
@@ -210,12 +207,12 @@ export function LlmHubModal() {
                     </button>
                     <span className="font-mono text-[11px] text-[#6b7487]">{eng.protocol}</span>
                     {hasEnvKey && !eng.apiKey.trim() && (
-                      <span className="rounded bg-[#f0fdf4] px-2 py-0.5 font-mono text-[10px] font-medium text-[#15803d]">
+                      <span className="rounded bg-[#f0fdf4] px-2 py-0.5 font-mono text-[11px] font-medium text-[#15803d]">
                         .env.local 已配置
                       </span>
                     )}
                     {eng.supportsCitations && (
-                      <span className="rounded bg-[#eef2ff] px-2 py-0.5 text-[11px] font-medium text-[#1d4ed8]">
+                      <span className="rounded bg-[#eaf3f4] px-2 py-0.5 text-[11px] font-medium text-[#0e6e7e]">
                         返回引用源
                       </span>
                     )}
@@ -229,7 +226,7 @@ export function LlmHubModal() {
                         onChange={(e) =>
                           updateEngine(eng.id, { enabledForProbe: e.target.checked })
                         }
-                        className="h-3.5 w-3.5 accent-[#1d4ed8]"
+                        className="h-3.5 w-3.5 accent-[#0e6e7e]"
                       />
                       <span>参与多引擎探测</span>
                     </label>
@@ -257,7 +254,7 @@ export function LlmHubModal() {
                     <input
                       value={eng.baseUrl}
                       onChange={(e) => updateEngine(eng.id, { baseUrl: e.target.value })}
-                      className="h-8 w-full rounded-lg border border-black/[0.1] bg-white px-2.5 font-mono text-xs text-[#111827] outline-none focus:border-[#1d4ed8]"
+                      className="h-8 w-full rounded-lg border border-black/[0.1] bg-white px-2.5 font-mono text-xs text-[#111827] outline-none focus:border-[#0e6e7e]"
                     />
                   </label>
 
@@ -272,7 +269,7 @@ export function LlmHubModal() {
                             [eng.id]: !(prev[eng.id] || !eng.availableModels.includes(eng.model)),
                           }))
                         }
-                        className="text-[11px] text-[#1d4ed8] hover:underline"
+                        className="text-[11px] text-[#0e6e7e] hover:underline"
                       >
                         {customModelMode[eng.id] || !eng.availableModels.includes(eng.model)
                           ? "选预设"
@@ -288,13 +285,13 @@ export function LlmHubModal() {
                             ? "模型名或火山方舟 ep-xxxx"
                             : "输入自定义模型 ID"
                         }
-                        className="h-8 w-full rounded-lg border border-[#1d4ed8]/40 bg-white px-2.5 font-mono text-xs text-[#111827] outline-none focus:border-[#1d4ed8]"
+                        className="h-8 w-full rounded-lg border border-[#0e6e7e]/40 bg-white px-2.5 font-mono text-xs text-[#111827] outline-none focus:border-[#0e6e7e]"
                       />
                     ) : (
                       <select
                         value={eng.model}
                         onChange={(e) => updateEngine(eng.id, { model: e.target.value })}
-                        className="h-8 w-full rounded-lg border border-black/[0.1] bg-white px-2 font-mono text-xs text-[#111827] outline-none focus:border-[#1d4ed8]"
+                        className="h-8 w-full rounded-lg border border-black/[0.1] bg-white px-2 font-mono text-xs text-[#111827] outline-none focus:border-[#0e6e7e]"
                       >
                         {eng.availableModels.map((m) => (
                           <option key={m} value={m}>
@@ -314,7 +311,7 @@ export function LlmHubModal() {
                       value={eng.apiKey}
                       onChange={(e) => updateEngine(eng.id, { apiKey: e.target.value })}
                       placeholder={eng.id === "ollama" ? "本地无需密钥" : "sk-... / Key"}
-                      className="h-8 w-full rounded-lg border border-black/[0.1] bg-white px-2.5 font-mono text-xs text-[#111827] outline-none focus:border-[#1d4ed8]"
+                      className="h-8 w-full rounded-lg border border-black/[0.1] bg-white px-2.5 font-mono text-xs text-[#111827] outline-none focus:border-[#0e6e7e]"
                     />
                   </label>
                 </div>
@@ -362,7 +359,7 @@ export function LlmHubModal() {
               className="hidden"
             />
             {backupNotice ? (
-              <span className="text-xs text-[#1d4ed8]">{backupNotice}</span>
+              <span className="text-xs text-[#0e6e7e]">{backupNotice}</span>
             ) : (
               <span className="hidden text-xs text-[#6b7487] md:inline">
                 备份自动剥离 API Key · 支持 <code className="font-mono text-[#111827]">.env.local</code>

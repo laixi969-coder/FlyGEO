@@ -103,7 +103,7 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
       <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-[26px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0f172a]">
+            <h1 className="text-[28px] font-medium leading-[1.2] text-[#0f172a]">
               官网 AI 体检与抖音主页可读性诊断
             </h1>
             <p className="mt-1 text-sm text-[#6b7487]">
@@ -143,7 +143,7 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
                 placeholder="输入品牌官网地址（如 https://example.com；留空则生成示例体检报告）"
-                className="h-9 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 font-mono text-xs text-[#111827] outline-none focus:border-[#1d4ed8] focus:bg-white"
+                className="h-9 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 font-mono text-xs text-[#111827] outline-none focus:border-[#0e6e7e] focus:bg-white"
               />
               <button
                 type="submit"
@@ -169,8 +169,8 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
               <div className="space-y-6">
                 {/* Previous Audit Diff Banner */}
                 {report.previousDiff && report.previousDiff.length > 0 && (
-                  <section className="rounded-xl border border-[#dbeafe] bg-[#eff6ff] p-4 text-xs">
-                    <div className="font-medium text-[#1d4ed8]">
+                  <section className="rounded-xl border border-[#c9e3e7] bg-[#eaf3f4] p-4 text-xs">
+                    <div className="font-medium text-[#0e6e7e]">
                       与上次同 URL 体检对比变化（共 {report.previousDiff.length} 项变动）
                     </div>
                     <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -178,7 +178,7 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                         <div key={idx} className="rounded-lg bg-white/90 px-3 py-2">
                           <div className="font-medium text-[#0f172a]">{d.label}</div>
                           <div className="mt-0.5 font-mono text-[11px] text-[#4b5565]">
-                            {d.before} → <span className="font-medium text-[#1d4ed8]">{d.after}</span>
+                            {d.before} → <span className="font-medium text-[#0e6e7e]">{d.after}</span>
                           </div>
                         </div>
                       ))}
@@ -227,9 +227,9 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                               <div className="flex items-center gap-1.5 font-mono font-medium text-[#0f172a]">
                                 <span>{bot.agent}</span>
                                 <span
-                                  className={`rounded px-1.5 py-0.5 font-sans text-[10px] ${
+                                  className={`rounded px-1.5 py-0.5 font-sans text-[11px] ${
                                     bot.purpose === "搜索"
-                                      ? "bg-[#eef2ff] text-[#1d4ed8]"
+                                      ? "bg-[#eaf3f4] text-[#0e6e7e]"
                                       : "bg-[#f1f5f9] text-[#4b5565]"
                                   }`}
                                 >
@@ -238,7 +238,7 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                               </div>
                             </div>
                             <span
-                              className={`rounded px-2 py-0.5 text-[10px] font-medium ${
+                              className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                                 bot.status === "allowed"
                                   ? "bg-[#f0fdf4] text-[#15803d]"
                                   : bot.status === "blocked"
@@ -294,7 +294,7 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                           </span>
                         </div>
                         <p className="mt-1.5 text-[#4b5565]">{chk.detail}</p>
-                        <p className="mt-1 text-[11px] text-[#1d4ed8]">
+                        <p className="mt-1 text-[11px] text-[#0e6e7e]">
                           修复动作：{chk.fixSuggestion}
                         </p>
                       </div>
@@ -313,7 +313,7 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                               [{cs.kind}] {cs.excerpt}
                             </span>
                             <span
-                              className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${
+                              className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] ${
                                 cs.hasSourceUrl
                                   ? "bg-[#f0fdf4] text-[#15803d]"
                                   : "bg-[#fffbeb] text-[#b45309]"
@@ -337,7 +337,7 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                       </h2>
                       <button
                         onClick={() => handleCopy("llms", report.generatedLlmsTxt)}
-                        className="flex items-center gap-1 text-xs text-[#1d4ed8] hover:underline"
+                        className="flex items-center gap-1 text-xs text-[#0e6e7e] hover:underline"
                       >
                         {copiedKey === "llms" ? (
                           <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -359,7 +359,7 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                       </h2>
                       <button
                         onClick={() => handleCopy("jsonld", report.generatedJsonLd)}
-                        className="flex items-center gap-1 text-xs text-[#1d4ed8] hover:underline"
+                        className="flex items-center gap-1 text-xs text-[#0e6e7e] hover:underline"
                       >
                         {copiedKey === "jsonld" ? (
                           <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -395,7 +395,7 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                     逐项核对官方抖音号，将待改项清零后可显著提升豆包对品牌的实体识别与地域推荐准确度
                   </p>
                 </div>
-                <span className="rounded-md bg-[#eef2ff] px-2.5 py-1 font-mono text-xs text-[#1d4ed8]">
+                <span className="rounded-md bg-[#eaf3f4] px-2.5 py-1 font-mono text-xs text-[#0e6e7e]">
                   {dyDoneCount} / {DOUYIN_CHECKS.length} 已就绪
                 </span>
               </div>
@@ -416,7 +416,7 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                       onChange={() =>
                         setDyChecked((prev) => ({ ...prev, [item.id]: !prev[item.id] }))
                       }
-                      className="mt-0.5 h-4 w-4 accent-[#1d4ed8]"
+                      className="mt-0.5 h-4 w-4 accent-[#0e6e7e]"
                     />
                     <div>
                       <div className="font-medium text-[#0f172a]">{item.title}</div>
@@ -434,7 +434,7 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                 </h2>
                 <button
                   onClick={() => handleCopy("dybio", dyBioTemplate)}
-                  className="text-xs text-[#1d4ed8] hover:underline"
+                  className="text-xs text-[#0e6e7e] hover:underline"
                 >
                   {copiedKey === "dybio" ? "已复制" : "复制简介"}
                 </button>

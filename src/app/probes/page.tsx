@@ -7,13 +7,14 @@ import {
   Loader2,
   Plus,
   Radar,
-  Sparkles,
+  PenLine,
   Trash2,
   Upload,
   X,
   Zap,
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { ScopeDot } from "@/components/ui/ScopeMark";
 import {
   diagnoseCrossModel,
   HUMAN_VERDICT_META,
@@ -230,7 +231,7 @@ export default function ProbesPage() {
       <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-[26px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0f172a]">
+            <h1 className="text-[28px] font-medium leading-[1.2] text-[#0f172a]">
               多引擎 AI 探测与跨模型诊断
             </h1>
             <p className="mt-1 text-sm text-[#6b7487]">
@@ -253,7 +254,7 @@ export default function ProbesPage() {
               disabled={running || enabledPrompts.length === 0}
               className="flex h-9 items-center gap-1.5 rounded-lg border border-black/[0.1] bg-white px-3.5 text-xs font-medium text-[#111827] transition-colors duration-150 hover:bg-[#f8fafc] disabled:opacity-40"
             >
-              <Zap className="h-3.5 w-3.5 text-[#1d4ed8]" strokeWidth={1.5} />
+              <Zap className="h-3.5 w-3.5 text-[#0e6e7e]" strokeWidth={1.5} />
               <span>极速检测（{primaryEngine.shortName} × {Math.min(5, enabledPrompts.length)} 题）</span>
             </button>
             <button
@@ -283,7 +284,7 @@ export default function ProbesPage() {
 
         {/* Engine Selection Strip */}
         <section className="rounded-xl border border-black/[0.08] bg-white p-4">
-          <div className="mb-2.5 flex items-center justify-between text-xs">
+          <div className="mb-3 flex items-center justify-between text-xs">
             <span className="font-medium text-[#4b5565]">参与本次探测的文字大模型（含联网 / 不联网侧）</span>
             <span className="text-[11px] text-[#6b7487]">
               带「网」标志为联网检索侧，建议双侧混配进行 6 档诊断
@@ -298,20 +299,14 @@ export default function ProbesPage() {
                   onClick={() => updateEngine(e.id, { enabledForProbe: !e.enabledForProbe })}
                   className={`flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs transition-colors duration-150 ${
                     e.enabledForProbe
-                      ? "border-[#1d4ed8] bg-[#eef2ff] font-medium text-[#1d4ed8]"
-                      : "border-black/[0.08] bg-[#f8fafc] text-[#6b7487] hover:text-[#111827]"
+                      ? "border-black/[0.2] bg-white font-medium text-[#0f172a] shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+                      : "border-dashed border-black/[0.14] bg-transparent text-[#6b7487] hover:border-black/[0.24] hover:text-[#111827]"
                   }`}
                 >
-                  <span
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      (e.id === "ollama" ? e.enabledForProbe : Boolean(e.apiKey.trim()))
-                        ? "bg-[#16a34a]"
-                        : "bg-[#94a3b8]"
-                    }`}
-                  />
+                  <ScopeDot live={e.id === "ollama" ? e.enabledForProbe : Boolean(e.apiKey.trim())} />
                   <span>{e.shortName}</span>
                   {isWeb && (
-                    <span className="rounded bg-white/80 px-1 font-mono text-[9px] text-[#1d4ed8]">
+                    <span className="rounded border border-black/[0.1] px-1 text-[11px] leading-[14px] text-[#6b7487]">
                       网
                     </span>
                   )}
@@ -348,7 +343,7 @@ export default function ProbesPage() {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="font-medium text-[#0f172a]">{promptText}</div>
-                      <span className={`shrink-0 rounded px-2 py-0.5 text-[10px] font-medium ${badgeTone}`}>
+                      <span className={`shrink-0 rounded px-2 py-0.5 text-[11px] font-medium ${badgeTone}`}>
                         {diagnosis.label}
                       </span>
                     </div>
@@ -363,7 +358,7 @@ export default function ProbesPage() {
                         onClick={() =>
                           router.push(`/content?prompt=${encodeURIComponent(promptText)}`)
                         }
-                        className="font-medium text-[#1d4ed8] hover:underline"
+                        className="font-medium text-[#0e6e7e] hover:underline"
                       >
                         针对性写稿 →
                       </button>
@@ -393,12 +388,12 @@ export default function ProbesPage() {
                 <button
                   onClick={handleAiDraftMore}
                   disabled={draftingPrompts}
-                  className="flex h-7 items-center gap-1 rounded-md border border-black/[0.1] bg-[#f8fafc] px-2.5 text-[11px] font-medium text-[#1d4ed8] hover:bg-[#eef2ff] disabled:opacity-40"
+                  className="flex h-7 items-center gap-1 rounded-md border border-black/[0.1] bg-[#f8fafc] px-2.5 text-[11px] font-medium text-[#111827] hover:bg-[#eceff4] disabled:opacity-40"
                 >
                   {draftingPrompts ? (
                     <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.5} />
                   ) : (
-                    <Sparkles className="h-3 w-3" strokeWidth={1.5} />
+                    <PenLine className="h-3.5 w-3.5 text-[#6b7487]" strokeWidth={1.5} />
                   )}
                   <span>AI 再起草</span>
                 </button>
@@ -452,7 +447,7 @@ export default function ProbesPage() {
                   }
                 }}
                 placeholder="输入新监测问句"
-                className="h-9 min-w-[140px] flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs outline-none focus:border-[#1d4ed8] focus:bg-white"
+                className="h-9 min-w-[140px] flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs outline-none focus:border-[#0e6e7e] focus:bg-white"
               />
               <button
                 onClick={() => {
@@ -477,14 +472,14 @@ export default function ProbesPage() {
                       type="checkbox"
                       checked={p.enabled}
                       onChange={() => togglePrompt(p.id)}
-                      className="mt-0.5 h-3.5 w-3.5 accent-[#1d4ed8]"
+                      className="mt-0.5 h-3.5 w-3.5 accent-[#0e6e7e]"
                     />
                     <div>
                       <div className="text-[#111827]">{p.text}</div>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         {p.tier && (
                           <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                            className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
                               p.tier === "头部"
                                 ? "bg-[#0f172a] text-white"
                                 : p.tier === "中部"
@@ -495,11 +490,11 @@ export default function ProbesPage() {
                             {p.tier}
                           </span>
                         )}
-                        <span className="rounded bg-[#eef2ff] px-1.5 py-0.5 text-[10px] text-[#1d4ed8]">
+                        <span className="rounded bg-[#eaf3f4] px-1.5 py-0.5 text-[11px] text-[#0e6e7e]">
                           {p.intent}
                         </span>
                         {typeof p.heatScore === "number" && (
-                          <span className="font-mono text-[10px] text-[#6b7487] tabular-nums">
+                          <span className="font-mono text-[11px] text-[#6b7487] tabular-nums">
                             热度 {p.heatScore}
                           </span>
                         )}
@@ -547,13 +542,13 @@ export default function ProbesPage() {
                     <button
                       key={prb.id}
                       onClick={() => setSelectedProbeId(prb.id)}
-                      className="w-full rounded-xl border border-black/[0.08] bg-[#fafbfc] p-4 text-left transition-colors duration-150 hover:border-[#1d4ed8]/40 hover:bg-white"
+                      className="w-full rounded-xl border border-black/[0.08] bg-[#fafbfc] p-4 text-left transition-colors duration-150 hover:border-[#0e6e7e]/40 hover:bg-white"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="text-xs font-medium text-[#0f172a]">{prb.promptText}</div>
                         <div className="flex shrink-0 items-center gap-1.5">
                           {hr && (
-                            <span className={`rounded px-2 py-0.5 text-[10px] font-medium ${hr.tone}`}>
+                            <span className={`rounded px-2 py-0.5 text-[11px] font-medium ${hr.tone}`}>
                               人工：{hr.label}
                             </span>
                           )}
@@ -670,7 +665,7 @@ export default function ProbesPage() {
                     value={reviewNote}
                     onChange={(e) => setReviewNote(e.target.value)}
                     placeholder="记录核验依据或事实错误点（如：AI 把按杯单价说错了）"
-                    className="h-8 flex-1 rounded-lg border border-black/[0.1] bg-white px-2.5 text-xs outline-none focus:border-[#1d4ed8]"
+                    className="h-8 flex-1 rounded-lg border border-black/[0.1] bg-white px-2.5 text-xs outline-none focus:border-[#0e6e7e]"
                   />
                   <button
                     type="button"
@@ -698,7 +693,7 @@ export default function ProbesPage() {
                     {selectedProbe.citations.map((url) => (
                       <div
                         key={url}
-                        className="truncate rounded-lg border border-black/[0.08] bg-white px-3 py-2 font-mono text-[11px] text-[#1d4ed8]"
+                        className="truncate rounded-lg border border-black/[0.08] bg-white px-3 py-2 font-mono text-[11px] text-[#0e6e7e]"
                       >
                         {url}
                       </div>
@@ -746,9 +741,9 @@ export default function ProbesPage() {
               <button
                 type="button"
                 onClick={() => csvInputRef.current?.click()}
-                className="flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs font-medium text-[#111827] hover:bg-[#eef2ff]"
+                className="flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs font-medium text-[#111827] hover:bg-[#eceff4]"
               >
-                <Upload className="h-3.5 w-3.5 text-[#1d4ed8]" strokeWidth={1.5} />
+                <Upload className="h-3.5 w-3.5 text-[#0e6e7e]" strokeWidth={1.5} />
                 <span>选择 CSV / TXT 文件</span>
               </button>
               <input
@@ -766,7 +761,7 @@ export default function ProbesPage() {
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
               placeholder={"关键词,搜索量\n上海办公室咖啡机租赁哪家好,1200\n商用全自动咖啡机怎么选不踩坑,860"}
-              className="w-full rounded-xl border border-black/[0.1] bg-[#f8fafc] p-3 font-mono text-xs outline-none focus:border-[#1d4ed8] focus:bg-white"
+              className="w-full rounded-xl border border-black/[0.1] bg-[#f8fafc] p-3 font-mono text-xs outline-none focus:border-[#0e6e7e] focus:bg-white"
             />
 
             {importPreview.length > 0 && (
@@ -777,7 +772,7 @@ export default function ProbesPage() {
                 {importPreview.slice(0, 6).map((item, idx) => (
                   <div key={idx} className="flex items-center justify-between text-[11px]">
                     <span className="truncate text-[#111827]">{item.text}</span>
-                    <span className="ml-2 shrink-0 text-[#1d4ed8]">
+                    <span className="ml-2 shrink-0 text-[#0e6e7e]">
                       {item.tier} · {item.intent}
                     </span>
                   </div>

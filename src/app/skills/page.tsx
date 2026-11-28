@@ -62,7 +62,7 @@ export default function GeoSkillsPage() {
       <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-[26px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0f172a]">
+            <h1 className="text-[28px] font-medium leading-[1.2] text-[#0f172a]">
               GEO 技能库
             </h1>
             <p className="mt-1 text-sm text-[#6b7487]">
@@ -79,7 +79,7 @@ export default function GeoSkillsPage() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="搜索技能"
-                className="h-9 w-52 rounded-lg border border-black/[0.1] bg-white pl-9 pr-3 text-xs outline-none focus:border-[#1d4ed8]"
+                className="h-9 w-52 rounded-lg border border-black/[0.1] bg-white pl-9 pr-3 text-xs outline-none focus:border-[#0e6e7e]"
               />
             </div>
             <button
@@ -171,7 +171,7 @@ export default function GeoSkillsPage() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="技能名称"
-                className="h-9 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs outline-none focus:border-[#1d4ed8]"
+                className="h-9 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs outline-none focus:border-[#0e6e7e]"
               />
               <select
                 value={category}
@@ -211,7 +211,7 @@ export default function GeoSkillsPage() {
               value={systemPrompt}
               onChange={(e) => setSystemPrompt(e.target.value)}
               placeholder="写明结构化排版、实体密度、对比维度与合规约束"
-              className="w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] p-3 text-xs outline-none focus:border-[#1d4ed8]"
+              className="w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] p-3 text-xs outline-none focus:border-[#0e6e7e]"
             />
             <div className="flex justify-end gap-2">
               <button

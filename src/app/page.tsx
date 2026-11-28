@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Loader2, Radar } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { useGeoStore } from "@/store/useGeoStore";
+import { EngineScope } from "@/components/charts/EngineScope";
+import { RankMark } from "@/components/ui/ScopeMark";
 
 export default function GeoDashboardPage() {
   const router = useRouter();
@@ -67,6 +69,8 @@ export default function GeoDashboardPage() {
         id,
         name: d.name,
         rate: d.total > 0 ? Math.round((d.hits / d.total) * 100) : 0,
+        avgRankNum:
+          d.ranks.length > 0 ? d.ranks.reduce((a, b) => a + b, 0) / d.ranks.length : null,
         avgRank:
           d.ranks.length > 0
             ? (d.ranks.reduce((a, b) => a + b, 0) / d.ranks.length).toFixed(1)
@@ -149,7 +153,7 @@ export default function GeoDashboardPage() {
               <span>·</span>
               <span>{brand.categories.slice(0, 3).join(" / ")}</span>
             </div>
-            <h1 className="mt-1 text-[26px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0f172a]">
+            <h1 className="mt-1 text-[28px] font-medium leading-[1.2] text-[#0f172a]">
               {brand.name} · GEO 曝光总览
             </h1>
           </div>
@@ -172,7 +176,7 @@ export default function GeoDashboardPage() {
 
         {/* 4 Executive Stat Cards (Pure Numbers, Zero Decoration) */}
         {probeBanner && (
-          <div className="rounded-xl border border-[#fde68a] bg-[#fffbeb] px-4 py-2.5 text-xs text-[#b45309]">
+          <div className="rounded-xl border border-[#fde68a] bg-[#fffbeb] px-4 py-3 text-xs text-[#b45309]">
             {probeBanner}
           </div>
         )}
@@ -192,7 +196,7 @@ export default function GeoDashboardPage() {
 
           <div className="rounded-xl border border-black/[0.08] bg-white p-5">
             <div className="text-xs text-[#6b7487]">AI 回答品牌提及率</div>
-            <div className="mt-2 font-mono text-3xl font-medium text-[#1d4ed8] tabular-nums">
+            <div className="mt-2 font-mono text-3xl font-medium text-[#0e6e7e] tabular-nums">
               {metrics.mentionRate}%
             </div>
             <div className="mt-2 text-xs text-[#4b5565]">
@@ -215,7 +219,7 @@ export default function GeoDashboardPage() {
 
           <div className="rounded-xl border border-black/[0.08] bg-white p-5">
             <div className="text-xs text-[#6b7487]">正面口碑占比</div>
-            <div className="mt-2 font-mono text-3xl font-medium text-[#16a34a] tabular-nums">
+            <div className="mt-2 font-mono text-3xl font-medium text-[#0f172a] tabular-nums">
               {metrics.posRate}%
             </div>
             <div className="mt-2 text-xs text-[#4b5565]">
@@ -224,91 +228,119 @@ export default function GeoDashboardPage() {
           </div>
         </div>
 
-        {/* Asymmetric 2/3 Chart + 1/3 Actionable Gap List */}
+        {/* Main moment: radar scope (2/3) + actionable gap list (1/3) */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <section className="rounded-xl border border-black/[0.08] bg-white p-5 lg:col-span-7">
-            <div className="flex items-center justify-between">
+          <section className="rounded-xl border border-black/[0.08] bg-white p-5 lg:col-span-8">
+            <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-sm font-medium text-[#0f172a]">各 AI 引擎品牌提及率分布</h2>
-                <p className="mt-0.5 text-xs text-[#6b7487]">
-                  横向对比各主流大模型在行业问句中主动推荐「{brand.name}」的表现
+                <h2 className="text-sm font-medium text-[#0f172a]">AI 引擎推荐雷达</h2>
+                <p className="mt-1 text-xs text-[#6b7487]">
+                  各主流大模型在行业问句中推荐「{brand.name}」的位次与提及率
                 </p>
               </div>
               <Link
                 href="/probes"
-                className="flex items-center gap-1 text-xs text-[#1d4ed8] hover:underline"
+                className="flex shrink-0 items-center gap-1 text-xs text-[#0e6e7e] hover:underline"
               >
                 <span>查看答案原文</span>
                 <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
               </Link>
             </div>
 
-            <div className="mt-5 space-y-4">
-              {engineStats.length === 0 ? (
-                <div className="py-12 text-center text-xs text-[#6b7487]">
-                  暂无探测记录，点击右上角「执行一轮多引擎探测」生成数据
+            {engineStats.length === 0 ? (
+              <div className="py-16 text-center text-xs text-[#6b7487]">
+                暂无探测记录，点击右上角「执行一轮多引擎探测」生成数据
+              </div>
+            ) : (
+              <div className="mt-4 grid grid-cols-1 items-center gap-6 md:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]">
+                <div className="flex flex-col items-center">
+                  <EngineScope
+                    engines={engineStats.map((e) => ({
+                      id: e.id,
+                      name: e.name,
+                      rate: e.rate,
+                      avgRank: e.avgRankNum,
+                    }))}
+                  />
+                  <div className="mt-2 flex flex-wrap justify-center gap-x-4 gap-y-1 text-[11px] text-[#6b7487]">
+                    <span>越近中心位次越靠前</span>
+                    <span>点越大提及率越高</span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                        <circle cx="5" cy="5" r="4" fill="none" stroke="#dc2626" strokeWidth="1.2" />
+                      </svg>
+                      未提及
+                    </span>
+                  </div>
                 </div>
-              ) : (
-                engineStats.map((eng, idx) => (
-                  <div key={eng.id} className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-[#111827]">{eng.name}</span>
-                      <div className="flex items-center gap-3 font-mono text-[#6b7487] tabular-nums">
-                        <span>均位 #{eng.avgRank}</span>
-                        <span className="w-10 text-right font-medium text-[#0f172a]">
-                          {eng.rate}%
+
+                <ol className="space-y-4">
+                  {engineStats.map((eng, idx) => (
+                    <li key={eng.id}>
+                      <div className="flex items-baseline justify-between gap-3 text-xs">
+                        <span className="flex min-w-0 items-baseline gap-2">
+                          <span className="w-4 shrink-0 font-mono text-[11px] text-[#94a3b8] tabular-nums">
+                            {idx + 1}
+                          </span>
+                          <span
+                            className={`truncate ${
+                              idx === 0 && eng.rate > 0
+                                ? "font-medium text-[#0f172a]"
+                                : "text-[#4b5565]"
+                            }`}
+                          >
+                            {eng.name}
+                          </span>
+                        </span>
+                        <span className="flex shrink-0 items-baseline gap-3 font-mono tabular-nums">
+                          <span className="text-[11px] text-[#6b7487]">均位 #{eng.avgRank}</span>
+                          <span className="w-10 text-right font-medium text-[#0f172a]">
+                            {eng.rate}%
+                          </span>
                         </span>
                       </div>
-                    </div>
-                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#eceff4]">
-                      <div
-                        className="h-full rounded-full transition-[width] duration-300"
-                        style={{
-                          width: `${Math.max(eng.rate, 3)}%`,
-                          backgroundColor: idx === 0 ? "#1d4ed8" : "#64748b",
-                        }}
-                      />
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
+                      <div className="ml-6 mt-2 h-1 overflow-hidden rounded-full bg-[#eceff4]">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${Math.max(eng.rate, 2)}%`,
+                            backgroundColor: idx === 0 && eng.rate > 0 ? "#0e6e7e" : "#94a3b8",
+                          }}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
           </section>
 
-          <section className="rounded-xl border border-black/[0.08] bg-white p-5 lg:col-span-5">
+          <section className="rounded-xl border border-black/[0.08] bg-white p-5 lg:col-span-4">
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-medium text-[#0f172a]">优先修复的曝光缺口</h2>
-                <p className="mt-0.5 text-xs text-[#6b7487]">
-                  未提及或排名靠后的高意图问句，一键生成 GEO 优化稿件
+                <p className="mt-1 text-xs text-[#6b7487]">
+                  未提及或排名靠后的高意图问句
                 </p>
               </div>
             </div>
 
-            <div className="mt-4 divide-y divide-black/[0.06]">
+            <div className="mt-5 divide-y divide-black/[0.06]">
               {exposureGaps.length === 0 ? (
                 <div className="py-12 text-center text-xs text-[#6b7487]">
                   当前暂无明显曝光缺口
                 </div>
               ) : (
                 exposureGaps.map((gap) => (
-                  <div key={gap.id} className="py-3 first:pt-0 last:pb-0">
+                  <div key={gap.id} className="py-4 first:pt-0 last:pb-0">
                     <div className="flex items-start justify-between gap-2">
-                      <p className="line-clamp-2 text-xs font-medium text-[#111827]">
+                      <p className="line-clamp-2 text-[13px] leading-5 text-[#111827]">
                         {gap.promptText}
                       </p>
-                      <span
-                        className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] ${
-                          gap.mentioned
-                            ? "bg-[#fef3c7] text-[#b45309]"
-                            : "bg-[#fef2f2] text-[#dc2626]"
-                        }`}
-                      >
-                        {gap.mentioned ? `#${gap.rank}` : "未提及"}
-                      </span>
+                      <RankMark mentioned={gap.mentioned} rank={gap.rank} className="shrink-0" />
                     </div>
-                    <div className="mt-2 flex items-center justify-between text-[11px] text-[#6b7487]">
-                      <span>
+                    <div className="mt-2 flex items-start justify-between gap-3 text-[11px] leading-4 text-[#6b7487]">
+                      <span className="min-w-0">
                         {gap.engineName}
                         {gap.competitorsMentioned.length > 0
                           ? ` · 竞品占位：${gap.competitorsMentioned.slice(0, 2).join("、")}`
@@ -318,7 +350,7 @@ export default function GeoDashboardPage() {
                         onClick={() =>
                           router.push(`/content?prompt=${encodeURIComponent(gap.promptText)}`)
                         }
-                        className="font-medium text-[#1d4ed8] hover:underline"
+                        className="shrink-0 whitespace-nowrap font-medium text-[#0e6e7e] hover:underline"
                       >
                         生成优化稿件
                       </button>
@@ -332,15 +364,15 @@ export default function GeoDashboardPage() {
 
         {/* Latest Probe Log Table */}
         <section className="overflow-hidden rounded-xl border border-black/[0.08] bg-white">
-          <div className="flex items-center justify-between border-b border-black/[0.06] px-5 py-3.5">
+          <div className="flex h-12 items-center justify-between border-b border-black/[0.06] px-5">
             <h2 className="text-sm font-medium text-[#0f172a]">最新多引擎探测记录</h2>
-            <Link href="/probes" className="text-xs text-[#1d4ed8] hover:underline">
+            <Link href="/probes" className="text-xs text-[#0e6e7e] hover:underline">
               全部记录 ({brandProbes.length})
             </Link>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-black/[0.06] bg-[#f8fafc] text-[#6b7487]">
+              <thead className="border-b border-black/[0.06] text-[#6b7487]">
                 <tr>
                   <th className="px-5 py-2.5 font-medium">监测问句</th>
                   <th className="px-4 py-2.5 font-medium">AI 引擎</th>
@@ -352,21 +384,13 @@ export default function GeoDashboardPage() {
               </thead>
               <tbody className="divide-y divide-black/[0.05]">
                 {brandProbes.slice(0, 6).map((p) => (
-                  <tr key={p.id} className="hover:bg-[#f8fafc]">
-                    <td className="max-w-xs truncate px-5 py-3 font-medium text-[#111827]">
+                  <tr key={p.id} className="transition-colors duration-150 hover:bg-[#f8fafc]">
+                    <td className="max-w-xs truncate px-5 py-3 text-[#111827]">
                       {p.promptText}
                     </td>
                     <td className="px-4 py-3 text-[#4b5565]">{p.engineName}</td>
-                    <td className="px-4 py-3 font-mono tabular-nums">
-                      {p.mentioned ? (
-                        <span className="rounded bg-[#f0fdf4] px-2 py-0.5 text-[#15803d]">
-                          #{p.rank}
-                        </span>
-                      ) : (
-                        <span className="rounded bg-[#fef2f2] px-2 py-0.5 text-[#dc2626]">
-                          未提及
-                        </span>
-                      )}
+                    <td className="px-4 py-3">
+                      <RankMark mentioned={p.mentioned} rank={p.rank} />
                     </td>
                     <td className="px-4 py-3 text-[#4b5565]">
                       {p.sentiment === "positive"

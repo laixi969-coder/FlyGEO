@@ -23,6 +23,7 @@ import type {
   PromptIntent,
   PromptTier,
 } from "@/types/geo";
+import { ScopeDot } from "@/components/ui/ScopeMark";
 
 interface DraftProfile {
   name: string;
@@ -365,11 +366,7 @@ export default function NewBrandPage() {
                           primaryEngine.apiKey.trim() ? "text-[#16a34a]" : "text-[#6b7487]"
                         }`}
                       >
-                        <span
-                          className={`h-2 w-2 rounded-full ${
-                            primaryEngine.apiKey.trim() ? "bg-[#16a34a]" : "bg-[#94a3b8]"
-                          }`}
-                        />
+                        <ScopeDot live={Boolean(primaryEngine.apiKey.trim())} />
                         {primaryEngine.shortName} · {primaryEngine.apiKey.trim() ? "Live" : "Demo"}
                       </span>
                     </div>
@@ -402,7 +399,7 @@ export default function NewBrandPage() {
                           value={websiteInput}
                           onChange={(e) => setWebsiteInput(e.target.value)}
                           placeholder="https://example.com"
-                          className="h-8 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 font-mono text-xs outline-none focus:border-[#1d4ed8]"
+                          className="h-8 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 font-mono text-xs outline-none focus:border-[#0e6e7e]"
                         />
                       )}
                     </div>
@@ -414,7 +411,7 @@ export default function NewBrandPage() {
                         value={chatInput}
                         onChange={(e) => setChatInput(e.target.value)}
                         placeholder="例：我做的是杭州本地高端月子中心「云栖母婴」，面向中产产后妈妈，主打独栋院落与三甲护士 1v1 护理，想做豆包和 DeepSeek 曝光监测"
-                        className="w-full resize-none rounded-xl border border-black/[0.1] bg-[#f8fafc] p-3.5 text-sm text-[#111827] placeholder-[#94a3b8] outline-none focus:border-[#1d4ed8] focus:bg-white"
+                        className="w-full resize-none rounded-xl border border-black/[0.1] bg-[#f8fafc] p-3.5 text-sm text-[#111827] placeholder-[#94a3b8] outline-none focus:border-[#0e6e7e] focus:bg-white"
                       />
                       <div className="flex items-center justify-between">
                         <span className="text-xs text-[#6b7487]">
@@ -498,7 +495,7 @@ export default function NewBrandPage() {
                             onClick={() => setDraft({ ...draft, market: "domestic" })}
                             className={`rounded-xl border p-3 text-left transition-colors duration-150 ${
                               draft.market === "domestic"
-                                ? "border-[#1d4ed8] bg-[#eef2ff]"
+                                ? "border-[#0e6e7e] bg-[#eaf3f4]"
                                 : "border-black/[0.08] bg-white hover:bg-[#f8fafc]"
                             }`}
                           >
@@ -510,7 +507,7 @@ export default function NewBrandPage() {
                             onClick={() => setDraft({ ...draft, market: "global" })}
                             className={`rounded-xl border p-3 text-left transition-colors duration-150 ${
                               draft.market === "global"
-                                ? "border-[#1d4ed8] bg-[#eef2ff]"
+                                ? "border-[#0e6e7e] bg-[#eaf3f4]"
                                 : "border-black/[0.08] bg-white hover:bg-[#f8fafc]"
                             }`}
                           >
@@ -540,7 +537,7 @@ export default function NewBrandPage() {
                               onClick={() => setDraft({ ...draft, identity: item.id })}
                               className={`rounded-xl border p-3 text-left transition-colors duration-150 ${
                                 draft.identity === item.id
-                                  ? "border-[#1d4ed8] bg-[#eef2ff]"
+                                  ? "border-[#0e6e7e] bg-[#eaf3f4]"
                                   : "border-black/[0.08] bg-white hover:bg-[#f8fafc]"
                               }`}
                             >
@@ -559,7 +556,7 @@ export default function NewBrandPage() {
                             value={draft.name}
                             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                             placeholder="品牌常用简称"
-                            className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-sm text-[#111827] outline-none focus:border-[#1d4ed8] focus:bg-white"
+                            className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-sm text-[#111827] outline-none focus:border-[#0e6e7e] focus:bg-white"
                           />
                         </label>
                         <label className="block space-y-1.5">
@@ -568,7 +565,7 @@ export default function NewBrandPage() {
                             value={draft.region}
                             onChange={(e) => setDraft({ ...draft, region: e.target.value })}
                             placeholder="如：上海及华东 / 重庆市 / 全国"
-                            className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-sm text-[#111827] outline-none focus:border-[#1d4ed8] focus:bg-white"
+                            className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-sm text-[#111827] outline-none focus:border-[#0e6e7e] focus:bg-white"
                           />
                         </label>
                       </div>
@@ -617,7 +614,7 @@ export default function NewBrandPage() {
                                 }
                               }}
                               placeholder="添加品类词"
-                              className="h-8 w-32 rounded-lg border border-black/[0.1] bg-white px-2.5 text-xs outline-none focus:border-[#1d4ed8]"
+                              className="h-8 w-32 rounded-lg border border-black/[0.1] bg-white px-2.5 text-xs outline-none focus:border-[#0e6e7e]"
                             />
                             <button
                               type="button"
@@ -629,7 +626,7 @@ export default function NewBrandPage() {
                                 });
                                 setNewCatInput("");
                               }}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.1] bg-[#f8fafc] text-[#4b5565] hover:bg-[#eef2ff]"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.1] bg-[#f8fafc] text-[#4b5565] hover:bg-[#eceff4]"
                             >
                               <Plus className="h-4 w-4" strokeWidth={1.5} />
                             </button>
@@ -678,7 +675,7 @@ export default function NewBrandPage() {
                                 }
                               }}
                               placeholder="添加竞品"
-                              className="h-8 w-32 rounded-lg border border-black/[0.1] bg-white px-2.5 text-xs outline-none focus:border-[#1d4ed8]"
+                              className="h-8 w-32 rounded-lg border border-black/[0.1] bg-white px-2.5 text-xs outline-none focus:border-[#0e6e7e]"
                             />
                             <button
                               type="button"
@@ -690,7 +687,7 @@ export default function NewBrandPage() {
                                 });
                                 setNewCompInput("");
                               }}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.1] bg-[#f8fafc] text-[#4b5565] hover:bg-[#eef2ff]"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.1] bg-[#f8fafc] text-[#4b5565] hover:bg-[#eceff4]"
                             >
                               <Plus className="h-4 w-4" strokeWidth={1.5} />
                             </button>
@@ -708,7 +705,7 @@ export default function NewBrandPage() {
                           value={draft.summary}
                           onChange={(e) => setDraft({ ...draft, summary: e.target.value })}
                           placeholder="描述目标客群、主营产品与商业模式"
-                          className="w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-3 text-sm text-[#111827] outline-none focus:border-[#1d4ed8] focus:bg-white"
+                          className="w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-3 text-sm text-[#111827] outline-none focus:border-[#0e6e7e] focus:bg-white"
                         />
                         <div className="flex items-center gap-1.5 text-[11px] text-[#6b7487]">
                           <ShieldAlert className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
@@ -757,7 +754,7 @@ export default function NewBrandPage() {
                       key={idx}
                       className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors duration-150 ${
                         pmt.selected
-                          ? "border-[#1d4ed8]/40 bg-[#f8faff]"
+                          ? "border-[#0e6e7e]/40 bg-[#f3f8f9]"
                           : "border-black/[0.08] bg-white"
                       }`}
                     >
@@ -772,17 +769,17 @@ export default function NewBrandPage() {
                               )
                             )
                           }
-                          className="h-4 w-4 accent-[#1d4ed8]"
+                          className="h-4 w-4 accent-[#0e6e7e]"
                         />
                         <span className="text-sm text-[#111827]">{pmt.text}</span>
                       </label>
                       <div className="flex shrink-0 items-center gap-1.5">
                         {pmt.tier && (
-                          <span className="rounded bg-[#0f172a] px-1.5 py-0.5 text-[10px] text-white">
+                          <span className="rounded bg-[#0f172a] px-1.5 py-0.5 text-[11px] text-white">
                             {pmt.tier}
                           </span>
                         )}
-                        <span className="rounded bg-[#eef2ff] px-2 py-0.5 text-[11px] font-medium text-[#1d4ed8]">
+                        <span className="rounded bg-[#eaf3f4] px-2 py-0.5 text-[11px] font-medium text-[#0e6e7e]">
                           {pmt.intent}
                         </span>
                         {typeof pmt.heatScore === "number" && (
@@ -819,7 +816,7 @@ export default function NewBrandPage() {
                     value={customPromptText}
                     onChange={(e) => setCustomPromptText(e.target.value)}
                     placeholder="添加自定义消费者问句"
-                    className="h-9 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs text-[#111827] outline-none focus:border-[#1d4ed8] focus:bg-white"
+                    className="h-9 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs text-[#111827] outline-none focus:border-[#0e6e7e] focus:bg-white"
                   />
                   <button
                     type="button"

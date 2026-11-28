@@ -195,7 +195,7 @@ export default function EffectPage() {
     <GeoShell>
       <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
         <div>
-          <h1 className="text-[26px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0f172a]">
+          <h1 className="text-[28px] font-medium leading-[1.2] text-[#0f172a]">
             稿件效果验证与月度复盘 SOP
           </h1>
           <p className="mt-1 text-sm text-[#6b7487]">
@@ -213,7 +213,7 @@ export default function EffectPage() {
           </div>
           <div className="rounded-xl border border-black/[0.08] bg-white p-4">
             <div className="text-xs text-[#6b7487]">已发布并回填链接</div>
-            <div className="mt-1.5 font-mono text-2xl font-medium text-[#1d4ed8] tabular-nums">
+            <div className="mt-1.5 font-mono text-2xl font-medium text-[#0e6e7e] tabular-nums">
               {stats.publishedCount}
             </div>
           </div>
@@ -242,12 +242,12 @@ export default function EffectPage() {
           <section className="rounded-xl border border-black/[0.08] bg-white p-5 text-xs lg:col-span-7">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 font-medium text-[#0f172a]">
-                <ShieldCheck className="h-4 w-4 text-[#1d4ed8]" strokeWidth={1.5} />
+                <ShieldCheck className="h-4 w-4 text-[#0e6e7e]" strokeWidth={1.5} />
                 <span>评测条件可比性校验（防止假阳性复盘）</span>
               </div>
               {roundComparison.ready && (
                 <span
-                  className={`rounded px-2 py-0.5 text-[10px] font-medium ${
+                  className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                     roundComparison.comparable
                       ? "bg-[#f0fdf4] text-[#15803d]"
                       : "bg-[#fffbeb] text-[#b45309]"
@@ -300,7 +300,7 @@ export default function EffectPage() {
                 <AlertTriangle className="h-4 w-4 text-[#dc2626]" strokeWidth={1.5} />
                 <span>人工核验发现的 AI 信息错误（{incorrectAnswerFlags.length}）</span>
               </div>
-              <Link href="/probes" className="text-[11px] text-[#1d4ed8] hover:underline">
+              <Link href="/probes" className="text-[11px] text-[#0e6e7e] hover:underline">
                 去核验原话 →
               </Link>
             </div>
@@ -339,7 +339,7 @@ export default function EffectPage() {
                 系统将向当前启用的 AI 引擎重新提问该稿件对应的问句，核验位次变化与信源域名引用情况
               </p>
             </div>
-            <Link href="/content" className="text-xs text-[#1d4ed8] hover:underline">
+            <Link href="/content" className="text-xs text-[#0e6e7e] hover:underline">
               前往稿件工坊回填链接 →
             </Link>
           </div>
@@ -360,14 +360,14 @@ export default function EffectPage() {
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded bg-[#eef2ff] px-2 py-0.5 text-[11px] text-[#1d4ed8]">
+                          <span className="rounded bg-[#eaf3f4] px-2 py-0.5 text-[11px] text-[#0e6e7e]">
                             {art.platform}
                           </span>
                           <span className="font-medium text-[#0f172a]">{art.title}</span>
                         </div>
                         <div className="mt-1 text-[#6b7487]">目标问句：{art.targetPrompt}</div>
                         {art.publishedUrl ? (
-                          <div className="mt-1 flex items-center gap-1 font-mono text-[11px] text-[#1d4ed8]">
+                          <div className="mt-1 flex items-center gap-1 font-mono text-[11px] text-[#0e6e7e]">
                             <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
                             <span className="truncate">{art.publishedUrl}</span>
                           </div>
@@ -441,13 +441,13 @@ export default function EffectPage() {
               <Link
                 key={step.num}
                 href={step.href}
-                className="group rounded-xl border border-black/[0.08] bg-[#fafbfc] p-4 transition-colors duration-150 hover:border-[#1d4ed8]/40 hover:bg-white"
+                className="group rounded-xl border border-black/[0.08] bg-[#fafbfc] p-4 transition-colors duration-150 hover:border-[#0e6e7e]/40 hover:bg-white"
               >
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-semibold text-[#1d4ed8]">
+                  <span className="font-mono text-xs font-semibold text-[#0e6e7e]">
                     {step.num}
                   </span>
-                  <span className="text-xs font-medium text-[#0f172a] group-hover:text-[#1d4ed8]">
+                  <span className="text-xs font-medium text-[#0f172a] group-hover:text-[#0e6e7e]">
                     {step.title}
                   </span>
                 </div>

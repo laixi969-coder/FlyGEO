@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { Plus, X } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { RankMark, ScopeDot } from "@/components/ui/ScopeMark";
 import { useGeoStore } from "@/store/useGeoStore";
 
 export default function CompetitorsPage() {
@@ -52,7 +53,7 @@ export default function CompetitorsPage() {
     <GeoShell>
       <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
         <div>
-          <h1 className="text-[26px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0f172a]">
+          <h1 className="text-[28px] font-medium leading-[1.2] text-[#0f172a]">
             竞品声量与格局对比
           </h1>
           <p className="mt-1 text-sm text-[#6b7487]">
@@ -95,7 +96,7 @@ export default function CompetitorsPage() {
                   }
                 }}
                 placeholder="新增竞品名称"
-                className="h-8 w-40 rounded-lg border border-black/[0.1] bg-white px-2.5 text-xs outline-none focus:border-[#1d4ed8]"
+                className="h-8 w-40 rounded-lg border border-black/[0.1] bg-white px-2.5 text-xs outline-none focus:border-[#0e6e7e]"
               />
               <button
                 onClick={() => {
@@ -120,12 +121,12 @@ export default function CompetitorsPage() {
           </h2>
           <div className="mt-5 space-y-4">
             {sovList.map((row) => (
-              <div key={row.name} className="space-y-1.5">
+              <div key={row.name} className="space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2">
-                    <span className="font-medium text-[#0f172a]">{row.name}</span>
+                    <span className={row.isSelf ? "font-medium text-[#0f172a]" : "text-[#4b5565]"}>{row.name}</span>
                     {row.isSelf && (
-                      <span className="rounded bg-[#eef2ff] px-1.5 py-0.5 text-[10px] font-medium text-[#1d4ed8]">
+                      <span className="rounded border border-black/[0.1] px-1.5 text-[11px] leading-4 text-[#6b7487]">
                         我方品牌
                       </span>
                     )}
@@ -135,12 +136,12 @@ export default function CompetitorsPage() {
                     <span className="font-medium text-[#0f172a]">{row.rate}%</span>
                   </div>
                 </div>
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#eceff4]">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#eceff4]">
                   <div
                     className="h-full rounded-full"
                     style={{
                       width: `${Math.max(row.rate, 2)}%`,
-                      backgroundColor: row.isSelf ? "#1d4ed8" : "#94a3b8",
+                      backgroundColor: row.isSelf ? "#0e6e7e" : "#94a3b8",
                     }}
                   />
                 </div>
@@ -156,7 +157,7 @@ export default function CompetitorsPage() {
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-black/[0.06] bg-[#f8fafc] text-[#6b7487]">
+              <thead className="border-b border-black/[0.06] text-[#6b7487]">
                 <tr>
                   <th className="px-5 py-2.5 font-medium">监测问句</th>
                   <th className="px-4 py-2.5 font-medium">引擎</th>
@@ -171,23 +172,24 @@ export default function CompetitorsPage() {
               <tbody className="divide-y divide-black/[0.05]">
                 {brandProbes.map((p) => (
                   <tr key={p.id} className="hover:bg-[#f8fafc]">
-                    <td className="max-w-xs truncate px-5 py-3 font-medium text-[#111827]">
+                    <td className="max-w-xs truncate px-5 py-3 text-[#111827]">
                       {p.promptText}
                     </td>
                     <td className="px-4 py-3 text-[#6b7487]">{p.engineName}</td>
-                    <td className="px-4 py-3 font-mono tabular-nums">
-                      {p.mentioned ? (
-                        <span className="font-medium text-[#16a34a]">#{p.rank}</span>
-                      ) : (
-                        <span className="text-[#dc2626]">缺失</span>
-                      )}
+                    <td className="px-4 py-3">
+                      <RankMark mentioned={p.mentioned} rank={p.rank} />
                     </td>
                     {brand.competitors.map((c) => (
                       <td key={c} className="px-4 py-3 text-[#4b5565]">
                         {p.competitorsMentioned.includes(c) ||
-                        p.answerText.toLowerCase().includes(c.toLowerCase())
-                          ? "已出现"
-                          : "—"}
+                        p.answerText.toLowerCase().includes(c.toLowerCase()) ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            <ScopeDot live color="#64748b" />
+                            已出现
+                          </span>
+                        ) : (
+                          <span className="text-[#94a3b8]">—</span>
+                        )}
                       </td>
                     ))}
                   </tr>

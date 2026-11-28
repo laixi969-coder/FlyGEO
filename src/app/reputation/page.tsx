@@ -100,7 +100,7 @@ export default function ReputationPage() {
       <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-[26px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0f172a]">
+            <h1 className="text-[28px] font-medium leading-[1.2] text-[#0f172a]">
               全网社媒口碑与情绪雷达
             </h1>
             <p className="mt-1 text-sm text-[#6b7487]">
@@ -112,7 +112,7 @@ export default function ReputationPage() {
               onClick={() => setWebhookOpen(!webhookOpen)}
               className="flex h-9 items-center gap-1.5 rounded-lg border border-black/[0.1] bg-white px-3.5 text-xs font-medium text-[#111827] hover:bg-[#f8fafc]"
             >
-              <BellRing className="h-3.5 w-3.5 text-[#1d4ed8]" strokeWidth={1.5} />
+              <BellRing className="h-3.5 w-3.5 text-[#0e6e7e]" strokeWidth={1.5} />
               <span>群机器人告警（企微 / 钉钉 / 飞书）</span>
             </button>
             <button
@@ -159,7 +159,7 @@ export default function ReputationPage() {
                 value={whUrl}
                 onChange={(e) => setWhUrl(e.target.value)}
                 placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."
-                className="h-9 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 font-mono text-xs outline-none focus:border-[#1d4ed8] focus:bg-white"
+                className="h-9 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 font-mono text-xs outline-none focus:border-[#0e6e7e] focus:bg-white"
               />
               <button
                 type="submit"
@@ -323,7 +323,7 @@ export default function ReputationPage() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="帖子标题或评论核心观点"
-              className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs outline-none focus:border-[#1d4ed8]"
+              className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs outline-none focus:border-[#0e6e7e]"
             />
             <input
               value={topicTag}

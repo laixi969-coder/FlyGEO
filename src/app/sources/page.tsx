@@ -78,7 +78,7 @@ export default function SourcesPage() {
     <GeoShell>
       <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
         <div>
-          <h1 className="text-[26px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0f172a]">
+          <h1 className="text-[28px] font-medium leading-[1.2] text-[#0f172a]">
             AI 信源追溯与内容缺口
           </h1>
           <p className="mt-1 text-sm text-[#6b7487]">
@@ -139,7 +139,7 @@ export default function SourcesPage() {
                               `/content?platform=${encodeURIComponent(d.recommendedPlatform)}`
                             )
                           }
-                          className="inline-flex items-center gap-1 font-medium text-[#1d4ed8] hover:underline"
+                          className="inline-flex items-center gap-1 font-medium text-[#0e6e7e] hover:underline"
                         >
                           <span>按{d.recommendedPlatform}铺稿</span>
                           <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />

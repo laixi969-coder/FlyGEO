@@ -123,7 +123,7 @@ export default function ActionsCenterPage() {
     <GeoShell>
       <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
         <div>
-          <h1 className="text-[26px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0f172a]">
+          <h1 className="text-[28px] font-medium leading-[1.2] text-[#0f172a]">
             GEO 行动中心与本月优化排期
           </h1>
           <p className="mt-1 text-sm text-[#6b7487]">
@@ -158,7 +158,7 @@ export default function ActionsCenterPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
-                        className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium ${
+                        className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-medium ${
                           opp.priority === "P0"
                             ? "bg-[#fef2f2] text-[#dc2626]"
                             : "bg-[#fef3c7] text-[#b45309]"
@@ -170,7 +170,7 @@ export default function ActionsCenterPage() {
                     </div>
                     <p className="mt-1 text-xs text-[#6b7487]">{opp.reason}</p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
-                      <span className="rounded bg-[#eef2ff] px-2 py-0.5 font-medium text-[#1d4ed8]">
+                      <span className="rounded bg-[#eaf3f4] px-2 py-0.5 font-medium text-[#0e6e7e]">
                         推荐阵地：{opp.recommendedChannel}
                       </span>
                       {opp.weakEngines.map((e) => (
@@ -252,14 +252,14 @@ export default function ActionsCenterPage() {
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded bg-[#0f172a] px-1.5 py-0.5 font-mono text-[10px] text-white">
+                      <span className="rounded bg-[#0f172a] px-1.5 py-0.5 font-mono text-[11px] text-white">
                         {act.priority}
                       </span>
                       <span className="font-medium text-[#0f172a]">{act.promptText}</span>
                     </div>
                     <p className="mt-1 text-[#6b7487]">{act.reason}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-                      <span className="rounded bg-[#eef2ff] px-2 py-0.5 text-[#1d4ed8]">
+                      <span className="rounded bg-[#eaf3f4] px-2 py-0.5 text-[#0e6e7e]">
                         阵地：{act.recommendedChannel}
                       </span>
                       <span className="text-[#6b7487]">
@@ -291,7 +291,7 @@ export default function ActionsCenterPage() {
                           `/content?prompt=${encodeURIComponent(act.promptText)}&platform=${encodeURIComponent(act.recommendedChannel)}`
                         );
                       }}
-                      className="h-8 rounded-lg border border-black/[0.1] bg-white px-3 font-medium text-[#1d4ed8] hover:bg-[#eef2ff]"
+                      className="h-8 rounded-lg border border-black/[0.1] bg-white px-3 font-medium text-[#0e6e7e] hover:bg-[#eceff4]"
                     >
                       打开稿件工坊
                     </button>

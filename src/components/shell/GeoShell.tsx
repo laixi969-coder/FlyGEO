@@ -23,14 +23,16 @@ import {
 } from "lucide-react";
 import { useGeoStore } from "@/store/useGeoStore";
 import { LlmHubModal } from "@/components/modals/LlmHubModal";
+import { ScopeDot } from "@/components/ui/ScopeMark";
 
 function FlyGeoMark() {
   return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true" className="shrink-0">
-      <rect width="24" height="24" rx="5" fill="#0f172a" />
-      <circle cx="12" cy="12" r="6.5" stroke="#f8fafc" strokeWidth="1.4" />
-      <circle cx="12" cy="12" r="3" stroke="#93c5fd" strokeWidth="1.3" />
-      <circle cx="12" cy="12" r="1.2" fill="#f8fafc" />
+    <svg width="20" height="20" viewBox="0 0 32 32" fill="none" aria-hidden="true" className="shrink-0">
+      <rect width="32" height="32" rx="7" fill="#0f172a" />
+      <circle cx="16" cy="16" r="9" stroke="#f8fafc" strokeWidth="1.6" />
+      <circle cx="16" cy="16" r="4.5" stroke="#7cc4cf" strokeWidth="1.4" />
+      <circle cx="16" cy="16" r="1.8" fill="#f8fafc" />
+      <path d="M16 5V8M27 16H24M16 27V24M5 16H8" stroke="#f8fafc" strokeWidth="1.5" />
     </svg>
   );
 }
@@ -124,7 +126,7 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
               <FlyGeoMark />
               {!sidebarCollapsed && (
                 <div className="flex items-baseline gap-1.5 truncate">
-                  <span className="text-[15px] font-semibold tracking-tight text-[#0f172a]">
+                  <span className="text-base font-semibold text-[#0f172a]">
                     FlyGEO
                   </span>
                   <span className="font-mono text-[11px] text-[#6b7487]">Studio</span>
@@ -152,7 +154,7 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
                 <select
                   value={activeBrandId}
                   onChange={(e) => setActiveBrandId(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs font-medium text-[#111827] outline-none focus:border-[#1d4ed8]"
+                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs font-medium text-[#111827] outline-none focus:border-[#0e6e7e]"
                 >
                   {brands.map((b) => (
                     <option key={b.id} value={b.id}>
@@ -169,7 +171,7 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
             {navGroups.map((group, gi) => (
               <div key={group.label} className={gi > 0 ? "mt-6" : ""}>
                 {!sidebarCollapsed && (
-                  <div className="mb-1.5 px-2.5 text-xs text-[#6b7487]">{group.label}</div>
+                  <div className="mb-2 px-2.5 text-xs text-[#6b7487]">{group.label}</div>
                 )}
                 <div className="space-y-0.5">
                   {group.items.map((item) => {
@@ -182,13 +184,13 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
                         href={item.href}
                         className={`flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors duration-150 ${
                           active
-                            ? "bg-[#eef2ff] font-medium text-[#1d4ed8]"
+                            ? "bg-[#eceff4] font-medium text-[#0f172a] shadow-[inset_0_0_0_1px_rgba(15,23,42,0.06)]"
                             : "text-[#4b5565] hover:bg-[#f5f7fa] hover:text-[#111827]"
                         }`}
                       >
                         <Icon
                           className={`h-4 w-4 shrink-0 ${
-                            active ? "text-[#1d4ed8]" : "text-[#6b7487]"
+                            active ? "text-[#0e6e7e]" : "text-[#6b7487]"
                           }`}
                           strokeWidth={1.5}
                         />
@@ -205,14 +207,10 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
           <div className="border-t border-black/[0.08] p-3">
             <button
               onClick={() => setLlmModalOpen(true)}
-              className="flex h-9 w-full items-center justify-between rounded-lg border border-black/[0.08] bg-[#f8fafc] px-2.5 text-xs transition-colors duration-150 hover:bg-[#eef2ff]"
+              className="flex h-9 w-full items-center justify-between rounded-lg border border-black/[0.08] bg-[#f8fafc] px-2.5 text-xs transition-colors duration-150 hover:bg-[#eceff4]"
             >
               <span className="flex items-center gap-2 truncate">
-                <span
-                  className={`h-2 w-2 shrink-0 rounded-full ${
-                    liveCount > 0 ? "bg-[#16a34a]" : "bg-[#94a3b8]"
-                  }`}
-                />
+                <ScopeDot live={liveCount > 0} />
                 {!sidebarCollapsed && (
                   <span className="truncate text-[#4b5565]">
                     {liveCount > 0 ? `${liveCount} 个引擎在线` : "本地 Demo 模式"}
@@ -237,8 +235,10 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
                 <span className="text-[15px] font-semibold text-[#0f172a]">FlyGEO</span>
               </Link>
             )}
-            <span className="hidden font-mono text-xs text-[#6b7487] tabular-nums sm:inline">
-              已启用探测引擎：{enabledProbeCount} 个
+            <span className="hidden items-center text-xs text-[#6b7487] sm:flex">
+              <span>
+                已启用 <span className="font-mono text-[#0f172a] tabular-nums">{enabledProbeCount}</span> 个探测引擎
+              </span>
             </span>
           </div>
 
@@ -247,11 +247,7 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
               onClick={() => setLlmModalOpen(true)}
               className="flex h-9 items-center gap-2 rounded-lg border border-black/[0.1] bg-white px-3 text-xs font-medium text-[#111827] transition-colors duration-150 hover:bg-[#f8fafc]"
             >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  liveCount > 0 ? "bg-[#16a34a]" : "bg-[#94a3b8]"
-                }`}
-              />
+              <ScopeDot live={liveCount > 0} />
               <span>文字大模型配置</span>
               <span className="font-mono text-[11px] text-[#6b7487] tabular-nums">
                 {liveCount > 0 ? `${liveCount} Live` : "Demo"}
