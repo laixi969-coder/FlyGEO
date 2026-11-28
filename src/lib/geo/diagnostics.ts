@@ -67,9 +67,12 @@ const POSITIVE_CUES =
 const NEGATIVE_CUES =
   /不推荐|不建议|避坑|差评|投诉|争议|偏贵|翻车|谨慎|风险|失望|虚假|延误|scam|poor|overpriced|avoid/gi;
 
+const NEGATED_POSITIVE_RE =
+  /(?:不|不太|并不|并非|不够|难以|没那么|谈不上)\s*(?:推荐|建议|适合|值得|可靠|专业|出色|不错|领先|首选|高品质|好评|扎实|优势)/g;
+
 /**
  * Sentence-scoped sentiment around entity mentions.
- * Removes "不推荐" / "不建议" before counting positive cues so negation never flips polarity.
+ * Removes negated positive phrases before counting positive cues so negation never flips polarity.
  */
 export function analyzeSentimentScoped(prose: string, matcher: RegExp): SentimentType {
   const sentences = prose
@@ -78,13 +81,7 @@ export function analyzeSentimentScoped(prose: string, matcher: RegExp): Sentimen
   const scoped = sentences.join(" ");
   if (!scoped) return "neutral";
   const neg = (scoped.match(NEGATIVE_CUES) || []).length;
-  const pos = (
-    scoped
-      .replaceAll("不推荐", "")
-      .replaceAll("不建议", "")
-      .replaceAll("不适合", "")
-      .match(POSITIVE_CUES) || []
-  ).length;
+  const pos = (scoped.replace(NEGATED_POSITIVE_RE, "").match(POSITIVE_CUES) || []).length;
   if (pos > neg) return "positive";
   if (neg > pos) return "negative";
   return "neutral";
@@ -297,11 +294,11 @@ export const HUMAN_VERDICT_META: Record<
   "correct_recommend" | "mentioned_not_recommended" | "incorrect_info" | "not_recommended" | "absent",
   { label: string; tone: string }
 > = {
-  correct_recommend: { label: "适用场景正确推荐", tone: "bg-[#f0fdf4] text-[#15803d]" },
-  mentioned_not_recommended: { label: "提及但非推荐", tone: "bg-[#f1f5f9] text-[#4b5565]" },
-  incorrect_info: { label: "推荐信息有误（需修正）", tone: "bg-[#fef2f2] text-[#dc2626]" },
-  not_recommended: { label: "明确不推荐 / 负面", tone: "bg-[#fffbeb] text-[#b45309]" },
-  absent: { label: "未提及", tone: "bg-[#f8fafc] text-[#6b7487]" },
+  correct_recommend: { label: "适用场景正确推荐", tone: "bg-[var(--up-soft)] text-[var(--up)]" },
+  mentioned_not_recommended: { label: "提及但非推荐", tone: "bg-[var(--panel-2)] text-[var(--ink-2)]" },
+  incorrect_info: { label: "推荐信息有误（需修正）", tone: "bg-[var(--down-soft)] text-[var(--down)]" },
+  not_recommended: { label: "明确不推荐 / 负面", tone: "bg-[var(--warn-soft)] text-[var(--warn)]" },
+  absent: { label: "未提及", tone: "bg-[var(--panel-2)] text-[var(--ink-3)]" },
 };
 
 const KEYWORD_HEADER_RE =

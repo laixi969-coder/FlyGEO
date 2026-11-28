@@ -100,24 +100,24 @@ export default function ReputationPage() {
       <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-[28px] font-medium leading-[1.2] text-[#0f172a]">
+            <h1 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)]">
               全网社媒口碑与情绪雷达
             </h1>
-            <p className="mt-1 text-sm text-[#6b7487]">
+            <p className="mt-1 text-sm text-[var(--ink-3)]">
               追踪社媒平台中易被 AI 大模型抓取放大的品牌讨论与高风险负面槽点，及时生成事实澄清对冲稿
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               onClick={() => setWebhookOpen(!webhookOpen)}
-              className="flex h-9 items-center gap-1.5 rounded-lg border border-black/[0.1] bg-white px-3.5 text-xs font-medium text-[#111827] hover:bg-[#f8fafc]"
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-white px-3.5 text-xs font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
             >
-              <BellRing className="h-3.5 w-3.5 text-[#0e6e7e]" strokeWidth={1.5} />
+              <BellRing className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.5} />
               <span>群机器人告警（企微 / 钉钉 / 飞书）</span>
             </button>
             <button
               onClick={() => setAdding(true)}
-              className="flex h-9 items-center gap-1.5 rounded-lg bg-[#0f172a] px-4 text-xs font-medium text-white hover:bg-[#1e293b]"
+              className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
             >
               <Plus className="h-4 w-4" strokeWidth={1.75} />
               <span>录入社媒舆情样本</span>
@@ -128,19 +128,19 @@ export default function ReputationPage() {
         {webhookOpen && (
           <form
             onSubmit={handleTestWebhook}
-            className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 text-xs"
+            className="space-y-3 fg-card p-5 text-xs"
           >
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-medium text-[#0f172a]">风险提醒推送到群</h2>
-                <p className="mt-0.5 text-[#6b7487]">
+                <h2 className="text-sm font-medium text-[var(--ink-1)]">风险提醒推送到群</h2>
+                <p className="mt-0.5 text-[var(--ink-3)]">
                   接入企业微信、钉钉或飞书群机器人 Webhook，负面与危机告警实时推送，保存即试发一条验证连通
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setWebhookOpen(false)}
-                className="text-[#6b7487] hover:text-[#111827]"
+                className="text-[var(--ink-3)] hover:text-[var(--ink-1)]"
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
               </button>
@@ -149,7 +149,7 @@ export default function ReputationPage() {
               <select
                 value={whProvider}
                 onChange={(e) => setWhProvider(e.target.value as AlertWebhookConfig["provider"])}
-                className="h-9 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs font-medium text-[#111827] outline-none"
+                className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs font-medium text-[var(--ink-1)] outline-none"
               >
                 <option value="feishu">飞书机器人</option>
                 <option value="wecom">企业微信机器人</option>
@@ -159,12 +159,12 @@ export default function ReputationPage() {
                 value={whUrl}
                 onChange={(e) => setWhUrl(e.target.value)}
                 placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."
-                className="h-9 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 font-mono text-xs outline-none focus:border-[#0e6e7e] focus:bg-white"
+                className="h-9 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 font-mono text-xs outline-none focus:border-[var(--accent)] focus:bg-white"
               />
               <button
                 type="submit"
                 disabled={whTesting || !whUrl.trim()}
-                className="flex h-9 items-center gap-1.5 rounded-lg bg-[#0f172a] px-4 text-xs font-medium text-white hover:bg-[#1e293b] disabled:opacity-40"
+                className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-40"
               >
                 {whTesting ? <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} /> : null}
                 <span>保存并试发一条</span>
@@ -173,7 +173,7 @@ export default function ReputationPage() {
             {whFeedback && (
               <div
                 className={`rounded-lg px-3 py-2 text-xs ${
-                  whFeedback.ok ? "bg-[#f0fdf4] text-[#15803d]" : "bg-[#fef2f2] text-[#dc2626]"
+                  whFeedback.ok ? "bg-[var(--up-soft)] text-[var(--up)]" : "bg-[var(--down-soft)] text-[var(--down)]"
                 }`}
               >
                 {whFeedback.msg}
@@ -191,8 +191,8 @@ export default function ReputationPage() {
                 onClick={() => setPlatFilter(p)}
                 className={`h-8 rounded-lg px-3 text-xs transition-colors duration-150 ${
                   platFilter === p
-                    ? "bg-[#0f172a] font-medium text-white"
-                    : "border border-black/[0.08] bg-white text-[#4b5565] hover:text-[#111827]"
+                    ? "bg-[var(--accent)] font-medium text-white"
+                    : "border border-[var(--border)] bg-white text-[var(--ink-2)] hover:text-[var(--ink-1)]"
                 }`}
               >
                 {p}
@@ -200,7 +200,7 @@ export default function ReputationPage() {
             ))}
           </div>
 
-          <div className="inline-flex rounded-lg border border-black/[0.08] bg-white p-0.5 text-xs">
+          <div className="inline-flex rounded-lg border border-[var(--border)] bg-white p-0.5 text-xs">
             {[
               { id: "all", label: "全部情绪" },
               { id: "positive", label: "正面" },
@@ -212,8 +212,8 @@ export default function ReputationPage() {
                 onClick={() => setSentFilter(s.id)}
                 className={`h-7 rounded-md px-3 ${
                   sentFilter === s.id
-                    ? "bg-[#f1f5f9] font-medium text-[#0f172a]"
-                    : "text-[#6b7487]"
+                    ? "bg-[var(--panel-2)] font-medium text-[var(--ink-1)]"
+                    : "text-[var(--ink-3)]"
                 }`}
               >
                 {s.label}
@@ -225,27 +225,27 @@ export default function ReputationPage() {
         {/* Feed */}
         <div className="space-y-3">
           {filtered.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-black/[0.1] bg-white py-16 text-center text-xs text-[#6b7487]">
+            <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-white py-16 text-center text-xs text-[var(--ink-3)]">
               当前筛选条件下暂无口碑记录
             </div>
           ) : (
             filtered.map((item) => (
               <div
                 key={item.id}
-                className="flex flex-col justify-between gap-4 rounded-xl border border-black/[0.08] bg-white p-5 sm:flex-row sm:items-center"
+                className="flex flex-col justify-between gap-4 fg-card p-5 sm:flex-row sm:items-center"
               >
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="rounded bg-[#f1f5f9] px-2 py-0.5 font-medium text-[#0f172a]">
+                    <span className="rounded bg-[var(--panel-2)] px-2 py-0.5 font-medium text-[var(--ink-1)]">
                       {item.platform}
                     </span>
                     <span
                       className={`rounded px-2 py-0.5 font-medium ${
                         item.sentiment === "positive"
-                          ? "bg-[#f0fdf4] text-[#15803d]"
+                          ? "bg-[var(--up-soft)] text-[var(--up)]"
                           : item.sentiment === "negative"
-                            ? "bg-[#fef2f2] text-[#dc2626]"
-                            : "bg-[#f8fafc] text-[#4b5565]"
+                            ? "bg-[var(--down-soft)] text-[var(--down)]"
+                            : "bg-[var(--panel-2)] text-[var(--ink-2)]"
                       }`}
                     >
                       {item.sentiment === "positive"
@@ -254,13 +254,13 @@ export default function ReputationPage() {
                           ? "负面 · 高 AI 引用风险"
                           : "中性讨论"}
                     </span>
-                    <span className="text-[#6b7487]">#{item.topicTag}</span>
-                    <span className="font-mono text-[11px] text-[#94a3b8] tabular-nums">
+                    <span className="text-[var(--ink-3)]">#{item.topicTag}</span>
+                    <span className="font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
                       {item.publishedAt}
                     </span>
                   </div>
-                  <h3 className="text-sm font-medium text-[#0f172a]">{item.title}</h3>
-                  <p className="text-xs leading-relaxed text-[#4b5565]">{item.excerpt}</p>
+                  <h3 className="text-sm font-medium text-[var(--ink-1)]">{item.title}</h3>
+                  <p className="text-xs leading-relaxed text-[var(--ink-2)]">{item.excerpt}</p>
                 </div>
 
                 {item.sentiment === "negative" && (
@@ -272,7 +272,7 @@ export default function ReputationPage() {
                         )}&skill=geo-reputation-shield`
                       )
                     }
-                    className="h-9 shrink-0 rounded-lg border border-black/[0.12] bg-white px-3.5 text-xs font-medium text-[#0f172a] transition-colors duration-150 hover:bg-[#0f172a] hover:text-white"
+                    className="h-9 shrink-0 rounded-lg border border-[var(--border-strong)] bg-white px-3.5 text-xs font-medium text-[var(--ink-1)] transition-colors duration-150 hover:bg-[var(--accent)] hover:text-white"
                   >
                     生成口碑澄清稿
                   </button>
@@ -285,22 +285,22 @@ export default function ReputationPage() {
 
       {/* Add Modal */}
       {adding && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f172a]/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--accent)]/50 p-4">
           <form
             onSubmit={handleAdd}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-black/[0.1] bg-white p-6"
+            className="w-full max-w-md space-y-4 rounded-2xl border border-[var(--border-strong)] bg-white p-6"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-[#0f172a]">录入社媒口碑样本</h2>
+              <h2 className="text-sm font-semibold text-[var(--ink-1)]">录入社媒口碑样本</h2>
               <button type="button" onClick={() => setAdding(false)}>
-                <X className="h-4 w-4 text-[#6b7487]" strokeWidth={1.5} />
+                <X className="h-4 w-4 text-[var(--ink-3)]" strokeWidth={1.5} />
               </button>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <select
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value as ReputationItem["platform"])}
-                className="h-9 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs outline-none"
+                className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs outline-none"
               >
                 {PLATFORMS.filter((p) => p !== "全部").map((p) => (
                   <option key={p} value={p}>
@@ -311,7 +311,7 @@ export default function ReputationPage() {
               <select
                 value={sentiment}
                 onChange={(e) => setSentiment(e.target.value as SentimentType)}
-                className="h-9 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs outline-none"
+                className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs outline-none"
               >
                 <option value="negative">负面</option>
                 <option value="neutral">中性</option>
@@ -323,32 +323,32 @@ export default function ReputationPage() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="帖子标题或评论核心观点"
-              className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs outline-none focus:border-[#0e6e7e]"
+              className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs outline-none focus:border-[var(--accent)]"
             />
             <input
               value={topicTag}
               onChange={(e) => setTopicTag(e.target.value)}
               placeholder="话题标签（如：售后时效 / 性价比）"
-              className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs outline-none"
+              className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs outline-none"
             />
             <textarea
               rows={3}
               value={excerpt}
               onChange={(e) => setExcerpt(e.target.value)}
               placeholder="原文摘录"
-              className="w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] p-3 text-xs outline-none"
+              className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] p-3 text-xs outline-none"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setAdding(false)}
-                className="h-9 rounded-lg border border-black/[0.1] px-4 text-xs text-[#4b5565]"
+                className="h-9 rounded-lg border border-[var(--border-strong)] px-4 text-xs text-[var(--ink-2)]"
               >
                 取消
               </button>
               <button
                 type="submit"
-                className="h-9 rounded-lg bg-[#0f172a] px-4 text-xs font-medium text-white"
+                className="h-9 rounded-lg bg-[var(--accent)] px-4 text-xs font-medium text-white"
               >
                 保存样本
               </button>

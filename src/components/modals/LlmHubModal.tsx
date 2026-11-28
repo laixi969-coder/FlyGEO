@@ -39,6 +39,15 @@ export function LlmHubModal() {
       .catch(() => undefined);
   }, [llmModalOpen]);
 
+  useEffect(() => {
+    if (!llmModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLlmModalOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [llmModalOpen, setLlmModalOpen]);
+
   if (!llmModalOpen) return null;
 
   const isEngineConfigured = (e: TextEngineConfig) =>
@@ -102,35 +111,39 @@ export function LlmHubModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f172a]/50 p-4 backdrop-blur-[2px]">
-      <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-black/[0.1] bg-white shadow-xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink-1)]/45 p-4 backdrop-blur-[2px]"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg)] shadow-[var(--shadow-lg)]">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-black/[0.08] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
           <div>
-            <h2 className="text-base font-semibold text-[#0f172a]">
+            <h2 className="text-base font-semibold text-[var(--ink-1)]">
               多文字大模型与 AI 搜索引擎配置中心
             </h2>
-            <p className="mt-0.5 text-xs text-[#6b7487]">
+            <p className="mt-0.5 text-xs text-[var(--ink-3)]">
               填入任意一个或多个大模型 Key 即自动切换为真实在线 GEO 探测（未填 Key 的引擎自动保持本地 Demo 模拟）
             </p>
           </div>
           <button
             onClick={() => setLlmModalOpen(false)}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6b7487] hover:bg-[#f1f5f9] hover:text-[#111827]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--panel-2)] hover:text-[var(--ink-1)]"
           >
             <X className="h-4 w-4" strokeWidth={1.5} />
           </button>
         </div>
 
         {/* Primary Consultant Selector + Market Filter */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-black/[0.08] bg-[#f8fafc] px-6 py-3">
-          <div className="inline-flex rounded-lg border border-black/[0.08] bg-white p-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--panel-2)] px-6 py-3">
+          <div className="inline-flex rounded-lg border border-[var(--border)] bg-white p-0.5">
             <button
               onClick={() => setMarketFilter("domestic")}
               className={`h-8 rounded-md px-3.5 text-xs font-medium transition-colors duration-150 ${
                 marketFilter === "domestic"
-                  ? "bg-[#0f172a] text-white"
-                  : "text-[#4b5565] hover:text-[#111827]"
+                  ? "bg-[var(--accent)] text-white"
+                  : "text-[var(--ink-2)] hover:text-[var(--ink-1)]"
               }`}
             >
               国内 AI 引擎（豆包 / DeepSeek / 通义 / Kimi / 元宝 / GLM / 文心 / Ollama）
@@ -139,20 +152,20 @@ export function LlmHubModal() {
               onClick={() => setMarketFilter("global")}
               className={`h-8 rounded-md px-3.5 text-xs font-medium transition-colors duration-150 ${
                 marketFilter === "global"
-                  ? "bg-[#0f172a] text-white"
-                  : "text-[#4b5565] hover:text-[#111827]"
+                  ? "bg-[var(--accent)] text-white"
+                  : "text-[var(--ink-2)] hover:text-[var(--ink-1)]"
               }`}
             >
               海外引擎（ChatGPT / Gemini / Claude / Perplexity / Grok / OpenRouter）
             </button>
           </div>
 
-          <label className="flex items-center gap-2 text-xs text-[#4b5565]">
+          <label className="flex items-center gap-2 text-xs text-[var(--ink-2)]">
             <span>主控顾问与撰稿引擎</span>
             <select
               value={primaryEngineId}
               onChange={(e) => setPrimaryEngineId(e.target.value)}
-              className="h-8 rounded-lg border border-black/[0.12] bg-white px-2.5 text-xs font-medium text-[#111827] outline-none focus:border-[#0e6e7e]"
+              className="h-8 rounded-lg border border-[var(--border-strong)] bg-white px-2.5 text-xs font-medium text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
             >
               {engines.map((e) => (
                 <option key={e.id} value={e.id}>
@@ -166,7 +179,7 @@ export function LlmHubModal() {
         {/* Engine Cards List */}
         <div className="flex-1 space-y-3 overflow-y-auto p-6">
           {(!hasWebProbe || !hasNoneProbe) && enabledEngines.length > 0 && (
-            <div className="rounded-xl border border-[#fde68a] bg-[#fffbeb] px-4 py-2.5 text-xs text-[#b45309]">
+            <div className="rounded-xl border border-[var(--warn)]/25 bg-[var(--warn-soft)] px-4 py-2.5 text-xs text-[var(--warn)]">
               <strong>跨模型诊断建议：</strong>
               当前启用引擎{!hasWebProbe ? "全部为「不联网」侧，缺少联网检索引擎" : "全部为「联网检索」侧，缺少纯内参对照引擎"}
               。建议同时勾选至少 1 个联网引擎（如 Perplexity / 豆包联网 Bot）与 1 个不联网引擎（如 DeepSeek / 豆包基础），以便自动区分「联网侧未提及」与「纯内参未提及」。
@@ -182,12 +195,12 @@ export function LlmHubModal() {
             return (
               <div
                 key={eng.id}
-                className="rounded-xl border border-black/[0.08] bg-[#fafbfc] p-4"
+                className="rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <ScopeDot live={Boolean(configured)} />
-                    <span className="text-sm font-medium text-[#0f172a]">{eng.name}</span>
+                    <span className="text-sm font-medium text-[var(--ink-1)]">{eng.name}</span>
                     <button
                       type="button"
                       onClick={() =>
@@ -198,35 +211,35 @@ export function LlmHubModal() {
                       title="点击切换联网检索 / 不联网内参标注"
                       className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 ${
                         retMode === "web"
-                          ? "bg-[#eaf3f4] text-[#0e6e7e]"
-                          : "bg-[#f1f5f9] text-[#4b5565]"
+                          ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                          : "bg-[var(--panel-2)] text-[var(--ink-2)]"
                       }`}
                     >
                       {retMode === "web" ? <Globe className="h-3 w-3" strokeWidth={1.5} /> : null}
                       <span>{retMode === "web" ? "联网检索侧" : "不联网内参侧"}</span>
                     </button>
-                    <span className="font-mono text-[11px] text-[#6b7487]">{eng.protocol}</span>
+                    <span className="font-mono text-[11px] text-[var(--ink-3)]">{eng.protocol}</span>
                     {hasEnvKey && !eng.apiKey.trim() && (
-                      <span className="rounded bg-[#f0fdf4] px-2 py-0.5 font-mono text-[11px] font-medium text-[#15803d]">
+                      <span className="rounded bg-[var(--up-soft)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--up)]">
                         .env.local 已配置
                       </span>
                     )}
                     {eng.supportsCitations && (
-                      <span className="rounded bg-[#eaf3f4] px-2 py-0.5 text-[11px] font-medium text-[#0e6e7e]">
+                      <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
                         返回引用源
                       </span>
                     )}
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[#4b5565]">
+                    <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[var(--ink-2)]">
                       <input
                         type="checkbox"
                         checked={eng.enabledForProbe}
                         onChange={(e) =>
                           updateEngine(eng.id, { enabledForProbe: e.target.checked })
                         }
-                        className="h-3.5 w-3.5 accent-[#0e6e7e]"
+                        className="h-3.5 w-3.5 accent-[var(--accent)]"
                       />
                       <span>参与多引擎探测</span>
                     </label>
@@ -234,33 +247,33 @@ export function LlmHubModal() {
                     <button
                       onClick={() => handleTest(eng)}
                       disabled={testingId === eng.id || !canTest}
-                      className="flex h-7 items-center gap-1 rounded-md border border-black/[0.1] bg-white px-2.5 text-xs text-[#111827] transition-colors duration-150 hover:bg-[#f1f5f9] disabled:opacity-40"
+                      className="flex h-7 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-white px-2.5 text-xs text-[var(--ink-1)] transition-colors duration-150 hover:bg-[var(--panel-2)] disabled:opacity-40"
                     >
                       {testingId === eng.id ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
                       ) : (
-                        <PlugZap className="h-3.5 w-3.5 text-[#6b7487]" strokeWidth={1.5} />
+                        <PlugZap className="h-3.5 w-3.5 text-[var(--ink-3)]" strokeWidth={1.5} />
                       )}
                       <span>测试连通</span>
                     </button>
                   </div>
                 </div>
 
-                <p className="mt-1 text-xs text-[#6b7487]">{eng.note}</p>
+                <p className="mt-1 text-xs text-[var(--ink-3)]">{eng.note}</p>
 
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <label className="space-y-1">
-                    <span className="text-[11px] text-[#6b7487]">Base URL</span>
+                    <span className="text-[11px] text-[var(--ink-3)]">Base URL</span>
                     <input
                       value={eng.baseUrl}
                       onChange={(e) => updateEngine(eng.id, { baseUrl: e.target.value })}
-                      className="h-8 w-full rounded-lg border border-black/[0.1] bg-white px-2.5 font-mono text-xs text-[#111827] outline-none focus:border-[#0e6e7e]"
+                      className="h-8 w-full rounded-lg border border-[var(--border-strong)] bg-white px-2.5 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
                     />
                   </label>
 
                   <div className="space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] text-[#6b7487]">模型 / Endpoint ID</span>
+                      <span className="text-[11px] text-[var(--ink-3)]">模型 / Endpoint ID</span>
                       <button
                         type="button"
                         onClick={() =>
@@ -269,7 +282,7 @@ export function LlmHubModal() {
                             [eng.id]: !(prev[eng.id] || !eng.availableModels.includes(eng.model)),
                           }))
                         }
-                        className="text-[11px] text-[#0e6e7e] hover:underline"
+                        className="text-[11px] text-[var(--accent)] hover:underline"
                       >
                         {customModelMode[eng.id] || !eng.availableModels.includes(eng.model)
                           ? "选预设"
@@ -285,13 +298,13 @@ export function LlmHubModal() {
                             ? "模型名或火山方舟 ep-xxxx"
                             : "输入自定义模型 ID"
                         }
-                        className="h-8 w-full rounded-lg border border-[#0e6e7e]/40 bg-white px-2.5 font-mono text-xs text-[#111827] outline-none focus:border-[#0e6e7e]"
+                        className="h-8 w-full rounded-lg border border-[var(--accent)]/40 bg-white px-2.5 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
                       />
                     ) : (
                       <select
                         value={eng.model}
                         onChange={(e) => updateEngine(eng.id, { model: e.target.value })}
-                        className="h-8 w-full rounded-lg border border-black/[0.1] bg-white px-2 font-mono text-xs text-[#111827] outline-none focus:border-[#0e6e7e]"
+                        className="h-8 w-full rounded-lg border border-[var(--border-strong)] bg-white px-2 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
                       >
                         {eng.availableModels.map((m) => (
                           <option key={m} value={m}>
@@ -303,7 +316,7 @@ export function LlmHubModal() {
                   </div>
 
                   <label className="space-y-1">
-                    <span className="text-[11px] text-[#6b7487]">
+                    <span className="text-[11px] text-[var(--ink-3)]">
                       API Key（仅存本机浏览器）
                     </span>
                     <input
@@ -311,7 +324,7 @@ export function LlmHubModal() {
                       value={eng.apiKey}
                       onChange={(e) => updateEngine(eng.id, { apiKey: e.target.value })}
                       placeholder={eng.id === "ollama" ? "本地无需密钥" : "sk-... / Key"}
-                      className="h-8 w-full rounded-lg border border-black/[0.1] bg-white px-2.5 font-mono text-xs text-[#111827] outline-none focus:border-[#0e6e7e]"
+                      className="h-8 w-full rounded-lg border border-[var(--border-strong)] bg-white px-2.5 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
                     />
                   </label>
                 </div>
@@ -320,8 +333,8 @@ export function LlmHubModal() {
                   <div
                     className={`mt-2.5 rounded-lg px-3 py-1.5 text-xs ${
                       fb.ok
-                        ? "bg-[#f0fdf4] text-[#15803d]"
-                        : "bg-[#fef2f2] text-[#dc2626]"
+                        ? "bg-[var(--up-soft)] text-[var(--up)]"
+                        : "bg-[var(--down-soft)] text-[var(--down)]"
                     }`}
                   >
                     {fb.msg}
@@ -333,22 +346,22 @@ export function LlmHubModal() {
         </div>
 
         {/* Footer with Safe Backup Export/Import */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-black/[0.08] bg-[#f8fafc] px-6 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--panel-2)] px-6 py-3.5">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleExportBackup}
-              className="flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.1] bg-white px-3 text-xs font-medium text-[#111827] hover:bg-[#f1f5f9]"
+              className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-white px-3 text-xs font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
             >
-              <Download className="h-3.5 w-3.5 text-[#6b7487]" strokeWidth={1.5} />
+              <Download className="h-3.5 w-3.5 text-[var(--ink-3)]" strokeWidth={1.5} />
               <span>导出备份 JSON</span>
             </button>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.1] bg-white px-3 text-xs font-medium text-[#111827] hover:bg-[#f1f5f9]"
+              className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-white px-3 text-xs font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
             >
-              <Upload className="h-3.5 w-3.5 text-[#6b7487]" strokeWidth={1.5} />
+              <Upload className="h-3.5 w-3.5 text-[var(--ink-3)]" strokeWidth={1.5} />
               <span>导入备份</span>
             </button>
             <input
@@ -359,10 +372,10 @@ export function LlmHubModal() {
               className="hidden"
             />
             {backupNotice ? (
-              <span className="text-xs text-[#0e6e7e]">{backupNotice}</span>
+              <span className="text-xs text-[var(--accent)]">{backupNotice}</span>
             ) : (
-              <span className="hidden text-xs text-[#6b7487] md:inline">
-                备份自动剥离 API Key · 支持 <code className="font-mono text-[#111827]">.env.local</code>
+              <span className="hidden text-xs text-[var(--ink-3)] md:inline">
+                备份自动剥离 API Key · 支持 <code className="font-mono text-[var(--ink-1)]">.env.local</code>
               </span>
             )}
           </div>
@@ -374,7 +387,7 @@ export function LlmHubModal() {
                 setLlmModalOpen(false);
               }, 300);
             }}
-            className="flex h-9 items-center gap-1.5 rounded-lg bg-[#0f172a] px-4 text-xs font-medium text-white hover:bg-[#1e293b]"
+            className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
           >
             {savedFlash ? <Check className="h-4 w-4" strokeWidth={1.75} /> : null}
             <span>{savedFlash ? "已保存" : "保存并生效"}</span>

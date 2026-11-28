@@ -123,30 +123,30 @@ export default function ActionsCenterPage() {
     <GeoShell>
       <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
         <div>
-          <h1 className="text-[28px] font-medium leading-[1.2] text-[#0f172a]">
+          <h1 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)]">
             GEO 行动中心与本月优化排期
           </h1>
-          <p className="mt-1 text-sm text-[#6b7487]">
+          <p className="mt-1 text-sm text-[var(--ink-3)]">
             自动诊断 AI 未提及或弱势引擎的问句，按各引擎偏好信源确定发布阵地，建议每月聚焦推进 3–5 项核心行动
           </p>
         </div>
 
         {/* Auto-Diagnosed Opportunities */}
-        <section className="rounded-xl border border-black/[0.08] bg-white p-5">
+        <section className="fg-card p-5">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-medium text-[#0f172a]">
+              <h2 className="text-sm font-medium text-[var(--ink-1)]">
                 系统自动诊断的待攻克缺口（{diagnosedOpportunities.length} 项）
               </h2>
-              <p className="mt-0.5 text-xs text-[#6b7487]">
+              <p className="mt-0.5 text-xs text-[var(--ink-3)]">
                 基于多引擎实测结果自动匹配弱势引擎偏好的高权发布渠道
               </p>
             </div>
           </div>
 
-          <div className="mt-4 divide-y divide-black/[0.06]">
+          <div className="mt-4 divide-y divide-[var(--border)]">
             {diagnosedOpportunities.length === 0 ? (
-              <div className="py-10 text-center text-xs text-[#6b7487]">
+              <div className="py-10 text-center text-xs text-[var(--ink-3)]">
                 暂无待攻克缺口，请先在「AI 探测与题库」发起一轮探测
               </div>
             ) : (
@@ -160,23 +160,23 @@ export default function ActionsCenterPage() {
                       <span
                         className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-medium ${
                           opp.priority === "P0"
-                            ? "bg-[#fef2f2] text-[#dc2626]"
-                            : "bg-[#fef3c7] text-[#b45309]"
+                            ? "bg-[var(--down-soft)] text-[var(--down)]"
+                            : "bg-[var(--warn-soft)] text-[var(--warn)]"
                         }`}
                       >
                         {opp.priority}
                       </span>
-                      <span className="text-xs font-medium text-[#0f172a]">{opp.promptText}</span>
+                      <span className="text-xs font-medium text-[var(--ink-1)]">{opp.promptText}</span>
                     </div>
-                    <p className="mt-1 text-xs text-[#6b7487]">{opp.reason}</p>
+                    <p className="mt-1 text-xs text-[var(--ink-3)]">{opp.reason}</p>
                     <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
-                      <span className="rounded bg-[#eaf3f4] px-2 py-0.5 font-medium text-[#0e6e7e]">
+                      <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 font-medium text-[var(--accent)]">
                         推荐阵地：{opp.recommendedChannel}
                       </span>
                       {opp.weakEngines.map((e) => (
                         <span
                           key={e.id}
-                          className="rounded bg-[#f1f5f9] px-2 py-0.5 text-[#4b5565]"
+                          className="rounded bg-[var(--panel-2)] px-2 py-0.5 text-[var(--ink-2)]"
                         >
                           弱势：{e.name}
                         </span>
@@ -186,7 +186,7 @@ export default function ActionsCenterPage() {
 
                   <div className="flex shrink-0 items-center gap-2">
                     {opp.alreadyPlanned ? (
-                      <span className="flex items-center gap-1 rounded-lg bg-[#f0fdf4] px-3 py-1.5 text-xs text-[#15803d]">
+                      <span className="flex items-center gap-1 rounded-lg bg-[var(--up-soft)] px-3 py-1.5 text-xs text-[var(--up)]">
                         <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.5} /> 已在本月清单
                       </span>
                     ) : (
@@ -202,7 +202,7 @@ export default function ActionsCenterPage() {
                             status: "todo",
                           })
                         }
-                        className="flex h-8 items-center gap-1 rounded-lg border border-black/[0.1] bg-white px-3 text-xs font-medium text-[#111827] hover:bg-[#f8fafc]"
+                        className="flex h-8 items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-white px-3 text-xs font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
                       >
                         <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
                         <span>加入本月行动</span>
@@ -214,7 +214,7 @@ export default function ActionsCenterPage() {
                           `/content?prompt=${encodeURIComponent(opp.promptText)}&platform=${encodeURIComponent(opp.recommendedChannel)}`
                         )
                       }
-                      className="flex h-8 items-center gap-1 rounded-lg bg-[#0f172a] px-3 text-xs font-medium text-white hover:bg-[#1e293b]"
+                      className="flex h-8 items-center gap-1 rounded-lg bg-[var(--accent)] px-3 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
                     >
                       <span>去写稿</span>
                       <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -227,13 +227,13 @@ export default function ActionsCenterPage() {
         </section>
 
         {/* Monthly Priority Action Plan */}
-        <section className="rounded-xl border border-black/[0.08] bg-white p-5">
+        <section className="fg-card p-5">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-medium text-[#0f172a]">
+              <h2 className="text-sm font-medium text-[var(--ink-1)]">
                 本月优先行动清单（{brandActions.length} 项）
               </h2>
-              <p className="mt-0.5 text-xs text-[#6b7487]">
+              <p className="mt-0.5 text-xs text-[var(--ink-3)]">
                 推进节奏：待处理 → 撰稿与核对 → 发布回填链接 → 效果验证复测
               </p>
             </div>
@@ -241,28 +241,28 @@ export default function ActionsCenterPage() {
 
           <div className="mt-4 space-y-2.5">
             {brandActions.length === 0 ? (
-              <div className="py-10 text-center text-xs text-[#6b7487]">
+              <div className="py-10 text-center text-xs text-[var(--ink-3)]">
                 从上方自动诊断缺口中选择 3–5 项加入本月行动计划
               </div>
             ) : (
               brandActions.map((act) => (
                 <div
                   key={act.id}
-                  className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-black/[0.08] bg-[#fafbfc] p-4 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded bg-[#0f172a] px-1.5 py-0.5 font-mono text-[11px] text-white">
+                      <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 font-mono text-[11px] text-white">
                         {act.priority}
                       </span>
-                      <span className="font-medium text-[#0f172a]">{act.promptText}</span>
+                      <span className="font-medium text-[var(--ink-1)]">{act.promptText}</span>
                     </div>
-                    <p className="mt-1 text-[#6b7487]">{act.reason}</p>
+                    <p className="mt-1 text-[var(--ink-3)]">{act.reason}</p>
                     <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-                      <span className="rounded bg-[#eaf3f4] px-2 py-0.5 text-[#0e6e7e]">
+                      <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)]">
                         阵地：{act.recommendedChannel}
                       </span>
-                      <span className="text-[#6b7487]">
+                      <span className="text-[var(--ink-3)]">
                         攻克引擎：{act.weakEngines.join("、")}
                       </span>
                     </div>
@@ -276,7 +276,7 @@ export default function ActionsCenterPage() {
                           status: e.target.value as ActionItem["status"],
                         })
                       }
-                      className="h-8 rounded-lg border border-black/[0.1] bg-white px-2.5 text-xs font-medium text-[#111827] outline-none"
+                      className="h-8 rounded-lg border border-[var(--border-strong)] bg-white px-2.5 text-xs font-medium text-[var(--ink-1)] outline-none"
                     >
                       {(Object.keys(STATUS_LABELS) as ActionItem["status"][]).map((st) => (
                         <option key={st} value={st}>
@@ -291,13 +291,13 @@ export default function ActionsCenterPage() {
                           `/content?prompt=${encodeURIComponent(act.promptText)}&platform=${encodeURIComponent(act.recommendedChannel)}`
                         );
                       }}
-                      className="h-8 rounded-lg border border-black/[0.1] bg-white px-3 font-medium text-[#0e6e7e] hover:bg-[#eceff4]"
+                      className="h-8 rounded-lg border border-[var(--border-strong)] bg-white px-3 font-medium text-[var(--accent)] hover:bg-[var(--panel-2)]"
                     >
                       打开稿件工坊
                     </button>
                     <button
                       onClick={() => deleteActionItem(act.id)}
-                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                      className="text-[var(--ink-3)] hover:text-[var(--down)]"
                     >
                       <Trash2 className="h-4 w-4" strokeWidth={1.5} />
                     </button>

@@ -46,15 +46,38 @@ export async function POST(req: Request) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
+      redirect: "error",
       signal: AbortSignal.timeout(10000),
     });
 
+    const respText = await res.text();
     if (!res.ok) {
-      const errText = await res.text();
       return NextResponse.json(
-        { ok: false, message: `Webhook 推送失败 (${res.status}): ${errText.slice(0, 160)}` },
+        { ok: false, message: `Webhook 推送失败 (${res.status}): ${respText.slice(0, 160)}` },
         { status: 200 }
       );
+    }
+
+    // WeCom / DingTalk / Feishu return HTTP 200 with non-zero errcode/code on auth/keyword rejection
+    try {
+      const respJson = JSON.parse(respText) as Record<string, unknown>;
+      const errCode =
+        typeof respJson.errcode === "number"
+          ? respJson.errcode
+          : typeof respJson.code === "number"
+            ? respJson.code
+            : typeof respJson.StatusCode === "number"
+              ? respJson.StatusCode
+              : 0;
+      if (errCode !== 0) {
+        const errMsg = String(respJson.errmsg || respJson.msg || respJson.StatusMessage || "平台拒绝了该消息");
+        return NextResponse.json(
+          { ok: false, message: `Webhook 被平台拒绝 (code ${errCode}): ${errMsg.slice(0, 160)}` },
+          { status: 200 }
+        );
+      }
+    } catch {
+      // Non-JSON 200 response — treat as accepted
     }
 
     return NextResponse.json({ ok: true, message: "测试告警已成功推送至群机器人" });

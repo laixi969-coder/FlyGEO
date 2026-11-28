@@ -1,3 +1,5 @@
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import { NextResponse } from "next/server";
 import { assertSafeLlmUrl } from "@/lib/llm/adapter";
 import { inspectClaimSignals } from "@/lib/geo/diagnostics";
@@ -23,6 +25,35 @@ const CRAWLER_CATALOG: Array<{ agent: string; purpose: "搜索" | "训练" }> = 
   { agent: "ClaudeBot", purpose: "训练" },
   { agent: "Bytespider", purpose: "训练" },
 ];
+
+/**
+ * Linear-time RFC 9309 robots.txt path matcher supporting '*' wildcards and '$' end anchors (ReDoS-safe).
+ */
+function matchRobotsPath(targetPath: string, rulePath: string): boolean {
+  if (!rulePath) return false;
+  const hasEndAnchor = rulePath.endsWith("$");
+  const pattern = hasEndAnchor ? rulePath.slice(0, -1) : rulePath;
+  if (!pattern.includes("*")) {
+    return hasEndAnchor ? targetPath === pattern : targetPath.startsWith(pattern);
+  }
+  const parts = pattern.split("*").filter((p, idx, arr) => p.length > 0 || idx === 0 || idx === arr.length - 1);
+  let cursor = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const seg = parts[i];
+    if (!seg) continue;
+    if (i === 0 && !pattern.startsWith("*")) {
+      if (!targetPath.startsWith(seg)) return false;
+      cursor = seg.length;
+    } else if (i === parts.length - 1 && hasEndAnchor && !pattern.endsWith("*")) {
+      return targetPath.endsWith(seg) && targetPath.length - seg.length >= cursor;
+    } else {
+      const idx = targetPath.indexOf(seg, cursor);
+      if (idx === -1) return false;
+      cursor = idx + seg.length;
+    }
+  }
+  return true;
+}
 
 /**
  * Pure robots.txt per-agent evaluator distinguishing AI Search vs AI Training bots.
@@ -92,7 +123,7 @@ function evaluateRobotsPolicies(
     for (const g of applicable) {
       for (const r of g.rules) {
         if (!r.path) continue;
-        if (targetPath.startsWith(r.path)) {
+        if (matchRobotsPath(targetPath, r.path)) {
           if (
             !bestMatch ||
             r.path.length > bestMatch.len ||
@@ -227,30 +258,59 @@ function generateBrandJsonLd(brand: BrandProfile, targetUrl: string): string {
   );
 }
 
-function isPublicWebsiteUrl(parsed: URL): boolean {
+function isPrivateOrReservedIp(ip: string): boolean {
+  const clean = ip.toLowerCase().replace(/^\[|\]$/g, "");
+  const mappedV4 = clean.startsWith("::ffff:") ? clean.slice(7) : null;
+  const v4 = mappedV4 && isIP(mappedV4) === 4 ? mappedV4 : isIP(clean) === 4 ? clean : null;
+
+  if (v4) {
+    const parts = v4.split(".").map(Number);
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true; // link-local / cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918
+    if (a === 192 && b === 168) return true; // RFC1918
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT / Alibaba metadata
+    if (a >= 224) return true; // multicast & reserved
+    return false;
+  }
+
+  // IPv6 private / loopback / link-local / ULA (fc00::/7)
+  if (clean === "::1" || clean === "::") return true;
+  if (/^f[cd][0-9a-f]{2}:/.test(clean)) return true;
+  if (/^fe[89ab][0-9a-f]:/.test(clean)) return true;
+  if (clean.startsWith("ff")) return true; // multicast
+  return false;
+}
+
+async function assertPublicWebsiteUrl(parsed: URL): Promise<void> {
   const h = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (
     h === "localhost" ||
-    h === "0.0.0.0" ||
-    h === "127.0.0.1" ||
-    h === "::1" ||
-    h === "::" ||
+    h.endsWith(".localhost") ||
     h.endsWith(".local") ||
-    h.endsWith(".internal") ||
-    h.startsWith("127.") ||
-    h.startsWith("10.") ||
-    h.startsWith("192.168.") ||
-    h.startsWith("169.254.") ||
-    /^172\.(1[6-9]|2\d|3[0-1])\./.test(h) ||
-    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h) ||
-    h.startsWith("fc") ||
-    h.startsWith("fd") ||
-    h.startsWith("fe80:") ||
-    h.startsWith("::ffff:")
+    h.endsWith(".internal")
   ) {
-    return false;
+    throw new Error("官网 AI 体检仅支持公网可访问的 HTTPS/HTTP 站点");
   }
-  return true;
+
+  if (isIP(h) !== 0) {
+    if (isPrivateOrReservedIp(h)) {
+      throw new Error("禁止访问内网或保留 IP 地址");
+    }
+    return;
+  }
+
+  let records: Array<{ address: string }>;
+  try {
+    records = await lookup(h, { all: true, verbatim: true });
+  } catch {
+    throw new Error(`无法解析目标域名: ${h}`);
+  }
+  if (!records.length || records.some((r) => isPrivateOrReservedIp(r.address))) {
+    throw new Error("目标域名解析至非公网地址，已拦截");
+  }
 }
 
 const MAX_AUDIT_BYTES = 512 * 1024;
@@ -265,9 +325,12 @@ async function readBoundedText(res: Response): Promise<string> {
     while (total < MAX_AUDIT_BYTES) {
       const { value, done } = await reader.read();
       if (done) break;
-      total += value.byteLength;
-      out += decoder.decode(value, { stream: true });
+      const remaining = MAX_AUDIT_BYTES - total;
+      const chunk = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+      total += chunk.byteLength;
+      out += decoder.decode(chunk, { stream: true });
     }
+    out += decoder.decode();
   } finally {
     await reader.cancel().catch(() => undefined);
   }
@@ -282,9 +345,7 @@ async function safePublicFetch(
   let currentUrl = targetUrl;
   for (let hop = 0; hop < 3; hop++) {
     const parsed = assertSafeLlmUrl(currentUrl);
-    if (!isPublicWebsiteUrl(parsed)) {
-      throw new Error("重定向目标为非公网地址，已拦截");
-    }
+    await assertPublicWebsiteUrl(parsed);
     const res = await fetch(parsed.toString(), {
       headers,
       redirect: "manual",
@@ -413,8 +474,13 @@ export async function POST(req: Request) {
 
     const normalized = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
     const parsed = assertSafeLlmUrl(normalized);
-    if (!isPublicWebsiteUrl(parsed)) {
-      return NextResponse.json({ error: "官网 AI 体检仅支持公网可访问的 HTTPS/HTTP 站点" }, { status: 400 });
+    try {
+      await assertPublicWebsiteUrl(parsed);
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : "官网 AI 体检仅支持公网可访问的 HTTPS/HTTP 站点" },
+        { status: 400 }
+      );
     }
 
     const origin = parsed.origin;
@@ -540,19 +606,31 @@ export async function POST(req: Request) {
       });
     }
 
-    // 4. Meta robots / X-Robots-Tag / Canonical directives
-    const metaRobotsMatch = htmlText.match(
-      /<meta[^>]+name=["']robots["'][^>]+content=["']([^"']+)["']/i
-    );
-    const combinedDirectives = `${metaRobotsMatch?.[1] || ""},${xRobotsTag}`.toLowerCase();
+    // 4. Meta robots / X-Robots-Tag / Canonical directives (attribute-order independent)
+    const metaTags = htmlText.match(/<meta\b[^>]*>/gi) || [];
+    const metaRobotsContents: string[] = [];
+    for (const tag of metaTags) {
+      if (/\bname=["']robots["']/i.test(tag)) {
+        const cm = tag.match(/\bcontent=["']([^"']+)["']/i);
+        if (cm?.[1]) metaRobotsContents.push(cm[1]);
+      }
+    }
+    const combinedDirectives = `${metaRobotsContents.join(",")},${xRobotsTag}`.toLowerCase();
     const noindex = /(?:^|[\s,])(?:noindex|none)(?:$|[\s,])/.test(combinedDirectives);
     const nosnippet = /(?:^|[\s,])nosnippet(?:$|[\s,])|max-snippet\s*:\s*0(?:$|[\s,])/.test(
       combinedDirectives
     );
-    const canonicalMatch = htmlText.match(
-      /<link[^>]+rel=["'][^"']*canonical[^"']*["'][^>]+href=["']([^"']+)["']/i
-    );
-    const canonical = canonicalMatch?.[1] || "";
+    const linkTags = htmlText.match(/<link\b[^>]*>/gi) || [];
+    let canonical = "";
+    for (const tag of linkTags) {
+      if (/\brel=["'][^"']*\bcanonical\b[^"']*["']/i.test(tag)) {
+        const hm = tag.match(/\bhref=["']([^"']+)["']/i);
+        if (hm?.[1]) {
+          canonical = hm[1];
+          break;
+        }
+      }
+    }
 
     if (noindex || nosnippet) {
       checks.push({

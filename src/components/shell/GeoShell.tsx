@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -13,26 +13,41 @@ import {
   FilePenLine,
   Globe2,
   ListChecks,
+  Menu,
   MessageSquareWarning,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Radar,
-  Settings2,
   SlidersHorizontal,
+  X,
 } from "lucide-react";
-import { useGeoStore } from "@/store/useGeoStore";
+import { useGeoStore, type UiTheme } from "@/store/useGeoStore";
 import { LlmHubModal } from "@/components/modals/LlmHubModal";
 import { ScopeDot } from "@/components/ui/ScopeMark";
 
 function FlyGeoMark() {
   return (
-    <svg width="20" height="20" viewBox="0 0 32 32" fill="none" aria-hidden="true" className="shrink-0">
-      <rect width="32" height="32" rx="7" fill="#0f172a" />
-      <circle cx="16" cy="16" r="9" stroke="#f8fafc" strokeWidth="1.6" />
-      <circle cx="16" cy="16" r="4.5" stroke="#7cc4cf" strokeWidth="1.4" />
-      <circle cx="16" cy="16" r="1.8" fill="#f8fafc" />
-      <path d="M16 5V8M27 16H24M16 27V24M5 16H8" stroke="#f8fafc" strokeWidth="1.5" />
+    <svg
+      width="24"
+      height="24"
+      viewBox="0 0 32 32"
+      fill="none"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <rect width="32" height="32" rx="8" fill="var(--accent)" />
+      <circle cx="16" cy="16" r="9.2" stroke="var(--on-accent)" strokeOpacity="0.9" strokeWidth="1.5" />
+      <circle cx="16" cy="16" r="4.6" stroke="var(--on-accent)" strokeOpacity="0.55" strokeWidth="1.3" />
+      <circle cx="16" cy="16" r="2" fill="var(--on-accent)" />
+      <path
+        d="M16 4.5V7.5M27.5 16H24.5M16 27.5V24.5M4.5 16H7.5"
+        stroke="var(--on-accent)"
+        strokeOpacity="0.85"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
@@ -42,9 +57,54 @@ interface GeoShellProps {
   hideSidebar?: boolean;
 }
 
+const THEME_OPTIONS: Array<{ id: UiTheme; label: string; dot: string }> = [
+  { id: "instrument", label: "冷石青", dot: "#0f766e" },
+  { id: "editorial", label: "暖骨陶", dot: "#b8532a" },
+];
+
+const NAV_GROUPS = [
+  {
+    label: "雷达",
+    items: [
+      { href: "/", label: "品牌雷达总览", icon: Activity },
+      { href: "/probes", label: "探测与监测题库", icon: Radar },
+    ],
+  },
+  {
+    label: "解读",
+    items: [
+      { href: "/competitors", label: "竞品声量格局", icon: BarChart3 },
+      { href: "/sources", label: "AI 信源图谱", icon: Globe2 },
+      { href: "/reputation", label: "全网口碑雷达", icon: MessageSquareWarning },
+    ],
+  },
+  {
+    label: "行动",
+    items: [
+      { href: "/actions", label: "GEO 行动中心", icon: ListChecks },
+      { href: "/content", label: "稿件工坊与核对台", icon: FilePenLine },
+      { href: "/audit", label: "官网与抖音体检", icon: ClipboardCheck },
+    ],
+  },
+  {
+    label: "效果",
+    items: [{ href: "/effect", label: "效果验证与月报", icon: CheckCircle2 }],
+  },
+  {
+    label: "知识库",
+    items: [
+      { href: "/library", label: "品牌事实卡", icon: Database },
+      { href: "/skills", label: "GEO 技能库", icon: SlidersHorizontal },
+      { href: "/new-brand", label: "品牌建档顾问", icon: BookOpen },
+    ],
+  },
+];
+
 export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
   const pathname = usePathname();
   const {
+    uiTheme,
+    setUiTheme,
     sidebarCollapsed,
     setSidebarCollapsed,
     setLlmModalOpen,
@@ -55,6 +115,29 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
   } = useGeoStore();
 
   const [envIds, setEnvIds] = useState<string[]>([]);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = uiTheme;
+    try {
+      localStorage.setItem("flygeo-theme", uiTheme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [uiTheme]);
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileMenuOpen]);
 
   useEffect(() => {
     fetch("/api/geo/env-status")
@@ -72,199 +155,282 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
   ).length;
   const enabledProbeCount = engines.filter((e) => e.enabledForProbe).length;
 
-  const navGroups = [
-    {
-      label: "雷达",
-      items: [
-        { href: "/", label: "品牌雷达总览", icon: Activity },
-        { href: "/probes", label: "探测与监测题库", icon: Radar },
-      ],
-    },
-    {
-      label: "解读",
-      items: [
-        { href: "/competitors", label: "竞品声量格局", icon: BarChart3 },
-        { href: "/sources", label: "AI 信源图谱", icon: Globe2 },
-        { href: "/reputation", label: "全网口碑雷达", icon: MessageSquareWarning },
-      ],
-    },
-    {
-      label: "行动",
-      items: [
-        { href: "/actions", label: "GEO 行动中心", icon: ListChecks },
-        { href: "/content", label: "稿件工坊与核对台", icon: FilePenLine },
-        { href: "/audit", label: "官网与抖音体检", icon: ClipboardCheck },
-      ],
-    },
-    {
-      label: "效果",
-      items: [
-        { href: "/effect", label: "效果验证与月报", icon: CheckCircle2 },
-      ],
-    },
-    {
-      label: "知识库",
-      items: [
-        { href: "/library", label: "品牌事实卡", icon: Database },
-        { href: "/skills", label: "GEO 技能库", icon: SlidersHorizontal },
-        { href: "/new-brand", label: "品牌建档顾问", icon: BookOpen },
-      ],
-    },
-  ];
+  const currentCrumb = useMemo(() => {
+    for (const group of NAV_GROUPS) {
+      for (const item of group.items) {
+        const match = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+        if (match) return { group: group.label, page: item.label };
+      }
+    }
+    return { group: "工作台", page: "FlyGEO" };
+  }, [pathname]);
 
-  return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#f5f7fa] text-[#111827]">
-      {!hideSidebar && (
-        <aside
-          className={`flex shrink-0 flex-col border-r border-black/[0.08] bg-white transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-            sidebarCollapsed ? "w-16" : "w-60"
-          }`}
-        >
-          {/* Logo */}
-          <div className="flex h-14 items-center justify-between px-4">
-            <Link href="/" className="flex items-center gap-2.5 overflow-hidden">
-              <FlyGeoMark />
-              {!sidebarCollapsed && (
-                <div className="flex items-baseline gap-1.5 truncate">
-                  <span className="text-base font-semibold text-[#0f172a]">
-                    FlyGEO
-                  </span>
-                  <span className="font-mono text-[11px] text-[#6b7487]">Studio</span>
-                </div>
-              )}
-            </Link>
-            <button
-              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-              title={sidebarCollapsed ? "展开导航" : "收起导航"}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6b7487] transition-colors duration-150 hover:bg-[#f1f5f9] hover:text-[#111827]"
-            >
-              {sidebarCollapsed ? (
-                <PanelLeftOpen className="h-4 w-4" strokeWidth={1.5} />
-              ) : (
-                <PanelLeftClose className="h-4 w-4" strokeWidth={1.5} />
-              )}
-            </button>
-          </div>
+  const toggleTheme = () => {
+    setUiTheme(uiTheme === "instrument" ? "editorial" : "instrument");
+  };
 
-          {/* Active Brand Selector */}
-          {!sidebarCollapsed && brands.length > 0 && (
-            <div className="px-3 pb-3">
-              <label className="block space-y-1">
-                <span className="px-1 text-[11px] text-[#6b7487]">当前监测品牌</span>
-                <select
-                  value={activeBrandId}
-                  onChange={(e) => setActiveBrandId(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs font-medium text-[#111827] outline-none focus:border-[#0e6e7e]"
-                >
-                  {brands.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.name}（{b.market === "global" ? "海外" : "国内"}）
-                    </option>
-                  ))}
-                </select>
-              </label>
+  const renderSidebarBody = (collapsed: boolean, isMobileDrawer: boolean) => (
+    <>
+      {/* Logo */}
+      <div className="flex h-14 items-center justify-between px-4">
+        <Link href="/" className="flex items-center gap-2.5 overflow-hidden">
+          <FlyGeoMark />
+          {!collapsed && (
+            <div className="flex items-baseline gap-1.5 truncate">
+              <span className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--ink-1)]">
+                FlyGEO
+              </span>
+              <span className="font-mono text-[11px] font-medium text-[var(--ink-3)]">Studio</span>
             </div>
           )}
+        </Link>
+        {isMobileDrawer ? (
+          <button
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="关闭导航菜单"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-3)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--ink-1)]"
+          >
+            <X className="h-4 w-4" strokeWidth={1.6} />
+          </button>
+        ) : (
+          <button
+            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+            title={collapsed ? "展开导航" : "收起导航"}
+            aria-label={collapsed ? "展开导航" : "收起导航"}
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-3)] transition-colors duration-150 hover:bg-[var(--sidebar-hover)] hover:text-[var(--ink-1)]"
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="h-4 w-4" strokeWidth={1.6} />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" strokeWidth={1.6} />
+            )}
+          </button>
+        )}
+      </div>
 
-          {/* Nav Groups */}
-          <nav className="flex-1 overflow-y-auto px-3 py-1">
-            {navGroups.map((group, gi) => (
-              <div key={group.label} className={gi > 0 ? "mt-6" : ""}>
-                {!sidebarCollapsed && (
-                  <div className="mb-2 px-2.5 text-xs text-[#6b7487]">{group.label}</div>
-                )}
-                <div className="space-y-0.5">
-                  {group.items.map((item) => {
-                    const Icon = item.icon;
-                    const active =
-                      item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-                    return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        className={`flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors duration-150 ${
-                          active
-                            ? "bg-[#eceff4] font-medium text-[#0f172a] shadow-[inset_0_0_0_1px_rgba(15,23,42,0.06)]"
-                            : "text-[#4b5565] hover:bg-[#f5f7fa] hover:text-[#111827]"
-                        }`}
-                      >
-                        <Icon
-                          className={`h-4 w-4 shrink-0 ${
-                            active ? "text-[#0e6e7e]" : "text-[#6b7487]"
-                          }`}
-                          strokeWidth={1.5}
-                        />
-                        {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
-                      </Link>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </nav>
-
-          {/* Footer LLM Status */}
-          <div className="border-t border-black/[0.08] p-3">
-            <button
-              onClick={() => setLlmModalOpen(true)}
-              className="flex h-9 w-full items-center justify-between rounded-lg border border-black/[0.08] bg-[#f8fafc] px-2.5 text-xs transition-colors duration-150 hover:bg-[#eceff4]"
+      {/* Active Brand Selector */}
+      {!collapsed && brands.length > 0 && (
+        <div className="px-3 pb-3 pt-0.5">
+          <label className="block space-y-1.5">
+            <span className="px-1 text-[11px] font-medium text-[var(--ink-3)]">当前监测品牌</span>
+            <select
+              value={activeBrandId}
+              onChange={(e) => setActiveBrandId(e.target.value)}
+              className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-xs font-medium text-[var(--ink-1)] shadow-[0_1px_2px_rgba(0,0,0,0.02)] outline-none transition-colors hover:border-[var(--accent)] focus:border-[var(--accent)]"
             >
-              <span className="flex items-center gap-2 truncate">
-                <ScopeDot live={liveCount > 0} />
-                {!sidebarCollapsed && (
-                  <span className="truncate text-[#4b5565]">
-                    {liveCount > 0 ? `${liveCount} 个引擎在线` : "本地 Demo 模式"}
-                  </span>
-                )}
-              </span>
-              {!sidebarCollapsed && (
-                <Settings2 className="h-3.5 w-3.5 text-[#6b7487]" strokeWidth={1.5} />
-              )}
-            </button>
+              {brands.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}（{b.market === "global" ? "海外" : "国内"}）
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+
+      {/* Nav Groups */}
+      <nav className="flex-1 overflow-y-auto px-3 py-1" aria-label="主导航">
+        {NAV_GROUPS.map((group, gi) => (
+          <div key={group.label} className={gi > 0 ? "mt-5" : ""}>
+            {!collapsed && (
+              <div className="mb-1.5 px-2.5 text-[11px] font-medium text-[var(--ink-3)]">
+                {group.label}
+              </div>
+            )}
+            <div className="space-y-0.5">
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const active =
+                  item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    title={collapsed ? item.label : undefined}
+                    className={`relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors duration-150 ${
+                      active
+                        ? "bg-[var(--sidebar-active)] font-medium text-[var(--ink-1)]"
+                        : "text-[var(--ink-2)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--ink-1)]"
+                    }`}
+                  >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-[var(--accent)]"
+                      />
+                    )}
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${
+                        active ? "text-[var(--accent)]" : "text-[var(--ink-3)]"
+                      }`}
+                      strokeWidth={active ? 1.8 : 1.5}
+                    />
+                    {!collapsed && <span className="truncate">{item.label}</span>}
+                  </Link>
+                );
+              })}
+            </div>
           </div>
+        ))}
+      </nav>
+
+      {/* Footer: Theme Switcher (A: 冷石青 / B: 暖骨陶) */}
+      <div className="border-t border-[var(--border)] p-3">
+        {collapsed ? (
+          <button
+            onClick={toggleTheme}
+            title={`切换界面配色（当前：${uiTheme === "instrument" ? "冷石青" : "暖骨陶"}）`}
+            aria-label="切换界面配色"
+            className="flex h-9 w-full items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--ink-2)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--ink-1)] active:scale-[0.98]"
+          >
+            <Palette className="h-4 w-4" strokeWidth={1.6} />
+          </button>
+        ) : (
+          <div
+            role="group"
+            aria-label="界面风格切换"
+            className="grid grid-cols-2 gap-1 rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-1"
+          >
+            {THEME_OPTIONS.map((opt) => {
+              const selected = uiTheme === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setUiTheme(opt.id)}
+                  aria-pressed={selected}
+                  className={`flex h-7 items-center justify-center gap-1.5 rounded-[6px] text-[11.5px] font-medium transition-all duration-150 ${
+                    selected
+                      ? "bg-[var(--bg)] text-[var(--ink-1)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
+                      : "text-[var(--ink-3)] hover:text-[var(--ink-1)]"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: opt.dot }}
+                  />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </>
+  );
+
+  return (
+    <div className="flex h-[100dvh] w-screen overflow-hidden bg-[var(--page)] text-[var(--ink-1)]">
+      {/* Keyboard Skip Link */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-[var(--accent)] focus:px-3.5 focus:py-2 focus:text-xs focus:font-medium focus:text-[var(--on-accent)]"
+      >
+        跳至主内容
+      </a>
+
+      {/* Desktop Airy Light Sidebar */}
+      {!hideSidebar && (
+        <aside
+          className={`hidden shrink-0 flex-col border-r border-[var(--border)] bg-[var(--sidebar)] transition-[width,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] md:flex ${
+            sidebarCollapsed ? "w-[68px]" : "w-60"
+          }`}
+        >
+          {renderSidebarBody(sidebarCollapsed, false)}
         </aside>
+      )}
+
+      {/* Mobile Slide-Over Drawer */}
+      {!hideSidebar && mobileMenuOpen && (
+        <div className="fixed inset-0 z-40 flex md:hidden" role="dialog" aria-modal="true">
+          <div
+            className="fixed inset-0 bg-[var(--ink-1)]/35 backdrop-blur-[1px]"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative z-10 flex w-64 max-w-[82vw] flex-col border-r border-[var(--border)] bg-[var(--sidebar)] shadow-[var(--shadow-lg)]">
+            {renderSidebarBody(false, true)}
+          </aside>
+        </div>
       )}
 
       {/* Content Column */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-black/[0.08] bg-white px-6">
-          <div className="flex items-center gap-3">
-            {hideSidebar && (
+        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg)]/85 px-4 backdrop-blur-md sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
+            {!hideSidebar && (
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="打开导航菜单"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--ink-2)] hover:bg-[var(--panel-2)] md:hidden"
+              >
+                <Menu className="h-4 w-4" strokeWidth={1.6} />
+              </button>
+            )}
+
+            {hideSidebar ? (
               <Link href="/" className="flex items-center gap-2.5">
                 <FlyGeoMark />
-                <span className="text-[15px] font-semibold text-[#0f172a]">FlyGEO</span>
+                <span className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--ink-1)]">
+                  FlyGEO
+                </span>
               </Link>
+            ) : (
+              <nav aria-label="当前位置" className="flex min-w-0 items-center gap-1.5 text-xs">
+                <span className="hidden text-[var(--ink-3)] sm:inline">{currentCrumb.group}</span>
+                <span className="hidden text-[var(--border-strong)] sm:inline">/</span>
+                <span className="truncate font-medium text-[var(--ink-1)]">
+                  {currentCrumb.page}
+                </span>
+              </nav>
             )}
-            <span className="hidden items-center text-xs text-[#6b7487] sm:flex">
-              <span>
-                已启用 <span className="font-mono text-[#0f172a] tabular-nums">{enabledProbeCount}</span> 个探测引擎
+
+            <span className="hidden items-center gap-2 pl-2 text-xs text-[var(--ink-3)] lg:flex">
+              <span className="inline-flex h-5 items-center rounded-md bg-[var(--panel-2)] px-2 font-mono text-[11px] font-medium text-[var(--ink-2)] tabular-nums">
+                {enabledProbeCount} 引擎就绪
               </span>
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2">
+            {hideSidebar && (
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="fg-btn-secondary flex h-9 items-center gap-1.5 px-3 text-xs font-medium"
+                title="切换冷石青 / 暖骨陶配色"
+              >
+                <Palette className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />
+                <span>{uiTheme === "instrument" ? "冷石青" : "暖骨陶"}</span>
+              </button>
+            )}
+
             <button
               onClick={() => setLlmModalOpen(true)}
-              className="flex h-9 items-center gap-2 rounded-lg border border-black/[0.1] bg-white px-3 text-xs font-medium text-[#111827] transition-colors duration-150 hover:bg-[#f8fafc]"
+              className="fg-btn-secondary flex h-9 items-center gap-2 px-3 text-xs font-medium"
             >
               <ScopeDot live={liveCount > 0} />
-              <span>文字大模型配置</span>
-              <span className="font-mono text-[11px] text-[#6b7487] tabular-nums">
+              <span className="hidden sm:inline">模型配置</span>
+              <span className="rounded bg-[var(--panel-2)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--ink-2)] tabular-nums">
                 {liveCount > 0 ? `${liveCount} Live` : "Demo"}
               </span>
             </button>
 
             <Link
               href="/new-brand"
-              className="flex h-9 items-center gap-1.5 rounded-lg bg-[#0f172a] px-3.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#1e293b]"
+              className="fg-btn-primary flex h-9 items-center gap-1.5 px-3.5 text-xs font-medium"
             >
-              <Plus className="h-4 w-4" strokeWidth={1.75} />
-              <span>新建品牌建档</span>
+              <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+              <span className="hidden sm:inline">新建品牌建档</span>
+              <span className="sm:hidden">建档</span>
             </Link>
           </div>
         </header>
 
-        <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+        <main id="main-content" className="min-h-0 flex-1 overflow-y-auto">
+          {children}
+        </main>
       </div>
 
       <LlmHubModal />

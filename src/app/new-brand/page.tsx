@@ -221,17 +221,17 @@ export default function NewBrandPage() {
     <GeoShell>
       <div className="mx-auto max-w-[1320px] px-6 py-6 lg:px-8">
         {/* Stepper Bar */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-black/[0.08] pb-4">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
           <div className="flex items-center gap-6">
             <button
               onClick={() => setStep(1)}
               className={`flex items-center gap-2 text-sm ${
-                step === 1 ? "font-medium text-[#0f172a]" : "text-[#6b7487]"
+                step === 1 ? "font-medium text-[var(--ink-1)]" : "text-[var(--ink-3)]"
               }`}
             >
               <span
                 className={`flex h-6 w-6 items-center justify-center rounded-full font-mono text-xs ${
-                  step === 1 ? "bg-[#0f172a] text-white" : "bg-[#e2e8f0] text-[#4b5565]"
+                  step === 1 ? "bg-[var(--accent)] text-white" : "bg-[var(--panel-3)] text-[var(--ink-2)]"
                 }`}
               >
                 1
@@ -244,12 +244,12 @@ export default function NewBrandPage() {
                 if (draft.name.trim()) handleConfirmProfileToStep2();
               }}
               className={`flex items-center gap-2 text-sm ${
-                step === 2 ? "font-medium text-[#0f172a]" : "text-[#6b7487]"
+                step === 2 ? "font-medium text-[var(--ink-1)]" : "text-[var(--ink-3)]"
               }`}
             >
               <span
                 className={`flex h-6 w-6 items-center justify-center rounded-full font-mono text-xs ${
-                  step === 2 ? "bg-[#0f172a] text-white" : "bg-[#e2e8f0] text-[#4b5565]"
+                  step === 2 ? "bg-[var(--accent)] text-white" : "bg-[var(--panel-3)] text-[var(--ink-2)]"
                 }`}
               >
                 2
@@ -264,7 +264,7 @@ export default function NewBrandPage() {
                 setFormOnly(!formOnly);
                 setHasDraftCard(true);
               }}
-              className="h-8 rounded-lg border border-black/[0.1] bg-white px-3 text-xs font-medium text-[#4b5565] transition-colors duration-150 hover:bg-[#f8fafc] hover:text-[#111827]"
+              className="h-8 rounded-lg border border-[var(--border-strong)] bg-white px-3 text-xs font-medium text-[var(--ink-2)] transition-colors duration-150 hover:bg-[var(--panel-2)] hover:text-[var(--ink-1)]"
             >
               {formOnly ? "切回 AI 顾问对话" : "改用表单直接填写"}
             </button>
@@ -272,48 +272,48 @@ export default function NewBrandPage() {
         </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Left Deep-Navy Live Brand Profile Card */}
+          {/* Left Live Brand Profile Preview Card */}
           <aside className="lg:col-span-4">
-            <div className="sticky top-6 rounded-2xl bg-[#0f172a] p-6 text-white">
+            <div className="fg-card sticky top-6 p-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <div className="font-mono text-[11px] text-[#94a3b8]">Brand profile</div>
-                  <h2 className="mt-1 text-base font-medium text-white">品牌档案预览</h2>
+                  <div className="font-mono text-[11px] text-[var(--ink-3)]">Brand profile</div>
+                  <h2 className="mt-1 text-base font-semibold text-[var(--ink-1)]">品牌档案预览</h2>
                 </div>
-                <span className="rounded-md bg-white/10 px-2.5 py-1 text-[11px] text-[#e2e8f0]">
+                <span className="rounded-md bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--accent)]">
                   {step === 1 ? "建档中" : "已确认"}
                 </span>
               </div>
 
-              <dl className="mt-5 space-y-3.5 border-t border-white/10 pt-5 text-xs">
+              <dl className="mt-5 space-y-3.5 border-t border-[var(--border)] pt-5 text-xs">
                 <div className="flex justify-between gap-4">
-                  <dt className="text-[#94a3b8]">目标市场</dt>
-                  <dd className="font-medium text-white">
+                  <dt className="text-[var(--ink-3)]">目标市场</dt>
+                  <dd className="font-medium text-[var(--ink-1)]">
                     {draft.market === "global" ? "海外市场" : "国内市场"}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <dt className="text-[#94a3b8]">品牌身份</dt>
-                  <dd className="font-medium text-white">{identityLabels[draft.identity]}</dd>
+                  <dt className="text-[var(--ink-3)]">品牌身份</dt>
+                  <dd className="font-medium text-[var(--ink-1)]">{identityLabels[draft.identity]}</dd>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <dt className="text-[#94a3b8]">品牌名</dt>
-                  <dd className="font-medium text-white">{draft.name || "待输入"}</dd>
+                  <dt className="text-[var(--ink-3)]">品牌名</dt>
+                  <dd className="font-medium text-[var(--ink-1)]">{draft.name || "待输入"}</dd>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <dt className="text-[#94a3b8]">主营地域</dt>
-                  <dd className="font-medium text-white">{draft.region || "待确认"}</dd>
+                  <dt className="text-[var(--ink-3)]">主营地域</dt>
+                  <dd className="font-medium text-[var(--ink-1)]">{draft.region || "待确认"}</dd>
                 </div>
                 <div>
-                  <dt className="text-[#94a3b8]">品类词</dt>
+                  <dt className="text-[var(--ink-3)]">品类词</dt>
                   <dd className="mt-1.5 flex flex-wrap gap-1.5">
                     {draft.categories.length === 0 ? (
-                      <span className="text-[#64748b]">待提炼</span>
+                      <span className="text-[var(--ink-3)]">待提炼</span>
                     ) : (
                       draft.categories.map((c) => (
                         <span
                           key={c}
-                          className="rounded bg-white/10 px-2 py-0.5 text-[11px] text-[#e2e8f0]"
+                          className="rounded-md bg-[var(--panel-2)] px-2 py-0.5 text-[11px] text-[var(--ink-2)]"
                         >
                           {c}
                         </span>
@@ -323,10 +323,10 @@ export default function NewBrandPage() {
                 </div>
               </dl>
 
-              <div className="mt-6 border-t border-white/10 pt-4">
-                <div className="mb-2.5 text-xs text-[#94a3b8]">已核对资料来源</div>
+              <div className="mt-6 border-t border-[var(--border)] pt-4">
+                <div className="mb-2.5 text-xs font-medium text-[var(--ink-2)]">已核对资料来源</div>
                 {toolSteps.length === 0 ? (
-                  <p className="text-xs text-[#64748b]">
+                  <p className="text-xs text-[var(--ink-3)]">
                     输入品牌信息后，顾问会自动列出核验记录
                   </p>
                 ) : (
@@ -334,10 +334,10 @@ export default function NewBrandPage() {
                     {toolSteps.map((s) => (
                       <div
                         key={s.id}
-                        className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.06] px-3 py-2 text-xs"
+                        className="flex items-center justify-between gap-2 rounded-lg bg-[var(--panel-2)] px-3 py-2 text-xs"
                       >
-                        <span className="truncate text-[#e2e8f0]">{s.label}</span>
-                        <span className="shrink-0 font-mono text-[11px] text-[#4ade80]">
+                        <span className="truncate text-[var(--ink-1)]">{s.label}</span>
+                        <span className="shrink-0 rounded bg-[var(--up-soft)] px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-[var(--up)]">
                           已核对
                         </span>
                       </div>
@@ -353,17 +353,17 @@ export default function NewBrandPage() {
             {step === 1 ? (
               <>
                 {!formOnly && (
-                  <div className="rounded-2xl border border-black/[0.08] bg-white p-6">
-                    <div className="flex items-center justify-between border-b border-black/[0.06] pb-4">
+                  <div className="rounded-2xl border border-[var(--border)] bg-white p-6">
+                    <div className="flex items-center justify-between border-b border-[var(--border)] pb-4">
                       <div>
-                        <h1 className="text-base font-medium text-[#0f172a]">品牌资料顾问</h1>
-                        <p className="mt-0.5 text-xs text-[#6b7487]">
+                        <h1 className="text-base font-medium text-[var(--ink-1)]">品牌资料顾问</h1>
+                        <p className="mt-0.5 text-xs text-[var(--ink-3)]">
                           输入品牌名与一句话业务说明，顾问自动拆解市场、品类词、竞品与监测问句
                         </p>
                       </div>
                       <span
                         className={`flex items-center gap-1.5 font-mono text-xs ${
-                          primaryEngine.apiKey.trim() ? "text-[#16a34a]" : "text-[#6b7487]"
+                          primaryEngine.apiKey.trim() ? "text-[var(--up)]" : "text-[var(--ink-3)]"
                         }`}
                       >
                         <ScopeDot live={Boolean(primaryEngine.apiKey.trim())} />
@@ -373,13 +373,13 @@ export default function NewBrandPage() {
 
                     {/* Website Toggle */}
                     <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
-                      <span className="text-[#4b5565]">官网情况</span>
-                      <div className="inline-flex rounded-lg border border-black/[0.08] bg-[#f8fafc] p-0.5">
+                      <span className="text-[var(--ink-2)]">官网情况</span>
+                      <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-0.5">
                         <button
                           type="button"
                           onClick={() => setHasWebsite(true)}
                           className={`h-7 rounded-md px-3 text-xs ${
-                            hasWebsite ? "bg-white font-medium text-[#0f172a] shadow-xs" : "text-[#6b7487]"
+                            hasWebsite ? "bg-white font-medium text-[var(--ink-1)] shadow-xs" : "text-[var(--ink-3)]"
                           }`}
                         >
                           有官网
@@ -388,7 +388,7 @@ export default function NewBrandPage() {
                           type="button"
                           onClick={() => setHasWebsite(false)}
                           className={`h-7 rounded-md px-3 text-xs ${
-                            !hasWebsite ? "bg-white font-medium text-[#0f172a] shadow-xs" : "text-[#6b7487]"
+                            !hasWebsite ? "bg-white font-medium text-[var(--ink-1)] shadow-xs" : "text-[var(--ink-3)]"
                           }`}
                         >
                           没有官网
@@ -399,7 +399,7 @@ export default function NewBrandPage() {
                           value={websiteInput}
                           onChange={(e) => setWebsiteInput(e.target.value)}
                           placeholder="https://example.com"
-                          className="h-8 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 font-mono text-xs outline-none focus:border-[#0e6e7e]"
+                          className="h-8 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 font-mono text-xs outline-none focus:border-[var(--accent)]"
                         />
                       )}
                     </div>
@@ -411,16 +411,16 @@ export default function NewBrandPage() {
                         value={chatInput}
                         onChange={(e) => setChatInput(e.target.value)}
                         placeholder="例：我做的是杭州本地高端月子中心「云栖母婴」，面向中产产后妈妈，主打独栋院落与三甲护士 1v1 护理，想做豆包和 DeepSeek 曝光监测"
-                        className="w-full resize-none rounded-xl border border-black/[0.1] bg-[#f8fafc] p-3.5 text-sm text-[#111827] placeholder-[#94a3b8] outline-none focus:border-[#0e6e7e] focus:bg-white"
+                        className="w-full resize-none rounded-xl border border-[var(--border-strong)] bg-[var(--panel-2)] p-3.5 text-sm text-[var(--ink-1)] placeholder-[var(--ink-3)] outline-none focus:border-[var(--accent)] focus:bg-white"
                       />
                       <div className="flex items-center justify-between">
-                        <span className="text-xs text-[#6b7487]">
+                        <span className="text-xs text-[var(--ink-3)]">
                           顾问仅生成草稿建议，需你确认后才会写入品牌档案
                         </span>
                         <button
                           type="submit"
                           disabled={!chatInput.trim() || loading}
-                          className="flex h-9 items-center gap-1.5 rounded-lg bg-[#0f172a] px-4 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#1e293b] disabled:opacity-40"
+                          className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-40"
                         >
                           {loading ? (
                             <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} />
@@ -434,22 +434,22 @@ export default function NewBrandPage() {
 
                     {/* Tool Steps + Advisor Reply */}
                     {toolSteps.length > 0 && (
-                      <div className="mt-5 space-y-2 border-t border-black/[0.06] pt-4">
+                      <div className="mt-5 space-y-2 border-t border-[var(--border)] pt-4">
                         {toolSteps.map((s) => (
                           <div
                             key={s.id}
-                            className="flex items-center justify-between rounded-lg border border-black/[0.06] bg-[#f8fafc] px-3.5 py-2 text-xs"
+                            className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--panel-2)] px-3.5 py-2 text-xs"
                           >
-                            <span className="flex items-center gap-2 text-[#111827]">
+                            <span className="flex items-center gap-2 text-[var(--ink-1)]">
                               {s.type === "读取网页" ? (
-                                <Globe className="h-4 w-4 text-[#6b7487]" strokeWidth={1.5} />
+                                <Globe className="h-4 w-4 text-[var(--ink-3)]" strokeWidth={1.5} />
                               ) : (
-                                <FileSearch className="h-4 w-4 text-[#6b7487]" strokeWidth={1.5} />
+                                <FileSearch className="h-4 w-4 text-[var(--ink-3)]" strokeWidth={1.5} />
                               )}
-                              <span className="font-medium text-[#4b5565]">{s.type}</span>
+                              <span className="font-medium text-[var(--ink-2)]">{s.type}</span>
                               <span>{s.label}</span>
                             </span>
-                            <span className="flex items-center gap-1 text-[#16a34a]">
+                            <span className="flex items-center gap-1 text-[var(--up)]">
                               <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.5} /> 已核对
                             </span>
                           </div>
@@ -458,7 +458,7 @@ export default function NewBrandPage() {
                     )}
 
                     {advisorReply && (
-                      <div className="mt-4 rounded-xl bg-[#f8fafc] p-3.5 text-xs leading-relaxed text-[#4b5565]">
+                      <div className="mt-4 rounded-xl bg-[var(--panel-2)] p-3.5 text-xs leading-relaxed text-[var(--ink-2)]">
                         {advisorReply}
                       </div>
                     )}
@@ -467,17 +467,17 @@ export default function NewBrandPage() {
 
                 {/* Editable Evidence-Backed Profile Card */}
                 {(hasDraftCard || formOnly) && (
-                  <div className="rounded-2xl border border-black/[0.08] bg-white p-6">
-                    <div className="flex items-center justify-between border-b border-black/[0.06] pb-4">
+                  <div className="rounded-2xl border border-[var(--border)] bg-white p-6">
+                    <div className="flex items-center justify-between border-b border-[var(--border)] pb-4">
                       <div>
-                        <h2 className="text-base font-medium text-[#0f172a]">
+                        <h2 className="text-base font-medium text-[var(--ink-1)]">
                           品牌档案确认卡（各项均可修改）
                         </h2>
-                        <p className="mt-0.5 text-xs text-[#6b7487]">
+                        <p className="mt-0.5 text-xs text-[var(--ink-3)]">
                           确认后将基于此档案生成多意图监测问句，后续仍可在设置中修改
                         </p>
                       </div>
-                      <span className="rounded-md bg-[#fef3c7] px-2.5 py-1 text-xs font-medium text-[#b45309]">
+                      <span className="rounded-md bg-[var(--warn-soft)] px-2.5 py-1 text-xs font-medium text-[var(--warn)]">
                         待确认
                       </span>
                     </div>
@@ -485,9 +485,9 @@ export default function NewBrandPage() {
                     <div className="mt-5 space-y-5 text-xs">
                       {/* Market */}
                       <div className="space-y-1.5">
-                        <div className="font-medium text-[#111827]">市场</div>
+                        <div className="font-medium text-[var(--ink-1)]">市场</div>
                         {draft.rationale.market && (
-                          <p className="text-[#6b7487]">依据：{draft.rationale.market}</p>
+                          <p className="text-[var(--ink-3)]">依据：{draft.rationale.market}</p>
                         )}
                         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                           <button
@@ -495,33 +495,33 @@ export default function NewBrandPage() {
                             onClick={() => setDraft({ ...draft, market: "domestic" })}
                             className={`rounded-xl border p-3 text-left transition-colors duration-150 ${
                               draft.market === "domestic"
-                                ? "border-[#0e6e7e] bg-[#eaf3f4]"
-                                : "border-black/[0.08] bg-white hover:bg-[#f8fafc]"
+                                ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                                : "border-[var(--border)] bg-white hover:bg-[var(--panel-2)]"
                             }`}
                           >
-                            <div className="font-medium text-[#0f172a]">国内市场</div>
-                            <div className="mt-0.5 text-[#6b7487]">豆包 / DeepSeek / 通义 / Kimi / 元宝</div>
+                            <div className="font-medium text-[var(--ink-1)]">国内市场</div>
+                            <div className="mt-0.5 text-[var(--ink-3)]">豆包 / DeepSeek / 通义 / Kimi / 元宝</div>
                           </button>
                           <button
                             type="button"
                             onClick={() => setDraft({ ...draft, market: "global" })}
                             className={`rounded-xl border p-3 text-left transition-colors duration-150 ${
                               draft.market === "global"
-                                ? "border-[#0e6e7e] bg-[#eaf3f4]"
-                                : "border-black/[0.08] bg-white hover:bg-[#f8fafc]"
+                                ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                                : "border-[var(--border)] bg-white hover:bg-[var(--panel-2)]"
                             }`}
                           >
-                            <div className="font-medium text-[#0f172a]">海外市场</div>
-                            <div className="mt-0.5 text-[#6b7487]">ChatGPT / Gemini / Claude / Perplexity</div>
+                            <div className="font-medium text-[var(--ink-1)]">海外市场</div>
+                            <div className="mt-0.5 text-[var(--ink-3)]">ChatGPT / Gemini / Claude / Perplexity</div>
                           </button>
                         </div>
                       </div>
 
                       {/* Identity */}
                       <div className="space-y-1.5">
-                        <div className="font-medium text-[#111827]">品牌身份</div>
+                        <div className="font-medium text-[var(--ink-1)]">品牌身份</div>
                         {draft.rationale.identity && (
-                          <p className="text-[#6b7487]">依据：{draft.rationale.identity}</p>
+                          <p className="text-[var(--ink-3)]">依据：{draft.rationale.identity}</p>
                         )}
                         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                           {(
@@ -537,12 +537,12 @@ export default function NewBrandPage() {
                               onClick={() => setDraft({ ...draft, identity: item.id })}
                               className={`rounded-xl border p-3 text-left transition-colors duration-150 ${
                                 draft.identity === item.id
-                                  ? "border-[#0e6e7e] bg-[#eaf3f4]"
-                                  : "border-black/[0.08] bg-white hover:bg-[#f8fafc]"
+                                  ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                                  : "border-[var(--border)] bg-white hover:bg-[var(--panel-2)]"
                               }`}
                             >
-                              <div className="font-medium text-[#0f172a]">{item.title}</div>
-                              <div className="mt-0.5 text-[#6b7487]">{item.desc}</div>
+                              <div className="font-medium text-[var(--ink-1)]">{item.title}</div>
+                              <div className="mt-0.5 text-[var(--ink-3)]">{item.desc}</div>
                             </button>
                           ))}
                         </div>
@@ -551,38 +551,38 @@ export default function NewBrandPage() {
                       {/* Name & Region */}
                       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <label className="block space-y-1.5">
-                          <span className="font-medium text-[#111827]">品牌名 *</span>
+                          <span className="font-medium text-[var(--ink-1)]">品牌名 *</span>
                           <input
                             value={draft.name}
                             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
                             placeholder="品牌常用简称"
-                            className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-sm text-[#111827] outline-none focus:border-[#0e6e7e] focus:bg-white"
+                            className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-sm text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-white"
                           />
                         </label>
                         <label className="block space-y-1.5">
-                          <span className="font-medium text-[#111827]">主营地域</span>
+                          <span className="font-medium text-[var(--ink-1)]">主营地域</span>
                           <input
                             value={draft.region}
                             onChange={(e) => setDraft({ ...draft, region: e.target.value })}
                             placeholder="如：上海及华东 / 重庆市 / 全国"
-                            className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-sm text-[#111827] outline-none focus:border-[#0e6e7e] focus:bg-white"
+                            className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-sm text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-white"
                           />
                         </label>
                       </div>
 
                       {/* Categories */}
                       <div className="space-y-1.5">
-                        <div className="font-medium text-[#111827]">
-                          品类词 <span className="font-normal text-[#6b7487]">· 用户向 AI 提问所使用的词</span>
+                        <div className="font-medium text-[var(--ink-1)]">
+                          品类词 <span className="font-normal text-[var(--ink-3)]">· 用户向 AI 提问所使用的词</span>
                         </div>
                         {draft.rationale.categories && (
-                          <p className="text-[#6b7487]">依据：{draft.rationale.categories}</p>
+                          <p className="text-[var(--ink-3)]">依据：{draft.rationale.categories}</p>
                         )}
                         <div className="flex flex-wrap items-center gap-2">
                           {draft.categories.map((cat) => (
                             <span
                               key={cat}
-                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs text-[#111827]"
+                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs text-[var(--ink-1)]"
                             >
                               <span>{cat}</span>
                               <button
@@ -593,7 +593,7 @@ export default function NewBrandPage() {
                                     categories: draft.categories.filter((c) => c !== cat),
                                   })
                                 }
-                                className="text-[#6b7487] hover:text-[#dc2626]"
+                                className="text-[var(--ink-3)] hover:text-[var(--down)]"
                               >
                                 <X className="h-3.5 w-3.5" strokeWidth={1.5} />
                               </button>
@@ -614,7 +614,7 @@ export default function NewBrandPage() {
                                 }
                               }}
                               placeholder="添加品类词"
-                              className="h-8 w-32 rounded-lg border border-black/[0.1] bg-white px-2.5 text-xs outline-none focus:border-[#0e6e7e]"
+                              className="h-8 w-32 rounded-lg border border-[var(--border-strong)] bg-white px-2.5 text-xs outline-none focus:border-[var(--accent)]"
                             />
                             <button
                               type="button"
@@ -626,7 +626,7 @@ export default function NewBrandPage() {
                                 });
                                 setNewCatInput("");
                               }}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.1] bg-[#f8fafc] text-[#4b5565] hover:bg-[#eceff4]"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] text-[var(--ink-2)] hover:bg-[var(--panel-2)]"
                             >
                               <Plus className="h-4 w-4" strokeWidth={1.5} />
                             </button>
@@ -636,14 +636,14 @@ export default function NewBrandPage() {
 
                       {/* Competitors */}
                       <div className="space-y-1.5">
-                        <div className="font-medium text-[#111827]">
-                          核心竞品 <span className="font-normal text-[#6b7487]">· 用于声量份额横向对比</span>
+                        <div className="font-medium text-[var(--ink-1)]">
+                          核心竞品 <span className="font-normal text-[var(--ink-3)]">· 用于声量份额横向对比</span>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           {draft.competitors.map((comp) => (
                             <span
                               key={comp}
-                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs text-[#111827]"
+                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs text-[var(--ink-1)]"
                             >
                               <span>{comp}</span>
                               <button
@@ -654,7 +654,7 @@ export default function NewBrandPage() {
                                     competitors: draft.competitors.filter((c) => c !== comp),
                                   })
                                 }
-                                className="text-[#6b7487] hover:text-[#dc2626]"
+                                className="text-[var(--ink-3)] hover:text-[var(--down)]"
                               >
                                 <X className="h-3.5 w-3.5" strokeWidth={1.5} />
                               </button>
@@ -675,7 +675,7 @@ export default function NewBrandPage() {
                                 }
                               }}
                               placeholder="添加竞品"
-                              className="h-8 w-32 rounded-lg border border-black/[0.1] bg-white px-2.5 text-xs outline-none focus:border-[#0e6e7e]"
+                              className="h-8 w-32 rounded-lg border border-[var(--border-strong)] bg-white px-2.5 text-xs outline-none focus:border-[var(--accent)]"
                             />
                             <button
                               type="button"
@@ -687,7 +687,7 @@ export default function NewBrandPage() {
                                 });
                                 setNewCompInput("");
                               }}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-black/[0.1] bg-[#f8fafc] text-[#4b5565] hover:bg-[#eceff4]"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] text-[var(--ink-2)] hover:bg-[var(--panel-2)]"
                             >
                               <Plus className="h-4 w-4" strokeWidth={1.5} />
                             </button>
@@ -697,28 +697,28 @@ export default function NewBrandPage() {
 
                       {/* Summary */}
                       <label className="block space-y-1.5">
-                        <span className="font-medium text-[#111827]">
-                          生意简介 <span className="font-normal text-[#6b7487]">· 决定监测问题的方向</span>
+                        <span className="font-medium text-[var(--ink-1)]">
+                          生意简介 <span className="font-normal text-[var(--ink-3)]">· 决定监测问题的方向</span>
                         </span>
                         <textarea
                           rows={3}
                           value={draft.summary}
                           onChange={(e) => setDraft({ ...draft, summary: e.target.value })}
                           placeholder="描述目标客群、主营产品与商业模式"
-                          className="w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-3 text-sm text-[#111827] outline-none focus:border-[#0e6e7e] focus:bg-white"
+                          className="w-full resize-none rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] p-3 text-sm text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-white"
                         />
-                        <div className="flex items-center gap-1.5 text-[11px] text-[#6b7487]">
+                        <div className="flex items-center gap-1.5 text-[11px] text-[var(--ink-3)]">
                           <ShieldAlert className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
                           <span>该段描述会随探测请求发往已启用的大模型，请勿填写身份证号或个人手机号</span>
                         </div>
                       </label>
 
-                      <div className="flex items-center justify-end gap-3 border-t border-black/[0.06] pt-4">
+                      <div className="flex items-center justify-end gap-3 border-t border-[var(--border)] pt-4">
                         <button
                           type="button"
                           disabled={!draft.name.trim()}
                           onClick={handleConfirmProfileToStep2}
-                          className="flex h-10 items-center gap-1.5 rounded-lg bg-[#0f172a] px-5 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#1e293b] disabled:opacity-40"
+                          className="flex h-10 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-5 text-xs font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-40"
                         >
                           <Check className="h-4 w-4" strokeWidth={1.75} />
                           <span>确认建档，进入第 2 步选监测问题</span>
@@ -730,19 +730,19 @@ export default function NewBrandPage() {
               </>
             ) : (
               /* STEP 2: Select Monitoring Prompts */
-              <div className="rounded-2xl border border-black/[0.08] bg-white p-6">
-                <div className="flex items-center justify-between border-b border-black/[0.06] pb-4">
+              <div className="rounded-2xl border border-[var(--border)] bg-white p-6">
+                <div className="flex items-center justify-between border-b border-[var(--border)] pb-4">
                   <div>
-                    <h2 className="text-base font-medium text-[#0f172a]">
+                    <h2 className="text-base font-medium text-[var(--ink-1)]">
                       选择首批 AI 监测问题（{suggestedPrompts.filter((p) => p.selected).length} 条已选）
                     </h2>
-                    <p className="mt-0.5 text-xs text-[#6b7487]">
+                    <p className="mt-0.5 text-xs text-[var(--ink-3)]">
                       覆盖品类推荐、场景痛点、对比评测与口碑避坑四象限，完成后立即开启多引擎探测
                     </p>
                   </div>
                   <button
                     onClick={() => setStep(1)}
-                    className="h-8 rounded-lg border border-black/[0.1] px-3 text-xs text-[#4b5565] hover:bg-[#f8fafc]"
+                    className="h-8 rounded-lg border border-[var(--border-strong)] px-3 text-xs text-[var(--ink-2)] hover:bg-[var(--panel-2)]"
                   >
                     返回修改档案
                   </button>
@@ -754,8 +754,8 @@ export default function NewBrandPage() {
                       key={idx}
                       className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors duration-150 ${
                         pmt.selected
-                          ? "border-[#0e6e7e]/40 bg-[#f3f8f9]"
-                          : "border-black/[0.08] bg-white"
+                          ? "border-[var(--accent)]/40 bg-[var(--accent-soft)]"
+                          : "border-[var(--border)] bg-white"
                       }`}
                     >
                       <label className="flex flex-1 cursor-pointer items-center gap-3">
@@ -769,21 +769,21 @@ export default function NewBrandPage() {
                               )
                             )
                           }
-                          className="h-4 w-4 accent-[#0e6e7e]"
+                          className="h-4 w-4 accent-[var(--accent)]"
                         />
-                        <span className="text-sm text-[#111827]">{pmt.text}</span>
+                        <span className="text-sm text-[var(--ink-1)]">{pmt.text}</span>
                       </label>
                       <div className="flex shrink-0 items-center gap-1.5">
                         {pmt.tier && (
-                          <span className="rounded bg-[#0f172a] px-1.5 py-0.5 text-[11px] text-white">
+                          <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 text-[11px] text-white">
                             {pmt.tier}
                           </span>
                         )}
-                        <span className="rounded bg-[#eaf3f4] px-2 py-0.5 text-[11px] font-medium text-[#0e6e7e]">
+                        <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
                           {pmt.intent}
                         </span>
                         {typeof pmt.heatScore === "number" && (
-                          <span className="w-8 text-right font-mono text-[11px] text-[#6b7487] tabular-nums">
+                          <span className="w-8 text-right font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
                             {pmt.heatScore}
                           </span>
                         )}
@@ -792,7 +792,7 @@ export default function NewBrandPage() {
                         onClick={() =>
                           setSuggestedPrompts((prev) => prev.filter((_, i) => i !== idx))
                         }
-                        className="text-[#94a3b8] hover:text-[#dc2626]"
+                        className="text-[var(--ink-3)] hover:text-[var(--down)]"
                       >
                         <Trash2 className="h-4 w-4" strokeWidth={1.5} />
                       </button>
@@ -805,7 +805,7 @@ export default function NewBrandPage() {
                   <select
                     value={customPromptIntent}
                     onChange={(e) => setCustomPromptIntent(e.target.value as PromptIntent)}
-                    className="h-9 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs text-[#111827] outline-none"
+                    className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs text-[var(--ink-1)] outline-none"
                   >
                     <option value="品类推荐">品类推荐</option>
                     <option value="场景痛点">场景痛点</option>
@@ -816,7 +816,7 @@ export default function NewBrandPage() {
                     value={customPromptText}
                     onChange={(e) => setCustomPromptText(e.target.value)}
                     placeholder="添加自定义消费者问句"
-                    className="h-9 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs text-[#111827] outline-none focus:border-[#0e6e7e] focus:bg-white"
+                    className="h-9 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-white"
                   />
                   <button
                     type="button"
@@ -828,16 +828,16 @@ export default function NewBrandPage() {
                       ]);
                       setCustomPromptText("");
                     }}
-                    className="h-9 rounded-lg border border-black/[0.1] bg-white px-3.5 text-xs font-medium text-[#111827] hover:bg-[#f8fafc]"
+                    className="h-9 rounded-lg border border-[var(--border-strong)] bg-white px-3.5 text-xs font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
                   >
                     添加问句
                   </button>
                 </div>
 
-                <div className="mt-6 flex justify-end border-t border-black/[0.06] pt-4">
+                <div className="mt-6 flex justify-end border-t border-[var(--border)] pt-4">
                   <button
                     onClick={handleFinishOnboarding}
-                    className="flex h-10 items-center gap-2 rounded-lg bg-[#0f172a] px-6 text-xs font-medium text-white hover:bg-[#1e293b]"
+                    className="flex h-10 items-center gap-2 rounded-lg bg-[var(--accent)] px-6 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
                   >
                     <span>完成建档，前往补齐「品牌事实卡」</span>
                   </button>

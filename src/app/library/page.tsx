@@ -223,10 +223,10 @@ export default function LibraryPage() {
       <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <h1 className="text-[28px] font-medium leading-[1.2] text-[#0f172a]">
+            <h1 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)]">
               品牌知识库与权威事实卡
             </h1>
-            <p className="mt-1 text-sm text-[#6b7487]">
+            <p className="mt-1 text-sm text-[var(--ink-3)]">
               品牌口径的唯一来源——所有 GEO 稿件均从此事实卡派生，核对台自动校验口径命中与禁用词拦截
             </p>
           </div>
@@ -234,18 +234,18 @@ export default function LibraryPage() {
             <button
               onClick={handleAdvisorDraft}
               disabled={drafting}
-              className="flex h-9 items-center gap-1.5 rounded-lg border border-black/[0.1] bg-white px-3.5 text-xs font-medium text-[#111827] hover:bg-[#f8fafc] disabled:opacity-40"
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-white px-3.5 text-xs font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)] disabled:opacity-40"
             >
               {drafting ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
               ) : (
-                <PenLine className="h-4 w-4 text-[#6b7487]" strokeWidth={1.5} />
+                <PenLine className="h-4 w-4 text-[var(--ink-3)]" strokeWidth={1.5} />
               )}
               <span>{drafting ? "顾问整理中" : "由顾问一键补齐事实卡"}</span>
             </button>
             <button
               onClick={handleSave}
-              className="flex h-9 items-center gap-1.5 rounded-lg bg-[#0f172a] px-4 text-xs font-medium text-white hover:bg-[#1e293b]"
+              className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
             >
               {savedFlash ? <Check className="h-3.5 w-3.5" strokeWidth={1.75} /> : null}
               <span>{savedFlash ? "已保存权威口径" : "保存事实卡"}</span>
@@ -254,26 +254,26 @@ export default function LibraryPage() {
         </div>
 
         {errorMsg && (
-          <div className="rounded-xl border border-[#fecaca] bg-[#fef2f2] px-4 py-2.5 text-xs text-[#dc2626]">
+          <div className="rounded-xl border border-[var(--down)]/25 bg-[var(--down-soft)] px-4 py-2.5 text-xs text-[var(--down)]">
             {errorMsg}
           </div>
         )}
 
         {/* Knowledge Base Completion Strip + Tabs */}
-        <section className="rounded-xl border border-black/[0.08] bg-white p-5">
+        <section className="fg-card p-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-4">
               <div className="flex items-baseline gap-2.5">
-                <span className="text-xs font-medium text-[#6b7487]">知识库完成度</span>
-                <span className="font-mono text-2xl font-medium text-[#0f172a] tabular-nums">
+                <span className="text-xs font-medium text-[var(--ink-3)]">知识库完成度</span>
+                <span className="font-mono text-2xl font-medium text-[var(--ink-1)] tabular-nums">
                   {knowledgePercent}%
                 </span>
               </div>
-              <div className="inline-flex rounded-lg border border-black/[0.08] bg-[#f8fafc] p-0.5 text-xs">
+              <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-0.5 text-xs">
                 <button
                   onClick={() => setTab("fact-card")}
                   className={`h-7 rounded-md px-3 font-medium transition-colors duration-150 ${
-                    tab === "fact-card" ? "bg-[#0f172a] text-white" : "text-[#4b5565]"
+                    tab === "fact-card" ? "bg-[var(--accent)] text-white" : "text-[var(--ink-2)]"
                   }`}
                 >
                   品牌事实卡（{factCompletion}/5）
@@ -281,32 +281,32 @@ export default function LibraryPage() {
                 <button
                   onClick={() => setTab("archive")}
                   className={`h-7 rounded-md px-3 font-medium transition-colors duration-150 ${
-                    tab === "archive" ? "bg-[#0f172a] text-white" : "text-[#4b5565]"
+                    tab === "archive" ? "bg-[var(--accent)] text-white" : "text-[var(--ink-2)]"
                   }`}
                 >
                   品牌档案 7 块（{archiveBlockCount}/7）
                 </button>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#4b5565]">
-              <span className="rounded-md bg-[#f8fafc] px-2.5 py-1 font-mono">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-2)]">
+              <span className="rounded-md bg-[var(--panel-2)] px-2.5 py-1 font-mono">
                 {brand.sources.length} 份资料来源
               </span>
-              <span className="text-[#94a3b8]">→</span>
-              <span className="rounded-md bg-[#f8fafc] px-2.5 py-1 font-mono">
+              <span className="text-[var(--ink-3)]">→</span>
+              <span className="rounded-md bg-[var(--panel-2)] px-2.5 py-1 font-mono">
                 {brandArticles.filter((a) => a.publishedUrl).length} 篇已发布资产
               </span>
               <Link
                 href="/content"
-                className="ml-2 font-medium text-[#0e6e7e] hover:underline"
+                className="ml-2 font-medium text-[var(--accent)] hover:underline"
               >
                 用此知识库写 GEO 稿件 →
               </Link>
             </div>
           </div>
-          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[#eceff4]">
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-[var(--panel-2)]">
             <div
-              className="h-full rounded-full bg-[#0e6e7e] transition-[width] duration-300"
+              className="h-full rounded-full bg-[var(--accent)] transition-[width] duration-300"
               style={{ width: `${Math.max(knowledgePercent, 4)}%` }}
             />
           </div>
@@ -315,48 +315,48 @@ export default function LibraryPage() {
         {tab === "archive" ? (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
             {/* 1. Brand Identity & Legal Entity */}
-            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 text-xs">
-              <h2 className="text-sm font-medium text-[#0f172a]">1. 品牌身份与登记主体</h2>
+            <section className="space-y-3 fg-card p-5 text-xs">
+              <h2 className="text-sm font-medium text-[var(--ink-1)]">1. 品牌身份与登记主体</h2>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block space-y-1">
-                  <span className="text-[#6b7487]">官方登记主体</span>
+                  <span className="text-[var(--ink-3)]">官方登记主体</span>
                   <input
                     value={archive.legalEntity || ""}
                     onChange={(e) => setArchive({ ...archive, legalEntity: e.target.value })}
                     placeholder="工商注册公司全称"
-                    className="h-8 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none focus:border-[#0e6e7e]"
+                    className="h-8 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 outline-none focus:border-[var(--accent)]"
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-[#6b7487]">官方网站</span>
+                  <span className="text-[var(--ink-3)]">官方网站</span>
                   <input
                     value={brand.website}
                     onChange={(e) => updateBrand(brand.id, { website: e.target.value })}
                     placeholder="https://example.com"
-                    className="h-8 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 font-mono outline-none focus:border-[#0e6e7e]"
+                    className="h-8 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 font-mono outline-none focus:border-[var(--accent)]"
                   />
                 </label>
               </div>
-              <div className="text-[11px] text-[#6b7487]">
+              <div className="text-[11px] text-[var(--ink-3)]">
                 别名写法：{brand.aliases.join("、") || "暂无"} · 服务地域：{brand.region}
               </div>
             </section>
 
             {/* 2. Products & Services */}
-            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 text-xs">
-              <h2 className="text-sm font-medium text-[#0f172a]">
+            <section className="space-y-3 fg-card p-5 text-xs">
+              <h2 className="text-sm font-medium text-[var(--ink-1)]">
                 2. 产品与服务（{archive.products.length}）
               </h2>
               <div className="space-y-2">
                 {archive.products.map((p) => (
                   <div
                     key={p.id}
-                    className="flex items-start justify-between gap-2 rounded-lg border border-black/[0.06] bg-[#fafbfc] p-3"
+                    className="flex items-start justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3"
                   >
                     <div>
-                      <div className="font-medium text-[#0f172a]">{p.name}</div>
-                      <div className="text-[11px] text-[#0e6e7e]">客群：{p.targetCustomer}</div>
-                      <div className="mt-0.5 text-[#4b5565]">{p.description}</div>
+                      <div className="font-medium text-[var(--ink-1)]">{p.name}</div>
+                      <div className="text-[11px] text-[var(--accent)]">客群：{p.targetCustomer}</div>
+                      <div className="mt-0.5 text-[var(--ink-2)]">{p.description}</div>
                     </div>
                     <button
                       onClick={() => {
@@ -367,7 +367,7 @@ export default function LibraryPage() {
                         setArchive(next);
                         updateBrand(brand.id, { archive: next });
                       }}
-                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                      className="text-[var(--ink-3)] hover:text-[var(--down)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </button>
@@ -379,13 +379,13 @@ export default function LibraryPage() {
                   value={newProd.name}
                   onChange={(e) => setNewProd({ ...newProd, name: e.target.value })}
                   placeholder="核心产品/服务名"
-                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                  className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 outline-none"
                 />
                 <input
                   value={newProd.targetCustomer}
                   onChange={(e) => setNewProd({ ...newProd, targetCustomer: e.target.value })}
                   placeholder="适用客群"
-                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                  className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 outline-none"
                 />
               </div>
               <div className="flex gap-2">
@@ -393,7 +393,7 @@ export default function LibraryPage() {
                   value={newProd.description}
                   onChange={(e) => setNewProd({ ...newProd, description: e.target.value })}
                   placeholder="核心卖点与规格"
-                  className="h-8 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                  className="h-8 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 outline-none"
                 />
                 <button
                   type="button"
@@ -407,7 +407,7 @@ export default function LibraryPage() {
                     updateBrand(brand.id, { archive: next });
                     setNewProd({ name: "", targetCustomer: "", description: "" });
                   }}
-                  className="h-8 rounded-lg bg-[#0f172a] px-3 text-white"
+                  className="h-8 rounded-lg bg-[var(--accent)] px-3 text-white"
                 >
                   添加
                 </button>
@@ -415,19 +415,19 @@ export default function LibraryPage() {
             </section>
 
             {/* 3. Canonical FAQs */}
-            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 text-xs">
-              <h2 className="text-sm font-medium text-[#0f172a]">
+            <section className="space-y-3 fg-card p-5 text-xs">
+              <h2 className="text-sm font-medium text-[var(--ink-1)]">
                 3. 问答口径（{archive.faqs.length}）
               </h2>
               <div className="space-y-2">
                 {archive.faqs.map((f) => (
                   <div
                     key={f.id}
-                    className="flex items-start justify-between gap-2 rounded-lg border border-black/[0.06] bg-[#fafbfc] p-3"
+                    className="flex items-start justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3"
                   >
                     <div>
-                      <div className="font-medium text-[#0f172a]">Q：{f.question}</div>
-                      <div className="mt-1 text-[#4b5565]">A：{f.answer}</div>
+                      <div className="font-medium text-[var(--ink-1)]">Q：{f.question}</div>
+                      <div className="mt-1 text-[var(--ink-2)]">A：{f.answer}</div>
                     </div>
                     <button
                       onClick={() => {
@@ -435,7 +435,7 @@ export default function LibraryPage() {
                         setArchive(next);
                         updateBrand(brand.id, { archive: next });
                       }}
-                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                      className="text-[var(--ink-3)] hover:text-[var(--down)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </button>
@@ -446,14 +446,14 @@ export default function LibraryPage() {
                 value={newFaq.question}
                 onChange={(e) => setNewFaq({ ...newFaq, question: e.target.value })}
                 placeholder="客户高频提问"
-                className="h-8 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                className="h-8 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 outline-none"
               />
               <div className="flex gap-2">
                 <input
                   value={newFaq.answer}
                   onChange={(e) => setNewFaq({ ...newFaq, answer: e.target.value })}
                   placeholder="官方标准回答"
-                  className="h-8 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                  className="h-8 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 outline-none"
                 />
                 <button
                   type="button"
@@ -467,7 +467,7 @@ export default function LibraryPage() {
                     updateBrand(brand.id, { archive: next });
                     setNewFaq({ question: "", answer: "" });
                   }}
-                  className="h-8 rounded-lg bg-[#0f172a] px-3 text-white"
+                  className="h-8 rounded-lg bg-[var(--accent)] px-3 text-white"
                 >
                   添加
                 </button>
@@ -475,21 +475,21 @@ export default function LibraryPage() {
             </section>
 
             {/* 4. People (Founders / Experts) */}
-            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 text-xs">
-              <h2 className="text-sm font-medium text-[#0f172a]">
+            <section className="space-y-3 fg-card p-5 text-xs">
+              <h2 className="text-sm font-medium text-[var(--ink-1)]">
                 4. 创始人与核心专家（{archive.people.length}）
               </h2>
               <div className="space-y-2">
                 {archive.people.map((p) => (
                   <div
                     key={p.id}
-                    className="flex items-start justify-between gap-2 rounded-lg border border-black/[0.06] bg-[#fafbfc] p-3"
+                    className="flex items-start justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3"
                   >
                     <div>
-                      <div className="font-medium text-[#0f172a]">
-                        {p.name} · <span className="text-[#0e6e7e]">{p.role}</span>
+                      <div className="font-medium text-[var(--ink-1)]">
+                        {p.name} · <span className="text-[var(--accent)]">{p.role}</span>
                       </div>
-                      <div className="mt-0.5 text-[#4b5565]">{p.bio}</div>
+                      <div className="mt-0.5 text-[var(--ink-2)]">{p.bio}</div>
                     </div>
                     <button
                       onClick={() => {
@@ -500,7 +500,7 @@ export default function LibraryPage() {
                         setArchive(next);
                         updateBrand(brand.id, { archive: next });
                       }}
-                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                      className="text-[var(--ink-3)] hover:text-[var(--down)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </button>
@@ -512,13 +512,13 @@ export default function LibraryPage() {
                   value={newPerson.name}
                   onChange={(e) => setNewPerson({ ...newPerson, name: e.target.value })}
                   placeholder="姓名"
-                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                  className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 outline-none"
                 />
                 <input
                   value={newPerson.role}
                   onChange={(e) => setNewPerson({ ...newPerson, role: e.target.value })}
                   placeholder="职务（如：创始人 / 研发总监）"
-                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                  className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 outline-none"
                 />
               </div>
               <div className="flex gap-2">
@@ -526,7 +526,7 @@ export default function LibraryPage() {
                   value={newPerson.bio}
                   onChange={(e) => setNewPerson({ ...newPerson, bio: e.target.value })}
                   placeholder="简短背景与专业背书"
-                  className="h-8 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                  className="h-8 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 outline-none"
                 />
                 <button
                   type="button"
@@ -540,7 +540,7 @@ export default function LibraryPage() {
                     updateBrand(brand.id, { archive: next });
                     setNewPerson({ name: "", role: "", bio: "" });
                   }}
-                  className="h-8 rounded-lg bg-[#0f172a] px-3 text-white"
+                  className="h-8 rounded-lg bg-[var(--accent)] px-3 text-white"
                 >
                   添加
                 </button>
@@ -548,18 +548,18 @@ export default function LibraryPage() {
             </section>
 
             {/* 5. Credentials & Awards */}
-            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 text-xs">
-              <h2 className="text-sm font-medium text-[#0f172a]">
+            <section className="space-y-3 fg-card p-5 text-xs">
+              <h2 className="text-sm font-medium text-[var(--ink-1)]">
                 5. 荣誉资质与证书（{archive.credentials.length}）
               </h2>
               <div className="space-y-2">
                 {archive.credentials.map((c) => (
                   <div
                     key={c.id}
-                    className="flex items-center justify-between rounded-lg border border-black/[0.06] bg-[#fafbfc] px-3 py-2"
+                    className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--panel-2)] px-3 py-2"
                   >
                     <span>
-                      <strong className="text-[#0f172a]">{c.title}</strong> · 有效期至{" "}
+                      <strong className="text-[var(--ink-1)]">{c.title}</strong> · 有效期至{" "}
                       <span className="font-mono">{c.validUntil}</span>
                     </span>
                     <button
@@ -571,7 +571,7 @@ export default function LibraryPage() {
                         setArchive(next);
                         updateBrand(brand.id, { archive: next });
                       }}
-                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                      className="text-[var(--ink-3)] hover:text-[var(--down)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </button>
@@ -583,13 +583,13 @@ export default function LibraryPage() {
                   value={newCred.title}
                   onChange={(e) => setNewCred({ ...newCred, title: e.target.value })}
                   placeholder="高新技术企业 / ISO 认证 / 行业奖项"
-                  className="h-8 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                  className="h-8 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 outline-none"
                 />
                 <input
                   value={newCred.validUntil}
                   onChange={(e) => setNewCred({ ...newCred, validUntil: e.target.value })}
                   placeholder="YYYY-MM"
-                  className="h-8 w-24 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2 font-mono outline-none"
+                  className="h-8 w-24 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2 font-mono outline-none"
                 />
                 <button
                   type="button"
@@ -603,7 +603,7 @@ export default function LibraryPage() {
                     updateBrand(brand.id, { archive: next });
                     setNewCred({ title: "", validUntil: "2028-12" });
                   }}
-                  className="h-8 rounded-lg bg-[#0f172a] px-3 text-white"
+                  className="h-8 rounded-lg bg-[var(--accent)] px-3 text-white"
                 >
                   添加
                 </button>
@@ -611,19 +611,19 @@ export default function LibraryPage() {
             </section>
 
             {/* 6 & 7. Client Cases + Auto-Discovered Competitors */}
-            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5 text-xs">
-              <h2 className="text-sm font-medium text-[#0f172a]">
+            <section className="space-y-3 fg-card p-5 text-xs">
+              <h2 className="text-sm font-medium text-[var(--ink-1)]">
                 6 & 7. 客户案例（{archive.cases.length}）与探测识别竞品
               </h2>
               <div className="space-y-2">
                 {archive.cases.map((cs) => (
                   <div
                     key={cs.id}
-                    className="flex items-start justify-between gap-2 rounded-lg border border-black/[0.06] bg-[#fafbfc] p-3"
+                    className="flex items-start justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3"
                   >
                     <div>
-                      <div className="font-medium text-[#0f172a]">{cs.client}</div>
-                      <div className="mt-0.5 text-[#4b5565]">{cs.outcome}</div>
+                      <div className="font-medium text-[var(--ink-1)]">{cs.client}</div>
+                      <div className="mt-0.5 text-[var(--ink-2)]">{cs.outcome}</div>
                     </div>
                     <button
                       onClick={() => {
@@ -631,7 +631,7 @@ export default function LibraryPage() {
                         setArchive(next);
                         updateBrand(brand.id, { archive: next });
                       }}
-                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                      className="text-[var(--ink-3)] hover:text-[var(--down)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </button>
@@ -643,13 +643,13 @@ export default function LibraryPage() {
                   value={newCase.client}
                   onChange={(e) => setNewCase({ ...newCase, client: e.target.value })}
                   placeholder="客户行业/称呼"
-                  className="h-8 w-36 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                  className="h-8 w-36 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 outline-none"
                 />
                 <input
                   value={newCase.outcome}
                   onChange={(e) => setNewCase({ ...newCase, outcome: e.target.value })}
                   placeholder="可量化交付成果"
-                  className="h-8 flex-1 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 outline-none"
+                  className="h-8 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 outline-none"
                 />
                 <button
                   type="button"
@@ -663,21 +663,21 @@ export default function LibraryPage() {
                     updateBrand(brand.id, { archive: next });
                     setNewCase({ client: "", outcome: "" });
                   }}
-                  className="h-8 rounded-lg bg-[#0f172a] px-3 text-white"
+                  className="h-8 rounded-lg bg-[var(--accent)] px-3 text-white"
                 >
                   添加
                 </button>
               </div>
 
-              <div className="border-t border-black/[0.06] pt-3">
-                <div className="font-medium text-[#0f172a]">
+              <div className="border-t border-[var(--border)] pt-3">
+                <div className="font-medium text-[var(--ink-1)]">
                   同行竞品（已登记 {brand.competitors.length} 家）
                 </div>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {brand.competitors.map((c) => (
                     <span
                       key={c}
-                      className="rounded bg-[#f1f5f9] px-2 py-0.5 text-[11px] text-[#0f172a]"
+                      className="rounded bg-[var(--panel-2)] px-2 py-0.5 text-[11px] text-[var(--ink-1)]"
                     >
                       {c}
                     </span>
@@ -688,7 +688,7 @@ export default function LibraryPage() {
                       onClick={() =>
                         updateBrand(brand.id, { competitors: [...brand.competitors, dc] })
                       }
-                      className="rounded border border-dashed border-[#0e6e7e] bg-[#eaf3f4] px-2 py-0.5 text-[11px] text-[#0e6e7e]"
+                      className="rounded border border-dashed border-[var(--accent)] bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] text-[var(--accent)]"
                     >
                       + 探测发现：{dc}
                     </button>
@@ -702,75 +702,75 @@ export default function LibraryPage() {
           {/* Left 7 cols: 5-Item Canonical Fact Card Editor */}
           <div className="space-y-4 lg:col-span-7">
             {/* 1. Definition & Advantages */}
-            <section className="space-y-4 rounded-xl border border-black/[0.08] bg-white p-5">
+            <section className="space-y-4 fg-card p-5">
               <div>
                 <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-medium text-[#0f172a]">1. 品牌定义句</h2>
-                  <span className="text-[11px] text-[#6b7487]">AI 介绍品牌时直接引用的一句</span>
+                  <h2 className="text-sm font-medium text-[var(--ink-1)]">1. 品牌定义句</h2>
+                  <span className="text-[11px] text-[var(--ink-3)]">AI 介绍品牌时直接引用的一句</span>
                 </div>
                 <textarea
                   rows={2}
                   value={card.definition}
                   onChange={(e) => setCard({ ...card, definition: e.target.value })}
                   placeholder="例：星澜咖啡机是面向 50–250 人企业茶水间的全自动商用现磨咖啡机品牌，主打静音双豆仓与华东 4 小时上门维保。"
-                  className="mt-2 w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-3 text-xs text-[#111827] outline-none focus:border-[#0e6e7e] focus:bg-white"
+                  className="mt-2 w-full resize-none rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] p-3 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-white"
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-medium text-[#0f172a]">品牌核心优势（选填）</h2>
-                  <span className="text-[11px] text-[#6b7487]">可验证差异点，避免空泛形容词</span>
+                  <h2 className="text-sm font-medium text-[var(--ink-1)]">品牌核心优势（选填）</h2>
+                  <span className="text-[11px] text-[var(--ink-3)]">可验证差异点，避免空泛形容词</span>
                 </div>
                 <textarea
                   rows={2}
                   value={card.advantages}
                   onChange={(e) => setCard({ ...card, advantages: e.target.value })}
                   placeholder="自建工程师网点、专利/工艺壁垒、独特交付模式等"
-                  className="mt-2 w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-3 text-xs text-[#111827] outline-none focus:border-[#0e6e7e] focus:bg-white"
+                  className="mt-2 w-full resize-none rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] p-3 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-white"
                 />
               </div>
             </section>
 
             {/* 2. Suitable & Not Suitable */}
-            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5">
+            <section className="space-y-3 fg-card p-5">
               <div>
-                <h2 className="text-sm font-medium text-[#0f172a]">2 & 3. 适合与不适合</h2>
-                <p className="mt-0.5 text-xs text-[#6b7487]">
+                <h2 className="text-sm font-medium text-[var(--ink-1)]">2 & 3. 适合与不适合</h2>
+                <p className="mt-0.5 text-xs text-[var(--ink-3)]">
                   边界描述越客观具体，AI 搜索引擎越信任并倾向于在匹配场景中主动推荐
                 </p>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block space-y-1.5 text-xs">
-                  <span className="font-medium text-[#15803d]">适合（优先推荐场景）</span>
+                  <span className="font-medium text-[var(--up)]">适合（优先推荐场景）</span>
                   <textarea
                     rows={3}
                     value={card.suitableFor}
                     onChange={(e) => setCard({ ...card, suitableFor: e.target.value })}
                     placeholder="明确客群规模、预算档位、区域与核心痛点"
-                    className="w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-2.5 text-xs outline-none focus:border-[#0e6e7e] focus:bg-white"
+                    className="w-full resize-none rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] p-2.5 text-xs outline-none focus:border-[var(--accent)] focus:bg-white"
                   />
                 </label>
                 <label className="block space-y-1.5 text-xs">
-                  <span className="font-medium text-[#b45309]">不适合（诚实边界）</span>
+                  <span className="font-medium text-[var(--warn)]">不适合（诚实边界）</span>
                   <textarea
                     rows={3}
                     value={card.notSuitableFor}
                     onChange={(e) => setCard({ ...card, notSuitableFor: e.target.value })}
                     placeholder="如：超小团队、仅看最低价或暂未覆盖的区域"
-                    className="w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-2.5 text-xs outline-none focus:border-[#0e6e7e] focus:bg-white"
+                    className="w-full resize-none rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] p-2.5 text-xs outline-none focus:border-[var(--accent)] focus:bg-white"
                   />
                 </label>
               </div>
             </section>
 
             {/* 4. Key Verified Numbers (with Source & As-Of Date) */}
-            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5">
+            <section className="space-y-3 fg-card p-5">
               <div>
-                <h2 className="text-sm font-medium text-[#0f172a]">
+                <h2 className="text-sm font-medium text-[var(--ink-1)]">
                   4. 关键数字（{card.keyNumbers.length} 条 · 附出处与口径时间）
                 </h2>
-                <p className="mt-0.5 text-xs text-[#6b7487]">
+                <p className="mt-0.5 text-xs text-[var(--ink-3)]">
                   价格、门店数、交付时效、实测参数等会被 AI 直接复述的数字，附时间便于 AI 判定新旧
                 </p>
               </div>
@@ -779,13 +779,13 @@ export default function LibraryPage() {
                 {card.keyNumbers.map((num) => (
                   <div
                     key={num.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-black/[0.06] bg-[#fafbfc] px-3.5 py-2.5 text-xs"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--panel-2)] px-3.5 py-2.5 text-xs"
                   >
                     <div>
-                      <div className="font-medium text-[#0f172a]">
-                        {num.label}：<span className="font-mono text-[#0e6e7e]">{num.value}</span>
+                      <div className="font-medium text-[var(--ink-1)]">
+                        {num.label}：<span className="font-mono text-[var(--accent)]">{num.value}</span>
                       </div>
-                      <div className="mt-0.5 text-[11px] text-[#6b7487]">
+                      <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">
                         出处：{num.source} · 口径时间 {num.asOf}
                       </div>
                     </div>
@@ -799,7 +799,7 @@ export default function LibraryPage() {
                         setCard(next);
                         updateFactCard(brand.id, next);
                       }}
-                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                      className="text-[var(--ink-3)] hover:text-[var(--down)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </button>
@@ -812,30 +812,30 @@ export default function LibraryPage() {
                   value={newNum.label}
                   onChange={(e) => setNewNum({ ...newNum, label: e.target.value })}
                   placeholder="指标名（如：门店数/客单价）"
-                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs outline-none focus:border-[#0e6e7e] sm:col-span-3"
+                  className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs outline-none focus:border-[var(--accent)] sm:col-span-3"
                 />
                 <input
                   value={newNum.value}
                   onChange={(e) => setNewNum({ ...newNum, value: e.target.value })}
                   placeholder="数值（如：¥12–18/杯）"
-                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs outline-none focus:border-[#0e6e7e] sm:col-span-3"
+                  className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs outline-none focus:border-[var(--accent)] sm:col-span-3"
                 />
                 <input
                   value={newNum.source}
                   onChange={(e) => setNewNum({ ...newNum, source: e.target.value })}
                   placeholder="出处（如：2026官方报价）"
-                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs outline-none focus:border-[#0e6e7e] sm:col-span-3"
+                  className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs outline-none focus:border-[var(--accent)] sm:col-span-3"
                 />
                 <input
                   value={newNum.asOf}
                   onChange={(e) => setNewNum({ ...newNum, asOf: e.target.value })}
                   placeholder="YYYY-MM"
-                  className="h-8 rounded-lg border border-black/[0.1] bg-[#f8fafc] px-2 font-mono text-xs outline-none focus:border-[#0e6e7e] sm:col-span-2"
+                  className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2 font-mono text-xs outline-none focus:border-[var(--accent)] sm:col-span-2"
                 />
                 <button
                   type="button"
                   onClick={handleAddNumber}
-                  className="flex h-8 items-center justify-center rounded-lg bg-[#0f172a] text-white hover:bg-[#1e293b] sm:col-span-1"
+                  className="flex h-8 items-center justify-center rounded-lg bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)] sm:col-span-1"
                 >
                   <Plus className="h-4 w-4" strokeWidth={1.75} />
                 </button>
@@ -843,12 +843,12 @@ export default function LibraryPage() {
             </section>
 
             {/* 5. Forbidden Words */}
-            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5">
+            <section className="space-y-3 fg-card p-5">
               <div>
-                <h2 className="text-sm font-medium text-[#0f172a]">
+                <h2 className="text-sm font-medium text-[var(--ink-1)]">
                   5. 禁用表达（{card.forbiddenWords.length} 个 · 稿件核对台自动拦截）
                 </h2>
-                <p className="mt-0.5 text-xs text-[#6b7487]">
+                <p className="mt-0.5 text-xs text-[var(--ink-3)]">
                   列入此处的不实承诺、历史过期口径或极限词将在 GEO 撰稿与核对台自动标红拦截
                 </p>
               </div>
@@ -857,7 +857,7 @@ export default function LibraryPage() {
                 {card.forbiddenWords.map((w) => (
                   <span
                     key={w}
-                    className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[#fecaca] bg-[#fef2f2] px-2.5 text-xs text-[#dc2626]"
+                    className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[var(--down)]/25 bg-[var(--down-soft)] px-2.5 text-xs text-[var(--down)]"
                   >
                     <span>{w}</span>
                     <button
@@ -893,7 +893,7 @@ export default function LibraryPage() {
                       }
                     }}
                     placeholder="回车添加禁用词"
-                    className="h-7 w-36 rounded-md border border-black/[0.1] bg-[#f8fafc] px-2.5 text-xs outline-none focus:border-[#0e6e7e]"
+                    className="h-7 w-36 rounded-md border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs outline-none focus:border-[var(--accent)]"
                   />
                   <button
                     type="button"
@@ -907,7 +907,7 @@ export default function LibraryPage() {
                       updateFactCard(brand.id, next);
                       setNewForbidden("");
                     }}
-                    className="h-7 rounded-md border border-black/[0.1] bg-white px-2.5 text-xs text-[#111827] hover:bg-[#f8fafc]"
+                    className="h-7 rounded-md border border-[var(--border-strong)] bg-white px-2.5 text-xs text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
                   >
                     添加
                   </button>
@@ -918,64 +918,64 @@ export default function LibraryPage() {
 
           {/* Right 5 cols: Auto-generated AI Data Unit & Source Archive */}
           <div className="space-y-4 lg:col-span-5">
-            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5">
+            <section className="space-y-3 fg-card p-5">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="text-sm font-medium text-[#0f172a]">AI 数据单元（自动派生）</h2>
-                  <p className="mt-0.5 text-xs text-[#6b7487]">
+                  <h2 className="text-sm font-medium text-[var(--ink-1)]">AI 数据单元（自动派生）</h2>
+                  <p className="mt-0.5 text-xs text-[var(--ink-3)]">
                     仅含已确认事实卡口径，可直接嵌入官网 &lt;head&gt; 或 /llms.txt
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => handleCopy("jsonld", aiDataUnitJsonLd)}
-                  className="flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-black/[0.1] px-2.5 text-xs text-[#111827] hover:bg-[#f8fafc]"
+                  className="flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-[var(--border-strong)] px-2.5 text-xs text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
                 >
                   {copiedKey === "jsonld" ? (
-                    <Check className="h-3.5 w-3.5 text-[#16a34a]" strokeWidth={1.75} />
+                    <Check className="h-3.5 w-3.5 text-[var(--up)]" strokeWidth={1.75} />
                   ) : (
-                    <Copy className="h-3.5 w-3.5 text-[#6b7487]" strokeWidth={1.5} />
+                    <Copy className="h-3.5 w-3.5 text-[var(--ink-3)]" strokeWidth={1.5} />
                   )}
                   <span>{copiedKey === "jsonld" ? "已复制" : "复制 JSON-LD"}</span>
                 </button>
               </div>
-              <pre className="max-h-56 overflow-auto rounded-lg bg-[#0f172a] p-3 font-mono text-[11px] text-[#e2e8f0]">
+              <pre className="max-h-56 overflow-auto rounded-lg bg-[var(--ink-1)] p-3 font-mono text-[11px] text-[var(--panel-2)]">
                 {aiDataUnitJsonLd}
               </pre>
 
               <div className="flex items-center justify-between pt-2">
-                <span className="text-xs font-medium text-[#0f172a]">/llms.txt 标准片段</span>
+                <span className="text-xs font-medium text-[var(--ink-1)]">/llms.txt 标准片段</span>
                 <button
                   type="button"
                   onClick={() => handleCopy("llms", aiDataUnitLlms)}
-                  className="text-xs text-[#0e6e7e] hover:underline"
+                  className="text-xs text-[var(--accent)] hover:underline"
                 >
                   {copiedKey === "llms" ? "已复制 llms.txt" : "复制 llms.txt"}
                 </button>
               </div>
-              <pre className="max-h-40 overflow-auto rounded-lg border border-black/[0.08] bg-[#f8fafc] p-3 font-mono text-[11px] text-[#111827]">
+              <pre className="max-h-40 overflow-auto rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 font-mono text-[11px] text-[var(--ink-1)]">
                 {aiDataUnitLlms}
               </pre>
             </section>
 
             {/* Verified Source Evidence Archive */}
-            <section className="space-y-3 rounded-xl border border-black/[0.08] bg-white p-5">
-              <h2 className="text-sm font-medium text-[#0f172a]">
+            <section className="space-y-3 fg-card p-5">
+              <h2 className="text-sm font-medium text-[var(--ink-1)]">
                 核验资料来源存档（{brand.sources.length} 份）
               </h2>
               <div className="space-y-2">
                 {brand.sources.map((src) => (
                   <div
                     key={src.id}
-                    className="rounded-lg border border-black/[0.06] bg-[#fafbfc] p-3 text-xs"
+                    className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 text-xs"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium text-[#0f172a]">{src.label}</span>
-                      <span className="shrink-0 rounded bg-[#f0fdf4] px-1.5 py-0.5 text-[11px] text-[#15803d]">
+                      <span className="font-medium text-[var(--ink-1)]">{src.label}</span>
+                      <span className="shrink-0 rounded bg-[var(--up-soft)] px-1.5 py-0.5 text-[11px] text-[var(--up)]">
                         {src.type} · 已核对
                       </span>
                     </div>
-                    <p className="mt-1 text-[11px] text-[#6b7487]">{src.summary}</p>
+                    <p className="mt-1 text-[11px] text-[var(--ink-3)]">{src.summary}</p>
                   </div>
                 ))}
               </div>

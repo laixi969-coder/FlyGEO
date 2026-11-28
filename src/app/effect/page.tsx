@@ -195,62 +195,62 @@ export default function EffectPage() {
     <GeoShell>
       <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
         <div>
-          <h1 className="text-[28px] font-medium leading-[1.2] text-[#0f172a]">
+          <h1 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)]">
             稿件效果验证与月度复盘 SOP
           </h1>
-          <p className="mt-1 text-sm text-[#6b7487]">
+          <p className="mt-1 text-sm text-[var(--ink-3)]">
             为每一篇已发布回填链接的 GEO 稿件执行定向复测，对比发稿前后排名与引用源，形成完整商业闭环
           </p>
         </div>
 
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <div className="rounded-xl border border-black/[0.08] bg-white p-4">
-            <div className="text-xs text-[#6b7487]">累计 GEO 稿件</div>
-            <div className="mt-1.5 font-mono text-2xl font-medium text-[#0f172a] tabular-nums">
+          <div className="fg-card p-4">
+            <div className="text-xs text-[var(--ink-3)]">累计 GEO 稿件</div>
+            <div className="mt-1.5 font-mono text-2xl font-medium text-[var(--ink-1)] tabular-nums">
               {stats.totalArticles}
             </div>
           </div>
-          <div className="rounded-xl border border-black/[0.08] bg-white p-4">
-            <div className="text-xs text-[#6b7487]">已发布并回填链接</div>
-            <div className="mt-1.5 font-mono text-2xl font-medium text-[#0e6e7e] tabular-nums">
+          <div className="fg-card p-4">
+            <div className="text-xs text-[var(--ink-3)]">已发布并回填链接</div>
+            <div className="mt-1.5 font-mono text-2xl font-medium text-[var(--accent)] tabular-nums">
               {stats.publishedCount}
             </div>
           </div>
-          <div className="rounded-xl border border-black/[0.08] bg-white p-4">
-            <div className="text-xs text-[#6b7487]">已完成效果复测</div>
-            <div className="mt-1.5 font-mono text-2xl font-medium text-[#0f172a] tabular-nums">
+          <div className="fg-card p-4">
+            <div className="text-xs text-[var(--ink-3)]">已完成效果复测</div>
+            <div className="mt-1.5 font-mono text-2xl font-medium text-[var(--ink-1)] tabular-nums">
               {stats.verifiedCount}
             </div>
           </div>
-          <div className="rounded-xl border border-black/[0.08] bg-white p-4">
-            <div className="text-xs text-[#6b7487]">验证被引用 / 排名提升</div>
-            <div className="mt-1.5 font-mono text-2xl font-medium text-[#16a34a] tabular-nums">
+          <div className="fg-card p-4">
+            <div className="text-xs text-[var(--ink-3)]">验证被引用 / 排名提升</div>
+            <div className="mt-1.5 font-mono text-2xl font-medium text-[var(--up)] tabular-nums">
               {stats.winCount}
             </div>
           </div>
         </div>
 
         {errorMsg && (
-          <div className="rounded-xl border border-[#fecaca] bg-[#fef2f2] px-4 py-2.5 text-xs text-[#dc2626]">
+          <div className="rounded-xl border border-[var(--down)]/25 bg-[var(--down-soft)] px-4 py-2.5 text-xs text-[var(--down)]">
             {errorMsg}
           </div>
         )}
 
         {/* Protocol Comparability Guard + Human-Verified Error Queue */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <section className="rounded-xl border border-black/[0.08] bg-white p-5 text-xs lg:col-span-7">
+          <section className="fg-card p-5 text-xs lg:col-span-7">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 font-medium text-[#0f172a]">
-                <ShieldCheck className="h-4 w-4 text-[#0e6e7e]" strokeWidth={1.5} />
+              <div className="flex items-center gap-2 font-medium text-[var(--ink-1)]">
+                <ShieldCheck className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.5} />
                 <span>评测条件可比性校验（防止假阳性复盘）</span>
               </div>
               {roundComparison.ready && (
                 <span
                   className={`rounded px-2 py-0.5 text-[11px] font-medium ${
                     roundComparison.comparable
-                      ? "bg-[#f0fdf4] text-[#15803d]"
-                      : "bg-[#fffbeb] text-[#b45309]"
+                      ? "bg-[var(--up-soft)] text-[var(--up)]"
+                      : "bg-[var(--warn-soft)] text-[var(--warn)]"
                   }`}
                 >
                   {roundComparison.comparable ? "两轮条件一致 · 可对比" : "评测条件已变化 · 谨慎对比"}
@@ -258,12 +258,12 @@ export default function EffectPage() {
               )}
             </div>
             {!roundComparison.ready ? (
-              <p className="mt-2 text-[#6b7487]">
+              <p className="mt-2 text-[var(--ink-3)]">
                 当前记录了 {roundComparison.roundCount} 轮带条件指纹的探测。在「探测与监测题库」以相同问句、引擎与抽样次数完成第 2 轮探测后，系统将自动校核可比性并给出严格的变化结论。
               </p>
             ) : (
               <div className="mt-3 space-y-2">
-                <div className="flex flex-wrap items-center gap-4 font-mono text-[11px] text-[#4b5565] tabular-nums">
+                <div className="flex flex-wrap items-center gap-4 font-mono text-[11px] text-[var(--ink-2)] tabular-nums">
                   <span>
                     基准轮：{roundComparison.before.mentionRate}%（{roundComparison.before.samples} 样本 · 指纹{" "}
                     {roundComparison.before.protocolHash.slice(0, 8)}）
@@ -276,16 +276,16 @@ export default function EffectPage() {
                   <span
                     className={`font-semibold ${
                       roundComparison.delta > 0
-                        ? "text-[#16a34a]"
+                        ? "text-[var(--up)]"
                         : roundComparison.delta < 0
-                          ? "text-[#dc2626]"
-                          : "text-[#0f172a]"
+                          ? "text-[var(--down)]"
+                          : "text-[var(--ink-1)]"
                     }`}
                   >
                     {roundComparison.delta >= 0 ? `+${roundComparison.delta}%` : `${roundComparison.delta}%`}
                   </span>
                 </div>
-                <p className="text-[11px] text-[#6b7487]">
+                <p className="text-[11px] text-[var(--ink-3)]">
                   {roundComparison.comparable
                     ? "两轮问句、品牌口径、启用模型与联网条件完全一致（仍需注意模型服务端更新与随机波动，单轮变动不构成因果证明）。"
                     : "两轮的监测问句、启用模型或抽样次数发生了变化，请勿据此直接断言优化成效，建议使用相同配置复测。"}
@@ -294,18 +294,18 @@ export default function EffectPage() {
             )}
           </section>
 
-          <section className="rounded-xl border border-black/[0.08] bg-white p-5 text-xs lg:col-span-5">
+          <section className="fg-card p-5 text-xs lg:col-span-5">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 font-medium text-[#0f172a]">
-                <AlertTriangle className="h-4 w-4 text-[#dc2626]" strokeWidth={1.5} />
+              <div className="flex items-center gap-2 font-medium text-[var(--ink-1)]">
+                <AlertTriangle className="h-4 w-4 text-[var(--down)]" strokeWidth={1.5} />
                 <span>人工核验发现的 AI 信息错误（{incorrectAnswerFlags.length}）</span>
               </div>
-              <Link href="/probes" className="text-[11px] text-[#0e6e7e] hover:underline">
+              <Link href="/probes" className="text-[11px] text-[var(--accent)] hover:underline">
                 去核验原话 →
               </Link>
             </div>
             {incorrectAnswerFlags.length === 0 ? (
-              <p className="mt-2 text-[#6b7487]">
+              <p className="mt-2 text-[var(--ink-3)]">
                 暂无标记为「推荐信息有误」的回答。点开任意探测结果抽屉即可做 5 态人工核验，优先纠偏 AI 幻觉。
               </p>
             ) : (
@@ -313,12 +313,12 @@ export default function EffectPage() {
                 {incorrectAnswerFlags.slice(0, 3).map((item) => (
                   <div
                     key={item.id}
-                    className="rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-[11px]"
+                    className="rounded-lg border border-[var(--down)]/25 bg-[var(--down-soft)] px-3 py-2 text-[11px]"
                   >
-                    <div className="font-medium text-[#dc2626]">
+                    <div className="font-medium text-[var(--down)]">
                       {item.engineName} · {item.promptText}
                     </div>
-                    <div className="mt-0.5 text-[#7f1d1d]">
+                    <div className="mt-0.5 text-[var(--down)]">
                       核验备注：{item.humanReview?.note || "已标为信息有误，请补充事实卡并定向发稿纠偏"}
                     </div>
                   </div>
@@ -329,24 +329,24 @@ export default function EffectPage() {
         </div>
 
         {/* Per-Article Citation Verification Table */}
-        <section className="rounded-xl border border-black/[0.08] bg-white p-5">
+        <section className="fg-card p-5">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-medium text-[#0f172a]">
+              <h2 className="text-sm font-medium text-[var(--ink-1)]">
                 稿件发布效果验证台（一键定向复测目标问句）
               </h2>
-              <p className="mt-0.5 text-xs text-[#6b7487]">
+              <p className="mt-0.5 text-xs text-[var(--ink-3)]">
                 系统将向当前启用的 AI 引擎重新提问该稿件对应的问句，核验位次变化与信源域名引用情况
               </p>
             </div>
-            <Link href="/content" className="text-xs text-[#0e6e7e] hover:underline">
+            <Link href="/content" className="text-xs text-[var(--accent)] hover:underline">
               前往稿件工坊回填链接 →
             </Link>
           </div>
 
           <div className="mt-4 space-y-3">
             {brandArticles.length === 0 ? (
-              <div className="py-12 text-center text-xs text-[#6b7487]">
+              <div className="py-12 text-center text-xs text-[var(--ink-3)]">
                 暂无 GEO 稿件，请先在「稿件工坊」生成并发布
               </div>
             ) : (
@@ -355,24 +355,24 @@ export default function EffectPage() {
                 return (
                   <div
                     key={art.id}
-                    className="rounded-xl border border-black/[0.08] bg-[#fafbfc] p-4 text-xs"
+                    className="rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded bg-[#eaf3f4] px-2 py-0.5 text-[11px] text-[#0e6e7e]">
+                          <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] text-[var(--accent)]">
                             {art.platform}
                           </span>
-                          <span className="font-medium text-[#0f172a]">{art.title}</span>
+                          <span className="font-medium text-[var(--ink-1)]">{art.title}</span>
                         </div>
-                        <div className="mt-1 text-[#6b7487]">目标问句：{art.targetPrompt}</div>
+                        <div className="mt-1 text-[var(--ink-3)]">目标问句：{art.targetPrompt}</div>
                         {art.publishedUrl ? (
-                          <div className="mt-1 flex items-center gap-1 font-mono text-[11px] text-[#0e6e7e]">
+                          <div className="mt-1 flex items-center gap-1 font-mono text-[11px] text-[var(--accent)]">
                             <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
                             <span className="truncate">{art.publishedUrl}</span>
                           </div>
                         ) : (
-                          <div className="mt-1 text-[11px] text-[#b45309]">
+                          <div className="mt-1 text-[11px] text-[var(--warn)]">
                             尚未回填发布链接（仍可先预复测目标问句）
                           </div>
                         )}
@@ -381,7 +381,7 @@ export default function EffectPage() {
                       <button
                         onClick={() => handleVerifyArticle(art)}
                         disabled={verifyingId === art.id}
-                        className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#0f172a] px-3.5 text-xs font-medium text-white hover:bg-[#1e293b] disabled:opacity-40"
+                        className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-40"
                       >
                         {verifyingId === art.id ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
@@ -396,8 +396,8 @@ export default function EffectPage() {
                       <div
                         className={`mt-3 rounded-lg border px-3.5 py-2.5 ${
                           v.verdict === "cited" || v.verdict === "rank_up"
-                            ? "border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d]"
-                            : "border-black/[0.08] bg-white text-[#4b5565]"
+                            ? "border-[var(--up)]/25 bg-[var(--up-soft)] text-[var(--up)]"
+                            : "border-[var(--border)] bg-white text-[var(--ink-2)]"
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
@@ -426,12 +426,12 @@ export default function EffectPage() {
         </section>
 
         {/* 9-Chapter Canonical GEO Workflow Map */}
-        <section className="rounded-xl border border-black/[0.08] bg-white p-5">
+        <section className="fg-card p-5">
           <div>
-            <h2 className="text-sm font-medium text-[#0f172a]">
+            <h2 className="text-sm font-medium text-[var(--ink-1)]">
               标准 GEO 9 步操作闭环与月度四步循环
             </h2>
-            <p className="mt-0.5 text-xs text-[#6b7487]">
+            <p className="mt-0.5 text-xs text-[var(--ink-3)]">
               完整复刻企业级 GEO 运营工作流，点击任意章节直达对应工作台
             </p>
           </div>
@@ -441,17 +441,17 @@ export default function EffectPage() {
               <Link
                 key={step.num}
                 href={step.href}
-                className="group rounded-xl border border-black/[0.08] bg-[#fafbfc] p-4 transition-colors duration-150 hover:border-[#0e6e7e]/40 hover:bg-white"
+                className="group rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 transition-colors duration-150 hover:border-[var(--accent)]/40 hover:bg-white"
               >
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-semibold text-[#0e6e7e]">
+                  <span className="font-mono text-xs font-semibold text-[var(--accent)]">
                     {step.num}
                   </span>
-                  <span className="text-xs font-medium text-[#0f172a] group-hover:text-[#0e6e7e]">
+                  <span className="text-xs font-medium text-[var(--ink-1)] group-hover:text-[var(--accent)]">
                     {step.title}
                   </span>
                 </div>
-                <p className="mt-1.5 text-[11px] leading-relaxed text-[#6b7487]">{step.desc}</p>
+                <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--ink-3)]">{step.desc}</p>
               </Link>
             ))}
           </div>

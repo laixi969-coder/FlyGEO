@@ -126,6 +126,7 @@ export async function callTextEngine(params: {
         ...(systemPrompt ? { system: systemPrompt } : {}),
         messages: [{ role: "user", content: userPrompt }],
       }),
+      redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
     });
 
@@ -175,6 +176,7 @@ export async function callTextEngine(params: {
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify(payload),
+    redirect: "error",
     signal: AbortSignal.timeout(timeoutMs),
   });
 
@@ -227,11 +229,6 @@ export function analyzeProbeAnswer(
   const mentioned = Boolean(brandMatch);
   const firstProsePos = brandMatch ? brandMatch.index : -1;
 
-  // Locate raw position for numbered heading/list rank inspection
-  const rawMatcher = brandMatcher;
-  const rawMatch = rawMatcher ? rawMatcher.exec(answerText.normalize("NFKC")) : null;
-  const rawPos = rawMatch ? rawMatch.index : -1;
-
   // Detect competitors mentioned with word-boundary-safe entity matchers
   const compPositions: Array<{ name: string; pos: number }> = [];
   for (const comp of brand.competitors || []) {
@@ -245,31 +242,29 @@ export function analyzeProbeAnswer(
   }
 
   let rank: number | null = null;
-  if (mentioned) {
-    const normalizedRaw = answerText.normalize("NFKC");
-    if (rawPos !== -1) {
-      const lineStart = normalizedRaw.lastIndexOf("\n", rawPos) + 1;
-      const lineEndIdx = normalizedRaw.indexOf("\n", rawPos);
-      const currentLine = normalizedRaw.slice(
-        lineStart,
-        lineEndIdx === -1 ? undefined : lineEndIdx
-      );
-      const directMatch = currentLine.match(/^\s*(?:#{1,4}\s*)?(?:\*\*)?(\d{1,2})\s*[\.\、\)\]]/);
+  if (mentioned && firstProsePos !== -1) {
+    // Inspect line rank on `prose` (preserves newlines, excludes URL slugs so URLs never hijack rank)
+    const lineStart = prose.lastIndexOf("\n", firstProsePos) + 1;
+    const lineEndIdx = prose.indexOf("\n", firstProsePos);
+    const currentLine = prose.slice(
+      lineStart,
+      lineEndIdx === -1 ? undefined : lineEndIdx
+    );
+    const directMatch = currentLine.match(/^\s*(?:#{1,4}\s*)?(?:\*\*)?(\d{1,2})\s*[\.\、\)\]]/);
 
-      if (directMatch) {
-        const parsed = Number(directMatch[1]);
-        if (parsed >= 1 && parsed <= 20) rank = parsed;
-      }
+    if (directMatch) {
+      const parsed = Number(directMatch[1]);
+      if (parsed >= 1 && parsed <= 20) rank = parsed;
+    }
 
-      if (rank === null) {
-        const lookback = normalizedRaw.slice(Math.max(0, lineStart - 240), lineStart);
-        const headingMatches = [
-          ...lookback.matchAll(/(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*\*)?(\d{1,2})\s*[\.\、\)\]]/g),
-        ];
-        if (headingMatches.length > 0) {
-          const lastNum = Number(headingMatches[headingMatches.length - 1][1]);
-          if (lastNum >= 1 && lastNum <= 20) rank = lastNum;
-        }
+    if (rank === null) {
+      const lookback = prose.slice(Math.max(0, lineStart - 240), lineStart);
+      const headingMatches = [
+        ...lookback.matchAll(/(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*\*)?(\d{1,2})\s*[\.\、\)\]]/g),
+      ];
+      if (headingMatches.length > 0) {
+        const lastNum = Number(headingMatches[headingMatches.length - 1][1]);
+        if (lastNum >= 1 && lastNum <= 20) rank = lastNum;
       }
     }
 

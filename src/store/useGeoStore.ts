@@ -396,7 +396,10 @@ const DEMO_ACTIONS: ActionItem[] = [
   },
 ];
 
+export type UiTheme = "instrument" | "editorial";
+
 export interface GeoState {
+  uiTheme: UiTheme;
   sidebarCollapsed: boolean;
   llmModalOpen: boolean;
   primaryEngineId: string;
@@ -413,6 +416,7 @@ export interface GeoState {
   customSkills: GeoSkill[];
   skillUsageOverrides: Record<string, number>;
 
+  setUiTheme: (theme: UiTheme) => void;
   setSidebarCollapsed: (v: boolean) => void;
   setLlmModalOpen: (v: boolean) => void;
   setPrimaryEngineId: (id: string) => void;
@@ -471,6 +475,7 @@ export interface GeoState {
 export const useGeoStore = create<GeoState>()(
   persist(
     (set, get) => ({
+      uiTheme: "instrument",
       sidebarCollapsed: false,
       llmModalOpen: false,
       primaryEngineId: "deepseek",
@@ -487,6 +492,17 @@ export const useGeoStore = create<GeoState>()(
       customSkills: [],
       skillUsageOverrides: {},
 
+      setUiTheme: (theme) => {
+        if (typeof document !== "undefined") {
+          document.documentElement.dataset.theme = theme;
+          try {
+            localStorage.setItem("flygeo-theme", theme);
+          } catch {
+            // ignore storage errors
+          }
+        }
+        set({ uiTheme: theme });
+      },
       setSidebarCollapsed: (v) => set({ sidebarCollapsed: v }),
       setLlmModalOpen: (v) => set({ llmModalOpen: v }),
       setPrimaryEngineId: (id) => set({ primaryEngineId: id }),
@@ -627,28 +643,64 @@ export const useGeoStore = create<GeoState>()(
       importWorkspaceBackup: (rawJson) => {
         try {
           const parsed = JSON.parse(rawJson);
-          if (!parsed || !Array.isArray(parsed.brands) || parsed.brands.length === 0) {
+          if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.brands)) {
             return { ok: false, message: "无效的 FlyGEO 备份文件（缺少 brands 数组）" };
           }
+          const validBrands: BrandProfile[] = (parsed.brands as unknown[])
+            .filter(
+              (b): b is Record<string, unknown> =>
+                Boolean(b) &&
+                typeof b === "object" &&
+                typeof (b as Record<string, unknown>).id === "string" &&
+                typeof (b as Record<string, unknown>).name === "string" &&
+                Boolean(String((b as Record<string, unknown>).name).trim())
+            )
+            .map((b: Record<string, unknown>) => ({
+              ...(b as unknown as BrandProfile),
+              aliases: Array.isArray(b.aliases) ? b.aliases.filter((x): x is string => typeof x === "string") : [],
+              categories: Array.isArray(b.categories) ? b.categories.filter((x): x is string => typeof x === "string") : [],
+              competitors: Array.isArray(b.competitors) ? b.competitors.filter((x): x is string => typeof x === "string") : [],
+              sources: Array.isArray(b.sources) ? b.sources : [],
+              summary: typeof b.summary === "string" ? b.summary : "",
+              region: typeof b.region === "string" ? b.region : "",
+              market: b.market === "global" ? "global" : "domestic",
+            }));
+
+          if (validBrands.length === 0) {
+            return { ok: false, message: "备份文件中未找到有效的品牌档案记录" };
+          }
+
+          const resolvedActiveId =
+            typeof parsed.activeBrandId === "string" &&
+            validBrands.some((b) => b.id === parsed.activeBrandId)
+              ? parsed.activeBrandId
+              : validBrands[0].id;
+
+          let safeSiteAudits: Record<string, SiteAuditReport> | null = null;
+          if (parsed.siteAudits && typeof parsed.siteAudits === "object" && !Array.isArray(parsed.siteAudits)) {
+            safeSiteAudits = {};
+            for (const [k, v] of Object.entries(parsed.siteAudits as Record<string, unknown>)) {
+              if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+              if (v && typeof v === "object") safeSiteAudits[k] = v as SiteAuditReport;
+            }
+          }
+
           set((s) => ({
-            activeBrandId: parsed.activeBrandId || parsed.brands[0].id,
-            brands: parsed.brands,
+            activeBrandId: resolvedActiveId,
+            brands: validBrands,
             prompts: Array.isArray(parsed.prompts) ? parsed.prompts : s.prompts,
             probes: Array.isArray(parsed.probes) ? parsed.probes : s.probes,
             reputations: Array.isArray(parsed.reputations) ? parsed.reputations : s.reputations,
             articles: Array.isArray(parsed.articles) ? parsed.articles : s.articles,
             actionItems: Array.isArray(parsed.actionItems) ? parsed.actionItems : s.actionItems,
-            siteAudits:
-              parsed.siteAudits && typeof parsed.siteAudits === "object"
-                ? parsed.siteAudits
-                : s.siteAudits,
+            siteAudits: safeSiteAudits ?? s.siteAudits,
             customSkills: Array.isArray(parsed.customSkills)
               ? parsed.customSkills
               : s.customSkills,
           }));
           return {
             ok: true,
-            message: `已恢复 ${parsed.brands.length} 个品牌档案与全部 GEO 资产（本机 API Key 未被覆盖）`,
+            message: `已恢复 ${validBrands.length} 个品牌档案与全部 GEO 资产（本机 API Key 未被覆盖）`,
           };
         } catch (err) {
           return {
@@ -793,6 +845,7 @@ export const useGeoStore = create<GeoState>()(
         };
       },
       partialize: (state) => ({
+        uiTheme: state.uiTheme,
         primaryEngineId: state.primaryEngineId,
         engines: state.engines,
         activeBrandId: state.activeBrandId,

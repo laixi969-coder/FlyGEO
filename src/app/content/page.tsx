@@ -136,10 +136,10 @@ function ContentStudioInner() {
     <GeoShell>
       <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
         <div>
-          <h1 className="text-[28px] font-medium leading-[1.2] text-[#0f172a]">
+          <h1 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)]">
             GEO 稿件工坊与发布回填闭环
           </h1>
-          <p className="mt-1 text-sm text-[#6b7487]">
+          <p className="mt-1 text-sm text-[var(--ink-3)]">
             按目标信源平台规则生成高引用结构化稿件，自动扫描广告法极限词，发布后回填链接闭环追踪
           </p>
         </div>
@@ -148,24 +148,24 @@ function ContentStudioInner() {
           {/* Left Composer */}
           <form
             onSubmit={handleGenerate}
-            className="space-y-4 rounded-xl border border-black/[0.08] bg-white p-5 lg:col-span-5"
+            className="space-y-4 fg-card p-5 lg:col-span-5"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-medium text-[#0f172a]">生成新 GEO 稿件</h2>
-              <span className="font-mono text-[11px] text-[#6b7487]">
+              <h2 className="text-sm font-medium text-[var(--ink-1)]">生成新 GEO 稿件</h2>
+              <span className="font-mono text-[11px] text-[var(--ink-3)]">
                 引擎：{primaryEngine.shortName}
               </span>
             </div>
 
             <label className="block space-y-1.5 text-xs">
-              <span className="font-medium text-[#111827]">目标攻克问句</span>
+              <span className="font-medium text-[var(--ink-1)]">目标攻克问句</span>
               <textarea
                 required
                 rows={2}
                 value={targetPrompt}
                 onChange={(e) => setTargetPrompt(e.target.value)}
                 placeholder="输入希望提升 AI 排名的具体消费者问句"
-                className="w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-2.5 text-xs text-[#111827] outline-none focus:border-[#0e6e7e] focus:bg-white"
+                className="w-full resize-none rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] p-2.5 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-white"
               />
               {brandPrompts.length > 0 && (
                 <div className="flex flex-wrap gap-1 pt-1">
@@ -174,7 +174,7 @@ function ContentStudioInner() {
                       type="button"
                       key={p.id}
                       onClick={() => setTargetPrompt(p.text)}
-                      className="max-w-full truncate rounded bg-[#f1f5f9] px-2 py-0.5 text-[11px] text-[#4b5565] hover:bg-[#eceff4] hover:text-[#0e6e7e]"
+                      className="max-w-full truncate rounded bg-[var(--panel-2)] px-2 py-0.5 text-[11px] text-[var(--ink-2)] hover:bg-[var(--panel-2)] hover:text-[var(--accent)]"
                     >
                       {p.text}
                     </button>
@@ -184,11 +184,11 @@ function ContentStudioInner() {
             </label>
 
             <label className="block space-y-1.5 text-xs">
-              <span className="font-medium text-[#111827]">发布目标平台</span>
+              <span className="font-medium text-[var(--ink-1)]">发布目标平台</span>
               <select
                 value={platform}
                 onChange={(e) => setPlatform(e.target.value as GeoContentPlatform)}
-                className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs text-[#111827] outline-none focus:border-[#0e6e7e]"
+                className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
               >
                 {CONTENT_PLATFORMS.map((pl) => (
                   <option key={pl} value={pl}>
@@ -199,11 +199,11 @@ function ContentStudioInner() {
             </label>
 
             <label className="block space-y-1.5 text-xs">
-              <span className="font-medium text-[#111827]">挂载 GEO Skill 规范</span>
+              <span className="font-medium text-[var(--ink-1)]">挂载 GEO Skill 规范</span>
               <select
                 value={skillId}
                 onChange={(e) => setSkillId(e.target.value)}
-                className="h-9 w-full rounded-lg border border-black/[0.1] bg-[#f8fafc] px-3 text-xs text-[#111827] outline-none focus:border-[#0e6e7e]"
+                className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
               >
                 {allSkills.map((sk) => (
                   <option key={sk.id} value={sk.id}>
@@ -214,18 +214,18 @@ function ContentStudioInner() {
             </label>
 
             <label className="block space-y-1.5 text-xs">
-              <span className="font-medium text-[#111827]">补充数据 / 实测卖点（可选）</span>
+              <span className="font-medium text-[var(--ink-1)]">补充数据 / 实测卖点（可选）</span>
               <textarea
                 rows={3}
                 value={extraNotes}
                 onChange={(e) => setExtraNotes(e.target.value)}
                 placeholder="例如：质检报告编号、具体实测参数、价格区间或真实案例数据"
-                className="w-full resize-none rounded-lg border border-black/[0.1] bg-[#f8fafc] p-2.5 text-xs text-[#111827] outline-none focus:border-[#0e6e7e] focus:bg-white"
+                className="w-full resize-none rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] p-2.5 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-white"
               />
             </label>
 
             {errorMsg && (
-              <div className="rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-xs text-[#dc2626]">
+              <div className="rounded-lg border border-[var(--down)]/25 bg-[var(--down-soft)] px-3 py-2 text-xs text-[var(--down)]">
                 {errorMsg}
               </div>
             )}
@@ -233,15 +233,15 @@ function ContentStudioInner() {
             <button
               type="submit"
               disabled={generating || !targetPrompt.trim()}
-              className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#0f172a] text-xs font-medium text-white transition-colors duration-150 hover:bg-[#1e293b] disabled:opacity-40"
+              className="flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] text-xs font-medium text-white transition-colors duration-150 hover:bg-[var(--accent-hover)] disabled:opacity-40"
             >
               {generating ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.5} /> : null}
               <span>{generating ? "生成结构化 GEO 稿件中" : "生成适配稿件与合规自检"}</span>
             </button>
 
             {/* Saved Articles Selector */}
-            <div className="border-t border-black/[0.06] pt-4">
-              <div className="mb-2 text-xs font-medium text-[#4b5565]">
+            <div className="border-t border-[var(--border)] pt-4">
+              <div className="mb-2 text-xs font-medium text-[var(--ink-2)]">
                 稿件库（{brandArticles.length}）
               </div>
               <div className="max-h-60 space-y-1.5 overflow-y-auto">
@@ -254,13 +254,13 @@ function ContentStudioInner() {
                     }}
                     className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border p-2.5 text-xs transition-colors duration-150 ${
                       activeArticle?.id === art.id
-                        ? "border-[#0e6e7e] bg-[#eaf3f4]"
-                        : "border-black/[0.06] bg-[#fafbfc] hover:bg-white"
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                        : "border-[var(--border)] bg-[var(--panel-2)] hover:bg-white"
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className="truncate font-medium text-[#0f172a]">{art.title}</div>
-                      <div className="mt-0.5 text-[11px] text-[#6b7487]">
+                      <div className="truncate font-medium text-[var(--ink-1)]">{art.title}</div>
+                      <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">
                         {art.platform} ·{" "}
                         {art.status === "published"
                           ? "已发布回填"
@@ -275,7 +275,7 @@ function ContentStudioInner() {
                         e.stopPropagation();
                         deleteArticle(art.id);
                       }}
-                      className="text-[#94a3b8] hover:text-[#dc2626]"
+                      className="text-[var(--ink-3)] hover:text-[var(--down)]"
                     >
                       <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </button>
@@ -286,32 +286,32 @@ function ContentStudioInner() {
           </form>
 
           {/* Right Preview, Compliance & Link Backfill */}
-          <section className="flex flex-col rounded-xl border border-black/[0.08] bg-white p-6 lg:col-span-7">
+          <section className="flex flex-col fg-card p-6 lg:col-span-7">
             {!activeArticle ? (
-              <div className="flex flex-1 items-center justify-center py-20 text-xs text-[#6b7487]">
+              <div className="flex flex-1 items-center justify-center py-20 text-xs text-[var(--ink-3)]">
                 在左侧选择问句与平台，生成你的第一篇 GEO 优化稿件
               </div>
             ) : (
               <div className="space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-black/[0.06] pb-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] pb-4">
                   <div>
-                    <div className="flex items-center gap-2 text-xs text-[#6b7487]">
+                    <div className="flex items-center gap-2 text-xs text-[var(--ink-3)]">
                       <span>{activeArticle.platform}</span>
                       <span>·</span>
                       <span className="font-mono">{activeArticle.modelUsed}</span>
                     </div>
-                    <h2 className="mt-1 text-base font-semibold text-[#0f172a]">
+                    <h2 className="mt-1 text-base font-semibold text-[var(--ink-1)]">
                       {activeArticle.title}
                     </h2>
                   </div>
                   <button
                     onClick={() => handleCopy(`${activeArticle.title}\n\n${activeArticle.content}`)}
-                    className="flex h-8 items-center gap-1.5 rounded-lg border border-black/[0.1] px-3 text-xs font-medium text-[#111827] hover:bg-[#f8fafc]"
+                    className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] px-3 text-xs font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
                   >
                     {copied ? (
-                      <Check className="h-3.5 w-3.5 text-[#16a34a]" strokeWidth={1.75} />
+                      <Check className="h-3.5 w-3.5 text-[var(--up)]" strokeWidth={1.75} />
                     ) : (
-                      <Copy className="h-3.5 w-3.5 text-[#6b7487]" strokeWidth={1.5} />
+                      <Copy className="h-3.5 w-3.5 text-[var(--ink-3)]" strokeWidth={1.5} />
                     )}
                     <span>{copied ? "已复制" : "复制全文"}</span>
                   </button>
@@ -320,7 +320,7 @@ function ContentStudioInner() {
                 {/* 核对台：Fact-Card Hits + Forbidden Words + Ad-Law Compliance */}
                 <div className="space-y-2">
                   {(activeArticle.forbiddenHits?.length || 0) > 0 && (
-                    <div className="rounded-lg border border-[#fecaca] bg-[#fef2f2] p-3 text-xs text-[#dc2626]">
+                    <div className="rounded-lg border border-[var(--down)]/25 bg-[var(--down-soft)] p-3 text-xs text-[var(--down)]">
                       <div className="flex items-center gap-1.5 font-medium">
                         <AlertTriangle className="h-4 w-4" strokeWidth={1.5} />
                         <span>核对台拦截：命中「品牌事实卡」禁用表达</span>
@@ -332,14 +332,14 @@ function ContentStudioInner() {
                   )}
 
                   {(activeArticle.factCardHits?.length || 0) > 0 && (
-                    <div className="rounded-lg border border-[#c9e3e7] bg-[#eaf3f4] px-3 py-2 text-xs text-[#0e6e7e]">
+                    <div className="rounded-lg border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--accent)]">
                       <span className="font-medium">事实卡口径已派生：</span>
                       <span>{activeArticle.factCardHits?.join(" · ")}</span>
                     </div>
                   )}
 
                   {activeArticle.complianceIssues.length > 0 ? (
-                    <div className="rounded-lg border border-[#fde68a] bg-[#fffbeb] p-3 text-xs text-[#b45309]">
+                    <div className="rounded-lg border border-[var(--warn)]/25 bg-[var(--warn-soft)] p-3 text-xs text-[var(--warn)]">
                       <div className="flex items-center gap-1.5 font-medium">
                         <AlertTriangle className="h-4 w-4" strokeWidth={1.5} />
                         <span>核对台合规提示（建议发布前替换）</span>
@@ -351,7 +351,7 @@ function ContentStudioInner() {
                       </ul>
                     </div>
                   ) : (
-                    <div className="rounded-lg bg-[#f0fdf4] px-3 py-2 text-xs text-[#15803d]">
+                    <div className="rounded-lg bg-[var(--up-soft)] px-3 py-2 text-xs text-[var(--up)]">
                       核对台通过：未检测到品牌禁用表达与广告法极限词
                     </div>
                   )}
@@ -365,14 +365,14 @@ function ContentStudioInner() {
                     const unsourced = claims.filter((c) => !c.hasSourceUrl);
                     if (unsourced.length === 0) return null;
                     return (
-                      <div className="rounded-lg border border-black/[0.08] bg-[#f8fafc] p-3 text-xs">
-                        <div className="font-medium text-[#0f172a]">
+                      <div className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 text-xs">
+                        <div className="font-medium text-[var(--ink-1)]">
                           主张缺来源巡检：发现 {unsourced.length} 处数据/比较表述未附出处链接或口径标注
                         </div>
-                        <ul className="mt-1.5 space-y-1 text-[11px] text-[#4b5565]">
+                        <ul className="mt-1.5 space-y-1 text-[11px] text-[var(--ink-2)]">
                           {unsourced.slice(0, 4).map((c, idx) => (
                             <li key={idx} className="truncate">
-                              <span className="mr-1.5 rounded bg-[#e2e8f0] px-1.5 py-0.5 text-[11px] text-[#0f172a]">
+                              <span className="mr-1.5 rounded bg-[var(--panel-3)] px-1.5 py-0.5 text-[11px] text-[var(--ink-1)]">
                                 {c.kind}
                               </span>
                               <span>{c.excerpt}</span>
@@ -385,35 +385,35 @@ function ContentStudioInner() {
                 </div>
 
                 {/* Article Content */}
-                <div className="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-xl border border-black/[0.08] bg-[#fafbfc] p-4 text-xs leading-relaxed text-[#111827]">
+                <div className="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs leading-relaxed text-[var(--ink-1)]">
                   {activeArticle.content}
                 </div>
 
                 {/* Optional JSON-LD Schema */}
                 {activeArticle.schemaJsonLd && (
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs font-medium text-[#0f172a]">
+                    <div className="flex items-center justify-between text-xs font-medium text-[var(--ink-1)]">
                       <span>JSON-LD Schema 结构化代码（嵌入官网 &lt;head&gt;）</span>
                       <button
                         onClick={() => handleCopy(activeArticle.schemaJsonLd || "")}
-                        className="text-[#0e6e7e] hover:underline"
+                        className="text-[var(--accent)] hover:underline"
                       >
                         复制 Schema
                       </button>
                     </div>
-                    <pre className="max-h-44 overflow-auto rounded-lg bg-[#0f172a] p-3 font-mono text-[11px] text-[#e2e8f0]">
+                    <pre className="max-h-44 overflow-auto rounded-lg bg-[var(--ink-1)] p-3 font-mono text-[11px] text-[var(--panel-2)]">
                       {activeArticle.schemaJsonLd}
                     </pre>
                   </div>
                 )}
 
                 {/* 5-Dimension Editorial Review Checklist */}
-                <div className="rounded-xl border border-black/[0.08] bg-[#fafbfc] p-4 text-xs">
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="font-medium text-[#0f172a]">
+                    <span className="font-medium text-[var(--ink-1)]">
                       发布前五维人工审校单（核对台）
                     </span>
-                    <span className="font-mono text-[11px] text-[#6b7487]">
+                    <span className="font-mono text-[11px] text-[var(--ink-3)]">
                       {(activeArticle.editorialChecks || []).filter((c) => c.status === "checked").length} / 5 已核对
                     </span>
                   </div>
@@ -444,10 +444,10 @@ function ContentStudioInner() {
                           onClick={() => cycleStatus(dim.key)}
                           className={`rounded-lg border px-2.5 py-2 text-left transition-colors duration-150 ${
                             status === "checked"
-                              ? "border-[#bbf7d0] bg-[#f0fdf4] text-[#15803d]"
+                              ? "border-[var(--up)]/25 bg-[var(--up-soft)] text-[var(--up)]"
                               : status === "revise"
-                                ? "border-[#fecaca] bg-[#fef2f2] text-[#dc2626]"
-                                : "border-black/[0.08] bg-white text-[#4b5565]"
+                                ? "border-[var(--down)]/25 bg-[var(--down-soft)] text-[var(--down)]"
+                                : "border-[var(--border)] bg-white text-[var(--ink-2)]"
                           }`}
                         >
                           <div className="font-medium">{dim.label}</div>
@@ -465,9 +465,9 @@ function ContentStudioInner() {
                 </div>
 
                 {/* Link Backfill Loop */}
-                <div className="rounded-xl border border-black/[0.08] bg-[#f8fafc] p-4">
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-[#0f172a]">
-                    <Link2 className="h-4 w-4 text-[#6b7487]" strokeWidth={1.5} />
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4">
+                  <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--ink-1)]">
+                    <Link2 className="h-4 w-4 text-[var(--ink-3)]" strokeWidth={1.5} />
                     <span>发布链接回填与收录复盘闭环</span>
                   </div>
                   <div className="mt-2.5 flex flex-wrap gap-2">
@@ -475,7 +475,7 @@ function ContentStudioInner() {
                       value={backfillUrl}
                       onChange={(e) => setBackfillUrl(e.target.value)}
                       placeholder="粘贴发布后的知乎 / 小红书 / 公众号 / 官网文章 URL"
-                      className="h-9 flex-1 rounded-lg border border-black/[0.1] bg-white px-3 font-mono text-xs outline-none focus:border-[#0e6e7e]"
+                      className="h-9 flex-1 rounded-lg border border-[var(--border-strong)] bg-white px-3 font-mono text-xs outline-none focus:border-[var(--accent)]"
                     />
                     <button
                       onClick={() => {
@@ -484,13 +484,13 @@ function ContentStudioInner() {
                           status: backfillUrl.trim() ? "published" : "draft",
                         });
                       }}
-                      className="h-9 rounded-lg bg-[#0f172a] px-4 text-xs font-medium text-white hover:bg-[#1e293b]"
+                      className="h-9 rounded-lg bg-[var(--accent)] px-4 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
                     >
                       保存回填链接
                     </button>
                     <button
                       onClick={() => updateArticle(activeArticle.id, { status: "indexed" })}
-                      className="h-9 rounded-lg border border-black/[0.1] bg-white px-3 text-xs font-medium text-[#15803d] hover:bg-[#f0fdf4]"
+                      className="h-9 rounded-lg border border-[var(--border-strong)] bg-white px-3 text-xs font-medium text-[var(--up)] hover:bg-[var(--up-soft)]"
                     >
                       标记 AI 已收录
                     </button>
@@ -510,7 +510,7 @@ export default function ContentPage() {
     <Suspense
       fallback={
         <GeoShell>
-          <div className="p-8 text-xs text-[#6b7487]">加载稿件工坊中</div>
+          <div className="p-8 text-xs text-[var(--ink-3)]">加载稿件工坊中</div>
         </GeoShell>
       }
     >
