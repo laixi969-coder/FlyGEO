@@ -1,0 +1,504 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  CheckCircle2,
+  ExternalLink,
+  Link2,
+  Loader2,
+  Newspaper,
+  Send,
+  Settings2,
+  Trash2,
+} from "lucide-react";
+import { GeoShell } from "@/components/shell/GeoShell";
+import { useGeoStore } from "@/store/useGeoStore";
+import { CURATED_MEDIA_CHANNELS } from "@/data/mediaChannels";
+import type { MediaChannel } from "@/types/geo";
+
+export default function MediaDistributionPage() {
+  const {
+    brands,
+    activeBrandId,
+    probes,
+    articles,
+    integrations,
+    mediaOrders,
+    addMediaOrder,
+    updateMediaOrder,
+    deleteMediaOrder,
+    updateArticle,
+    setLlmModalOpen,
+  } = useGeoStore();
+
+  const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+  const brandProbes = probes.filter((p) => p.brandId === brand?.id);
+  const brandArticles = articles.filter((a) => a.brandId === brand?.id);
+  const brandOrders = mediaOrders.filter((o) => o.brandId === brand?.id);
+
+  const [typeFilter, setTypeFilter] = useState<"全部" | "自媒体" | "新闻媒体" | "海外媒体">("全部");
+  const [engineFilter, setEngineFilter] = useState<string>("全部");
+  const [backlinkOnly, setBacklinkOnly] = useState(false);
+  const [maxPrice, setMaxPrice] = useState<number>(1000);
+
+  // Order submission drawer state
+  const [selectedChannel, setSelectedChannel] = useState<MediaChannel | null>(null);
+  const [selectedArticleId, setSelectedArticleId] = useState<string>("");
+  const [customTitle, setCustomTitle] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [dispatchMsg, setDispatchMsg] = useState<string | null>(null);
+  const [urlInputs, setUrlInputs] = useState<Record<string, string>>({});
+
+  // Auto-detect weak engines for the active brand (mention rate < 60%)
+  const weakEngines = useMemo(() => {
+    const map = new Map<string, { short: string; total: number; hits: number }>();
+    for (const p of brandProbes) {
+      const short = p.engineName.split(/[（(/]/)[0].trim();
+      const entry = map.get(short) || { short, total: 0, hits: 0 };
+      entry.total += 1;
+      if (p.mentioned) entry.hits += 1;
+      map.set(short, entry);
+    }
+    return [...map.values()]
+      .filter((e) => e.total > 0 && e.hits / e.total < 0.65)
+      .map((e) => e.short);
+  }, [brandProbes]);
+
+  const filteredChannels = useMemo(() => {
+    return CURATED_MEDIA_CHANNELS.filter((ch) => {
+      if (typeFilter !== "全部" && ch.channelType !== typeFilter) return false;
+      if (backlinkOnly && !ch.allowsBacklink) return false;
+      if (ch.priceYuan > maxPrice) return false;
+      if (engineFilter !== "全部" && !ch.coveredEngines.includes(engineFilter)) return false;
+      return true;
+    }).sort((a, b) => {
+      const aWeakHits = a.coveredEngines.filter((e) => weakEngines.includes(e)).length;
+      const bWeakHits = b.coveredEngines.filter((e) => weakEngines.includes(e)).length;
+      if (bWeakHits !== aWeakHits) return bWeakHits - aWeakHits;
+      return b.indexRate - a.indexRate;
+    });
+  }, [typeFilter, engineFilter, backlinkOnly, maxPrice, weakEngines]);
+
+  const handleSubmitOrder = async () => {
+    if (!brand || !selectedChannel) return;
+    const art = brandArticles.find((a) => a.id === selectedArticleId);
+    const title = art?.title || customTitle.trim() || `${brand.name} 品牌 GEO 评测稿`;
+    const content = art?.content || brand.summary;
+
+    setSubmitting(true);
+    setDispatchMsg(null);
+    try {
+      let publishedUrl = "";
+      let externalOrderId = "";
+      let dispatchNote = "已建立本地发稿跟踪单（配置外部发稿 API 后可自动推送下单）";
+      let status: "pending" | "submitted" | "published" = "pending";
+
+      if (integrations.mediaPublishWebhookUrl?.trim()) {
+        const res = await fetch("/api/geo/publish-media", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            webhookUrl: integrations.mediaPublishWebhookUrl.trim(),
+            token: integrations.mediaPublishToken,
+            providerName: integrations.mediaPublishProviderName,
+            brandName: brand.name,
+            channelId: selectedChannel.id,
+            channelName: selectedChannel.name,
+            platform: selectedChannel.platform,
+            title,
+            content,
+            targetPrompt: art?.targetPrompt || "",
+          }),
+        });
+        const data = await res.json();
+        dispatchNote = data.message || dispatchNote;
+        if (data.ok) {
+          publishedUrl = data.publishedUrl || "";
+          externalOrderId = data.externalOrderId || "";
+          status = publishedUrl ? "published" : "submitted";
+        }
+      }
+
+      addMediaOrder({
+        brandId: brand.id,
+        channelId: selectedChannel.id,
+        channelName: selectedChannel.name,
+        platform: selectedChannel.platform,
+        priceYuan: selectedChannel.priceYuan,
+        articleId: art?.id,
+        articleTitle: title,
+        status,
+        publishedUrl: publishedUrl || undefined,
+        externalOrderId: externalOrderId || undefined,
+        dispatchNote,
+      });
+
+      if (publishedUrl && art) {
+        updateArticle(art.id, { publishedUrl, status: "published" });
+      }
+
+      setDispatchMsg(dispatchNote);
+      setSelectedChannel(null);
+      setCustomTitle("");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (!brand) {
+    return (
+      <GeoShell>
+        <div className="p-8 text-sm text-[var(--ink-3)]">请先新建品牌档案</div>
+      </GeoShell>
+    );
+  }
+
+  return (
+    <GeoShell>
+      <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
+        {/* Header */}
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)]">
+              媒体发稿与弱势引擎精准补位
+            </h1>
+            <p className="mt-1 text-sm text-[var(--ink-3)]">
+              按「弱势 AI 引擎」自动匹配高收录新闻媒体、自媒体与海外付费媒体网络，出稿链接自动回填至效果验证
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLlmModalOpen(true)}
+            className="fg-btn-secondary flex h-9 items-center gap-2 px-3.5 text-xs font-medium"
+          >
+            <Settings2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />
+            <span>
+              {integrations.mediaPublishWebhookUrl?.trim()
+                ? `已接发稿 API：${integrations.mediaPublishProviderName || "自定义网关"}`
+                : "配置外部发稿平台 API / Webhook"}
+            </span>
+          </button>
+        </div>
+
+        {/* Weak Engines Banner */}
+        {weakEngines.length > 0 && (
+          <div className="fg-card flex flex-wrap items-center justify-between gap-3 border-[var(--accent)]/25 bg-[var(--accent-soft)]/50 px-5 py-3.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-[var(--ink-1)]">检测到当前品牌弱势引擎：</span>
+              {weakEngines.map((eng) => (
+                <button
+                  key={eng}
+                  type="button"
+                  onClick={() => setEngineFilter(engineFilter === eng ? "全部" : eng)}
+                  className={`rounded-md px-2 py-0.5 font-medium transition-colors ${
+                    engineFilter === eng
+                      ? "bg-[var(--accent)] text-white"
+                      : "bg-[var(--bg)] text-[var(--accent)] border border-[var(--accent)]/25"
+                  }`}
+                >
+                  {eng}
+                </button>
+              ))}
+              <span className="text-[var(--ink-2)]">已自动将优先喂养这些引擎的高收录渠道置顶</span>
+            </div>
+          </div>
+        )}
+
+        {dispatchMsg && (
+          <div className="rounded-xl border border-[var(--up)]/25 bg-[var(--up-soft)] px-4 py-3 text-xs text-[var(--up)]">
+            {dispatchMsg}
+          </div>
+        )}
+
+        {/* Filter Bar */}
+        <section className="fg-card flex flex-wrap items-center justify-between gap-3 p-4 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            {(["全部", "自媒体", "新闻媒体", "海外媒体"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTypeFilter(t)}
+                className={`h-8 rounded-lg px-3 font-medium transition-colors ${
+                  typeFilter === t
+                    ? "bg-[var(--accent)] text-white"
+                    : "bg-[var(--panel-2)] text-[var(--ink-2)] hover:text-[var(--ink-1)]"
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+
+            <select
+              value={engineFilter}
+              onChange={(e) => setEngineFilter(e.target.value)}
+              className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-xs text-[var(--ink-1)] outline-none"
+            >
+              <option value="全部">针对引擎：全部</option>
+              {["DeepSeek", "Kimi", "豆包", "腾讯元宝", "通义千问", "文心一言", "ChatGPT", "Perplexity"].map(
+                (e) => (
+                  <option key={e} value={e}>
+                    覆盖 {e}
+                  </option>
+                )
+              )}
+            </select>
+
+            <select
+              value={maxPrice}
+              onChange={(e) => setMaxPrice(Number(e.target.value))}
+              className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-xs text-[var(--ink-1)] outline-none"
+            >
+              <option value={1000}>价位：不限</option>
+              <option value={50}>¥50 以内</option>
+              <option value={150}>¥150 以内</option>
+              <option value={400}>¥400 以内</option>
+            </select>
+
+            <label className="ml-1 inline-flex cursor-pointer items-center gap-1.5 text-[var(--ink-2)]">
+              <input
+                type="checkbox"
+                checked={backlinkOnly}
+                onChange={(e) => setBacklinkOnly(e.target.checked)}
+                className="h-3.5 w-3.5 accent-[var(--accent)]"
+              />
+              <span>仅看可带外链</span>
+            </label>
+          </div>
+          <span className="font-mono text-[var(--ink-3)] tabular-nums">
+            共 {filteredChannels.length} 个精选白名单渠道
+          </span>
+        </section>
+
+        {/* Channel Grid */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {filteredChannels.map((ch) => {
+            const matchedWeak = ch.coveredEngines.filter((e) => weakEngines.includes(e));
+            return (
+              <article key={ch.id} className="fg-card fg-card-interactive flex flex-col p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded bg-[var(--panel-2)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-2)]">
+                        {ch.channelType}
+                      </span>
+                      <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+                        {ch.platform}
+                      </span>
+                      {ch.allowsBacklink && (
+                        <span className="inline-flex items-center gap-1 rounded bg-[var(--up-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--up)]">
+                          <Link2 className="h-3 w-3" strokeWidth={1.6} /> 可带外链
+                        </span>
+                      )}
+                    </div>
+                    <h2 className="mt-2 text-sm font-semibold text-[var(--ink-1)]">{ch.name}</h2>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <div className="font-mono text-lg font-semibold text-[var(--ink-1)] tabular-nums">
+                      ¥{ch.priceYuan}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-3)]">参考 / 篇</div>
+                  </div>
+                </div>
+
+                <p className="mt-2 text-xs leading-5 text-[var(--ink-2)]">{ch.note}</p>
+
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  {ch.coveredEngines.map((eng) => (
+                    <span
+                      key={eng}
+                      className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium ${
+                        matchedWeak.includes(eng)
+                          ? "bg-[var(--accent)] text-white"
+                          : "bg-[var(--panel-2)] text-[var(--ink-3)]"
+                      }`}
+                    >
+                      {eng}
+                    </span>
+                  ))}
+                </div>
+
+                <div className="mt-auto flex items-center justify-between border-t border-[var(--border)] pt-3.5 text-xs">
+                  <div className="flex items-center gap-3 font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
+                    <span>出稿率 {ch.publishRate}%</span>
+                    <span>AI 收录 {ch.indexRate}%</span>
+                    <span>约 {ch.turnaroundHours}h</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedChannel(ch);
+                      setSelectedArticleId(brandArticles[0]?.id || "");
+                    }}
+                    className="fg-btn-primary inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium"
+                  >
+                    <Send className="h-3.5 w-3.5" strokeWidth={1.6} />
+                    <span>提交发稿单</span>
+                  </button>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+
+        {/* Media Orders Tracker */}
+        <section className="fg-card overflow-hidden">
+          <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3.5">
+            <div className="flex items-center gap-2">
+              <Newspaper className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.6} />
+              <h2 className="text-sm font-semibold text-[var(--ink-1)]">
+                发稿订单与出稿链接回填（{brandOrders.length} 单）
+              </h2>
+            </div>
+            <Link href="/content" className="text-xs font-medium text-[var(--accent)] hover:underline">
+              前往稿件工坊生成新稿
+            </Link>
+          </div>
+
+          {brandOrders.length === 0 ? (
+            <div className="py-10 text-center text-xs text-[var(--ink-3)]">
+              暂无发稿单，点击上方任意渠道的「提交发稿单」即可发起投放并追踪出稿收录
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--border)]">
+              {brandOrders.map((ord) => (
+                <div key={ord.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 text-xs">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-[var(--ink-1)]">{ord.articleTitle}</span>
+                      <span className="rounded bg-[var(--panel-2)] px-2 py-0.5 text-[11px] text-[var(--ink-2)]">
+                        {ord.channelName}
+                      </span>
+                      <span className="font-mono text-[var(--ink-3)] tabular-nums">¥{ord.priceYuan}</span>
+                    </div>
+                    {ord.dispatchNote && (
+                      <p className="mt-1 text-[11px] text-[var(--ink-3)]">{ord.dispatchNote}</p>
+                    )}
+                    {ord.publishedUrl && (
+                      <a
+                        href={ord.publishedUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] text-[var(--accent)] hover:underline"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5 text-[var(--up)]" strokeWidth={1.6} />
+                        <span>{ord.publishedUrl}</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!ord.publishedUrl && (
+                      <>
+                        <input
+                          value={urlInputs[ord.id] || ""}
+                          onChange={(e) =>
+                            setUrlInputs((prev) => ({ ...prev, [ord.id]: e.target.value }))
+                          }
+                          placeholder="回填出稿链接 URL"
+                          className="h-8 w-52 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 font-mono text-[11px] outline-none focus:border-[var(--accent)]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = (urlInputs[ord.id] || "").trim();
+                            if (!url) return;
+                            updateMediaOrder(ord.id, { publishedUrl: url, status: "published" });
+                            if (ord.articleId) {
+                              updateArticle(ord.articleId, { publishedUrl: url, status: "published" });
+                            }
+                          }}
+                          className="fg-btn-secondary h-8 px-3 text-xs font-medium"
+                        >
+                          保存回填
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => deleteMediaOrder(ord.id)}
+                      className="text-[var(--ink-3)] hover:text-[var(--down)]"
+                      aria-label="删除发稿单"
+                    >
+                      <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Submit Order Modal */}
+        {selectedChannel && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink-1)]/45 p-4 backdrop-blur-[2px]">
+            <div className="fg-card w-full max-w-lg p-6 shadow-[var(--shadow-lg)]">
+              <h3 className="text-base font-semibold text-[var(--ink-1)]">
+                提交发稿单 · {selectedChannel.name}
+              </h3>
+              <p className="mt-1 text-xs text-[var(--ink-3)]">
+                参考价 ¥{selectedChannel.priceYuan}/篇 · 覆盖 {selectedChannel.coveredEngines.join(" / ")}
+              </p>
+
+              <div className="mt-4 space-y-3 text-xs">
+                <label className="block space-y-1.5">
+                  <span className="font-medium text-[var(--ink-1)]">选择稿件工坊已有稿件</span>
+                  <select
+                    value={selectedArticleId}
+                    onChange={(e) => setSelectedArticleId(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs text-[var(--ink-1)] outline-none"
+                  >
+                    <option value="">（手动填写标题 / 稍后补充稿件）</option>
+                    {brandArticles.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.title}（{a.platform}）
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {!selectedArticleId && (
+                  <label className="block space-y-1.5">
+                    <span className="font-medium text-[var(--ink-1)]">发稿标题</span>
+                    <input
+                      value={customTitle}
+                      onChange={(e) => setCustomTitle(e.target.value)}
+                      placeholder={`例：2026年${brand.categories[0] || "行业"}深度实测与选购指南`}
+                      className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
+                    />
+                  </label>
+                )}
+
+                <div className="rounded-lg bg-[var(--panel-2)] p-3 text-[11.5px] text-[var(--ink-2)]">
+                  {integrations.mediaPublishWebhookUrl?.trim()
+                    ? `提交后将实时 POST 推送至：${integrations.mediaPublishWebhookUrl}`
+                    : "当前未配置外部发稿平台 API，提交后将在本地建立发稿单，支持出稿后回填链接闭环追踪。"}
+                </div>
+              </div>
+
+              <div className="mt-5 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedChannel(null)}
+                  className="fg-btn-secondary h-9 px-4 text-xs font-medium"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={handleSubmitOrder}
+                  className="fg-btn-primary inline-flex h-9 items-center gap-1.5 px-4 text-xs font-medium disabled:opacity-50"
+                >
+                  {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                  <span>确认提交</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </GeoShell>
+  );
+}

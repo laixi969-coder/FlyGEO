@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
+import { runBrandWebResearch } from "@/lib/geo/webResearch";
 import type {
   BrandIdentity,
+  ExternalIntegrationsConfig,
   MarketScope,
   PromptIntent,
   PromptTier,
@@ -13,6 +15,8 @@ interface AdvisorRequest {
   hasWebsite?: boolean;
   websiteUrl?: string;
   primaryEngine?: TextEngineConfig;
+  deepseekApiKey?: string;
+  integrations?: Partial<ExternalIntegrationsConfig>;
 }
 
 export async function POST(req: Request) {
@@ -26,8 +30,23 @@ export async function POST(req: Request) {
     const engine = body.primaryEngine;
     const live = engine ? isEngineLive(engine) : false;
 
+    const brandHint =
+      message
+        .replace(/^(品牌名|我们是|我做的是|品牌叫)[:：\s]*/i, "")
+        .split(/[，,。\n\s]/)[0]
+        .slice(0, 24) || message.slice(0, 18);
+
+    // Run REAL web research (DeepSeek /v1/tools/search + /v1/tools/fetch, or Bocha/Tavily/Serper)
+    const research = await runBrandWebResearch({
+      brandHint,
+      websiteUrl: body.hasWebsite ? body.websiteUrl : undefined,
+      deepseekApiKey:
+        body.deepseekApiKey || (engine?.id === "deepseek" ? engine.apiKey : undefined),
+      integrations: body.integrations,
+    });
+
     if (live && engine) {
-      const systemPrompt = `你是专业 GEO 品牌建档顾问。请根据用户输入提炼标准化品牌档案，并为每一项给出简短客观的「依据」。
+      const systemPrompt = `你是专业 GEO 品牌建档顾问。请结合用户输入和实时检索到的公开资料（如有），提炼标准化品牌档案，并为每一项给出简短客观的「依据」。严禁编造不存在的注册信息或参数。
 严格输出纯 JSON（不要 markdown 代码块）：
 {
   "reply": "简短友好的中文回复，告知用户已核验资料并请确认下方档案卡片",
@@ -53,11 +72,21 @@ export async function POST(req: Request) {
   ]
 }`;
 
+      const userPromptParts = [
+        `用户输入的品牌信息：${message}`,
+        `是否有官网：${body.hasWebsite ? body.websiteUrl || "有" : "没有官网，请基于公开信息与描述建档"}`,
+      ];
+      if (research.groundedContext) {
+        userPromptParts.push(
+          `以下为刚通过 ${research.providerUsed} 实时联网检索与抓取的真实资料，请优先据此核验品牌全称、地域、主营品类与依据：\n${research.groundedContext}`
+        );
+      }
+
       const result = await callTextEngine({
         engine,
         systemPrompt,
-        userPrompt: `用户输入的品牌信息：${message}\n是否有官网：${body.hasWebsite ? body.websiteUrl || "有" : "没有官网，请基于公开信息与描述建档"}`,
-        temperature: 0.4,
+        userPrompt: userPromptParts.join("\n\n"),
+        temperature: 0.35,
         maxTokens: 1600,
       });
 
@@ -71,17 +100,30 @@ export async function POST(req: Request) {
             : stripped;
         const parsed = JSON.parse(candidate);
         if (!parsed?.profile?.name) throw new Error("missing profile name");
+
+        const toolSteps =
+          research.toolSteps.length > 0
+            ? research.toolSteps
+            : [
+                {
+                  id: `llm-${Date.now()}-1`,
+                  type: "联网搜索" as const,
+                  label: `模型语义研判：${parsed.profile.name}（未配置联网搜索 Key 时仅基于模型知识）`,
+                  verified: true,
+                  summary: "建议在「模型配置中心」填入 DeepSeek / 博查 / Tavily Key 开启实时联网工商与网页核验",
+                },
+              ];
+
         return NextResponse.json({
           providerMode: "live",
+          searchProvider: research.providerUsed,
           model: result.model,
-          reply: parsed.reply || "已为您生成待确认品牌档案，各项均可直接修改。",
-          toolSteps: [
-            { type: "工商查询", label: `「${parsed.profile?.name || message.slice(0, 12)}」主体信息核对`, verified: true },
-            { type: "联网搜索", label: `「${parsed.profile?.name || message.slice(0, 12)} 品牌」公开报道检索`, verified: true },
-            ...(body.websiteUrl
-              ? [{ type: "读取网页", label: body.websiteUrl, verified: true }]
-              : [{ type: "读取网页", label: "行业品类词与竞品语义对齐", verified: true }]),
-          ],
+          reply:
+            parsed.reply ||
+            (research.providerUsed !== "none"
+              ? `已通过 ${research.providerUsed} 实时联网核验 ${research.toolSteps.length} 条公开资料，请确认下方品牌档案。`
+              : "已为您生成待确认品牌档案，各项均可直接修改。"),
+          toolSteps,
           profile: parsed.profile,
           suggestedPrompts: Array.isArray(parsed.suggestedPrompts)
             ? parsed.suggestedPrompts.slice(0, 8)
@@ -93,10 +135,7 @@ export async function POST(req: Request) {
     }
 
     // Deterministic Local Demo Advisor Extraction
-    const cleanName = message
-      .replace(/^(品牌名|我们是|我做的是|品牌叫)[:：\s]*/i, "")
-      .split(/[，,。\n\s]/)[0]
-      .slice(0, 20) || "新品牌";
+    const cleanName = brandHint || "新品牌";
     const isGlobal: MarketScope = /出海|跨境|海外|amazon|shopify|global|usa|europe/i.test(message)
       ? "global"
       : "domestic";
@@ -105,7 +144,9 @@ export async function POST(req: Request) {
       : /咨询|代运营|律所|设计公司|服务商|saas|软件/.test(message)
         ? "service_provider"
         : "brand_owner";
-    const regionMatch = message.match(/(北京|上海|广州|深圳|杭州|成都|重庆|苏州|南京|武汉|全国|北美|欧洲)/);
+    const regionMatch = message.match(
+      /(北京|上海|广州|深圳|杭州|成都|重庆|苏州|南京|武汉|全国|北美|欧洲)/
+    );
     const region = regionMatch ? regionMatch[1] : isGlobal ? "北美与欧洲市场" : "全国核心一二线城市";
 
     const categories = /酸奶|奶茶|茶饮/.test(message)
@@ -136,17 +177,31 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       providerMode: "demo",
+      searchProvider: research.providerUsed,
       model: "local-demo-advisor",
-      reply: `已完成「${cleanName}」的档案初稿整理（当前为本地预览模式；在右上角「模型配置中心」填入任意文字大模型 Key 后，顾问将调用真实大模型深度研判）。请核对下方各项依据并可直接修改。`,
-      toolSteps: [
-        { type: "工商查询", label: `「${cleanName}」主体与经营范围检索`, verified: true },
-        { type: "联网搜索", label: `「${cleanName} 品牌」全网声量与品类词扫描`, verified: true },
-        {
-          type: "读取网页",
-          label: body.websiteUrl || "公开百科与媒体报道结构化提取",
-          verified: true,
-        },
-      ],
+      reply:
+        research.toolSteps.length > 0
+          ? `已通过 ${research.providerUsed} 联网检索到 ${research.toolSteps.length} 条真实公开资料并整理初稿（填入主控大模型 Key 后可解锁深度 AI 研判）。请核对下方各项依据并可直接修改。`
+          : `已完成「${cleanName}」的档案初稿整理（当前为本地预览模式；在右上角「模型配置」填入 DeepSeek V4 Flash Key 即可同时开启真联网工商查询与大模型深度研判）。`,
+      toolSteps:
+        research.toolSteps.length > 0
+          ? research.toolSteps
+          : [
+              {
+                id: `demo-1-${Date.now()}`,
+                type: "工商查询",
+                label: `「${cleanName}」主体与经营范围（演示 · 填 DeepSeek/博查 Key 后真查）`,
+                verified: true,
+                summary: "演示模式占位",
+              },
+              {
+                id: `demo-2-${Date.now()}`,
+                type: "联网搜索",
+                label: `「${cleanName} 品牌」全网声量与品类词扫描`,
+                verified: true,
+                summary: "演示模式占位",
+              },
+            ],
       profile: {
         name: cleanName,
         aliases: [`${cleanName}官方`, `${cleanName}品牌`],

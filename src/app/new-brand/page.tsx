@@ -59,7 +59,7 @@ const EMPTY_DRAFT: DraftProfile = {
 
 export default function NewBrandPage() {
   const router = useRouter();
-  const { engines, primaryEngineId, addBrand, addPromptsBatch } = useGeoStore();
+  const { engines, primaryEngineId, integrations, addBrand, addPromptsBatch } = useGeoStore();
 
   const [step, setStep] = useState<1 | 2>(1);
   const [formOnly, setFormOnly] = useState(false);
@@ -89,6 +89,7 @@ export default function NewBrandPage() {
 
   const primaryEngine =
     engines.find((e) => e.id === primaryEngineId) || engines[0];
+  const deepseekEngine = engines.find((e) => e.id === "deepseek");
 
   const handleAskAdvisor = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -103,6 +104,8 @@ export default function NewBrandPage() {
           hasWebsite,
           websiteUrl: hasWebsite ? websiteInput.trim() : "",
           primaryEngine,
+          deepseekApiKey: deepseekEngine?.apiKey || "",
+          integrations,
         }),
       });
       const data = await res.json();
@@ -112,12 +115,24 @@ export default function NewBrandPage() {
       if (Array.isArray(data.toolSteps)) {
         setToolSteps(
           data.toolSteps.map(
-            (s: { type: BrandSourceEvidence["type"]; label: string; verified: boolean }, idx: number) => ({
+            (
+              s: {
+                type: BrandSourceEvidence["type"];
+                label: string;
+                domain?: string;
+                url?: string;
+                summary?: string;
+                verified: boolean;
+              },
+              idx: number
+            ) => ({
               id: `ev-${idx}-${Date.now()}`,
               type: s.type,
               label: s.label,
+              domain: s.domain,
+              url: s.url,
               verified: Boolean(s.verified),
-              summary: "已通过顾问核验",
+              summary: s.summary || "已通过顾问核验",
             })
           )
         );
@@ -394,7 +409,19 @@ export default function NewBrandPage() {
                         key={s.id}
                         className="flex items-center justify-between gap-2 rounded-lg bg-[var(--panel-2)] px-3 py-2 text-xs"
                       >
-                        <span className="truncate text-[var(--ink-1)]">{s.label}</span>
+                        {s.url ? (
+                          <a
+                            href={s.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="truncate text-[var(--accent)] hover:underline"
+                            title={s.url}
+                          >
+                            {s.label}
+                          </a>
+                        ) : (
+                          <span className="truncate text-[var(--ink-1)]">{s.label}</span>
+                        )}
                         <span className="shrink-0 rounded bg-[var(--up-soft)] px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-[var(--up)]">
                           已核对
                         </span>

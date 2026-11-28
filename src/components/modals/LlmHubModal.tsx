@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Check, Download, Globe, Loader2, PlugZap, Upload, X } from "lucide-react";
+import { Check, Download, Globe, Loader2, PlugZap, Plus, Trash2, Upload, X } from "lucide-react";
 import { useGeoStore } from "@/store/useGeoStore";
-import type { RetrievalMode, TextEngineConfig } from "@/types/geo";
+import type { MediaAccount, RetrievalMode, TextEngineConfig, WebSearchProvider } from "@/types/geo";
 import { ScopeDot } from "@/components/ui/ScopeMark";
 
 export function LlmHubModal() {
@@ -14,12 +14,20 @@ export function LlmHubModal() {
     primaryEngineId,
     setPrimaryEngineId,
     updateEngine,
+    integrations,
+    updateIntegrations,
+    mediaAccounts,
+    addMediaAccount,
+    deleteMediaAccount,
     exportWorkspaceBackup,
     importWorkspaceBackup,
   } = useGeoStore();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [marketFilter, setMarketFilter] = useState<"domestic" | "global">("domestic");
+  const [marketFilter, setMarketFilter] = useState<"domestic" | "global" | "integrations">("domestic");
+  const [newAccPlatform, setNewAccPlatform] = useState<MediaAccount["platform"]>("知乎");
+  const [newAccName, setNewAccName] = useState("");
+  const [newAccId, setNewAccId] = useState("");
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testFeedback, setTestFeedback] = useState<Record<string, { ok: boolean; msg: string }>>({});
   const [customModelMode, setCustomModelMode] = useState<Record<string, boolean>>({});
@@ -156,7 +164,17 @@ export function LlmHubModal() {
                   : "text-[var(--ink-2)] hover:text-[var(--ink-1)]"
               }`}
             >
-              海外引擎（ChatGPT / Gemini / Claude / Perplexity / Grok / OpenRouter）
+              海外引擎（ChatGPT / Gemini / Claude / Perplexity）
+            </button>
+            <button
+              onClick={() => setMarketFilter("integrations")}
+              className={`h-8 rounded-md px-3.5 text-xs font-medium transition-colors duration-150 ${
+                marketFilter === "integrations"
+                  ? "bg-[var(--accent)] text-white"
+                  : "text-[var(--ink-2)] hover:text-[var(--ink-1)]"
+              }`}
+            >
+              联网搜索 / 发稿 API / 媒体账号
             </button>
           </div>
 
@@ -176,17 +194,221 @@ export function LlmHubModal() {
           </label>
         </div>
 
-        {/* Engine Cards List */}
+        {/* Engine Cards List OR External Search / Publish Integrations */}
         <div className="flex-1 space-y-3 overflow-y-auto p-6">
-          {(!hasWebProbe || !hasNoneProbe) && enabledEngines.length > 0 && (
-            <div className="rounded-xl border border-[var(--warn)]/25 bg-[var(--warn-soft)] px-4 py-2.5 text-xs text-[var(--warn)]">
-              <strong>跨模型诊断建议：</strong>
-              当前启用引擎{!hasWebProbe ? "全部为「不联网」侧，缺少联网检索引擎" : "全部为「联网检索」侧，缺少纯内参对照引擎"}
-              。建议同时勾选至少 1 个联网引擎（如 Perplexity / 豆包联网 Bot）与 1 个不联网引擎（如 DeepSeek / 豆包基础），以便自动区分「联网侧未提及」与「纯内参未提及」。
-            </div>
-          )}
+          {marketFilter === "integrations" ? (
+            <div className="space-y-5 text-xs">
+              {/* 1. Web Search & Enterprise Registry Lookup */}
+              <div className="fg-card space-y-3 p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[var(--ink-1)]">
+                      建档联网检索 & 关键词雷达搜索源
+                    </h3>
+                    <p className="mt-0.5 text-[11.5px] text-[var(--ink-3)]">
+                      填入 DeepSeek API Key 即可原生免费复用 <code className="font-mono">/v1/tools/search</code> 与 <code className="font-mono">/v1/tools/fetch</code>；也可按需补充博查 / Tavily / Serper
+                    </p>
+                  </div>
+                  <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--accent)]">
+                    DeepSeek V4 Flash 已内置
+                  </span>
+                </div>
 
-          {visibleEngines.map((eng) => {
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="block space-y-1">
+                    <span className="font-medium text-[var(--ink-2)]">优先搜索通道</span>
+                    <select
+                      value={integrations.searchProvider}
+                      onChange={(e) =>
+                        updateIntegrations({ searchProvider: e.target.value as WebSearchProvider })
+                      }
+                      className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs text-[var(--ink-1)] outline-none"
+                    >
+                      <option value="auto">自动优选（DeepSeek 原生 → 博查 → Tavily → Serper）</option>
+                      <option value="deepseek">DeepSeek 原生 /v1/tools/search</option>
+                      <option value="bocha">博查 Bocha 中文联网搜索</option>
+                      <option value="tavily">Tavily AI Search</option>
+                      <option value="serper">Serper (Google Search)</option>
+                    </select>
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="font-medium text-[var(--ink-2)]">博查 Bocha API Key（可选）</span>
+                    <input
+                      type="password"
+                      value={integrations.bochaApiKey}
+                      onChange={(e) => updateIntegrations({ bochaApiKey: e.target.value })}
+                      placeholder="sk-xxxx（也支持 .env.local BOCHA_API_KEY）"
+                      className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 font-mono text-xs outline-none focus:border-[var(--accent)]"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="font-medium text-[var(--ink-2)]">Tavily API Key（可选）</span>
+                    <input
+                      type="password"
+                      value={integrations.tavilyApiKey}
+                      onChange={(e) => updateIntegrations({ tavilyApiKey: e.target.value })}
+                      placeholder="tvly-xxxx（也支持 TAVILY_API_KEY）"
+                      className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 font-mono text-xs outline-none focus:border-[var(--accent)]"
+                    />
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="font-medium text-[var(--ink-2)]">Serper API Key（可选）</span>
+                    <input
+                      type="password"
+                      value={integrations.serperApiKey}
+                      onChange={(e) => updateIntegrations({ serperApiKey: e.target.value })}
+                      placeholder="Google 搜索 Key（也支持 SERPER_API_KEY）"
+                      className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 font-mono text-xs outline-none focus:border-[var(--accent)]"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* 2. External Paid Media / Self-Hosted Publishing API */}
+              <div className="fg-card space-y-3 p-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-[var(--ink-1)]">
+                    外部发稿平台 API / Webhook 通道
+                  </h3>
+                  <p className="mt-0.5 text-[11.5px] text-[var(--ink-3)]">
+                    支持对接第三方付费软文发稿平台（如媒介盒子/软文街网关）或自有 WordPress / Ghost / 微信公众号草稿箱网关，在「媒体发稿」页提交时自动 POST 推送并回填出稿链接
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <label className="block space-y-1">
+                    <span className="font-medium text-[var(--ink-2)]">渠道商 / 网关名称</span>
+                    <input
+                      value={integrations.mediaPublishProviderName}
+                      onChange={(e) =>
+                        updateIntegrations({ mediaPublishProviderName: e.target.value })
+                      }
+                      placeholder="例：媒介盒子 / 自有 WordPress"
+                      className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs outline-none focus:border-[var(--accent)]"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="font-medium text-[var(--ink-2)]">POST 接收地址（HTTPS）</span>
+                    <input
+                      value={integrations.mediaPublishWebhookUrl}
+                      onChange={(e) =>
+                        updateIntegrations({ mediaPublishWebhookUrl: e.target.value })
+                      }
+                      placeholder="https://api.example.com/v1/publish"
+                      className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 font-mono text-xs outline-none focus:border-[var(--accent)]"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="font-medium text-[var(--ink-2)]">Bearer Token（可选）</span>
+                    <input
+                      type="password"
+                      value={integrations.mediaPublishToken}
+                      onChange={(e) => updateIntegrations({ mediaPublishToken: e.target.value })}
+                      placeholder="Authorization Bearer Token"
+                      className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 font-mono text-xs outline-none focus:border-[var(--accent)]"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* 3. Own Media Accounts Registry */}
+              <div className="fg-card space-y-3 p-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-[var(--ink-1)]">
+                    自有媒体账号登记（用于效果归因与回填校验）
+                  </h3>
+                  <p className="mt-0.5 text-[11.5px] text-[var(--ink-3)]">
+                    登记知乎、百家号、头条号、搜狐号、公众号等自有发布账号，无需交出账号密码
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={newAccPlatform}
+                    onChange={(e) => setNewAccPlatform(e.target.value as MediaAccount["platform"])}
+                    className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs outline-none"
+                  >
+                    {(["知乎", "微信公众号", "百家号", "头条号", "搜狐号", "小红书", "B站专栏", "CSDN", "网易号", "企鹅号"] as const).map(
+                      (p) => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      )
+                    )}
+                  </select>
+                  <input
+                    value={newAccName}
+                    onChange={(e) => setNewAccName(e.target.value)}
+                    placeholder="账号名称（如：星澜咖啡官方）"
+                    className="h-8 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs outline-none focus:border-[var(--accent)]"
+                  />
+                  <input
+                    value={newAccId}
+                    onChange={(e) => setNewAccId(e.target.value)}
+                    placeholder="平台账号 ID（选填）"
+                    className="h-8 w-40 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 font-mono text-xs outline-none focus:border-[var(--accent)]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newAccName.trim()) return;
+                      addMediaAccount({
+                        platform: newAccPlatform,
+                        accountName: newAccName.trim(),
+                        accountId: newAccId.trim() || "-",
+                      });
+                      setNewAccName("");
+                      setNewAccId("");
+                    }}
+                    className="fg-btn-primary inline-flex h-8 items-center gap-1 px-3 text-xs font-medium"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> 登记
+                  </button>
+                </div>
+
+                {mediaAccounts.length > 0 && (
+                  <div className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
+                    {mediaAccounts.map((acc) => (
+                      <div
+                        key={acc.id}
+                        className="flex items-center justify-between px-3 py-2 text-xs"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+                            {acc.platform}
+                          </span>
+                          <span className="font-medium text-[var(--ink-1)]">{acc.accountName}</span>
+                          <span className="font-mono text-[11px] text-[var(--ink-3)]">
+                            ID: {acc.accountId}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => deleteMediaAccount(acc.id)}
+                          className="text-[var(--ink-3)] hover:text-[var(--down)]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
+              {(!hasWebProbe || !hasNoneProbe) && enabledEngines.length > 0 && (
+                <div className="rounded-xl border border-[var(--warn)]/25 bg-[var(--warn-soft)] px-4 py-2.5 text-xs text-[var(--warn)]">
+                  <strong>跨模型诊断建议：</strong>
+                  当前启用引擎{!hasWebProbe ? "全部为「不联网」侧，缺少联网检索引擎" : "全部为「联网检索」侧，缺少纯内参对照引擎"}
+                  。建议同时勾选至少 1 个联网引擎（如 DeepSeek V4 Flash / Perplexity / 豆包联网 Bot）与 1 个不联网引擎，以便自动区分「联网侧未提及」与「纯内参未提及」。
+                </div>
+              )}
+
+              {visibleEngines.map((eng) => {
             const hasEnvKey = envConfiguredIds.includes(eng.id);
             const configured = isEngineConfigured(eng);
             const canTest = Boolean(eng.apiKey.trim()) || hasEnvKey || eng.id === "ollama";
@@ -343,6 +565,8 @@ export function LlmHubModal() {
               </div>
             );
           })}
+            </>
+          )}
         </div>
 
         {/* Footer with Safe Backup Export/Import */}

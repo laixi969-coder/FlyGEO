@@ -7,9 +7,13 @@ import type {
   ArticleVerification,
   BrandFactCard,
   BrandProfile,
+  CreatorInquiry,
+  ExternalIntegrationsConfig,
   GeoArticle,
   GeoSkill,
   HumanAnswerReview,
+  MediaAccount,
+  MediaOrder,
   MonitorPrompt,
   ProbeResult,
   PromptTier,
@@ -398,12 +402,37 @@ const DEMO_ACTIONS: ActionItem[] = [
 
 export type UiTheme = "instrument" | "editorial";
 
+export interface BrandKeywordPool {
+  neutral: string[];
+  negative: string[];
+  event: string[];
+}
+
+const DEFAULT_INTEGRATIONS: ExternalIntegrationsConfig = {
+  searchProvider: "auto",
+  bochaApiKey: "",
+  tavilyApiKey: "",
+  serperApiKey: "",
+  mediaPublishWebhookUrl: "",
+  mediaPublishToken: "",
+  mediaPublishProviderName: "自定义发稿 API / Webhook",
+};
+
+const DEFAULT_KEYWORD_POOLS: Record<string, BrandKeywordPool> = {
+  [DEMO_BRAND_ID]: {
+    neutral: ["商用全自动咖啡机", "办公室咖啡机租赁", "茶水间现磨咖啡方案", "星澜 S8 Pro", "静音双豆仓"],
+    negative: ["咖啡机故障维修慢", "按杯订阅隐性收费", "商用咖啡机避坑", "星澜售后怎么样", "噪音大"],
+    event: ["瑞幸企业版对比", "咖乐美横评", "2026企业福利升级", "上海办公茶水间采购"],
+  },
+};
+
 export interface GeoState {
   uiTheme: UiTheme;
   sidebarCollapsed: boolean;
   llmModalOpen: boolean;
   primaryEngineId: string;
   engines: TextEngineConfig[];
+  integrations: ExternalIntegrationsConfig;
 
   activeBrandId: string;
   brands: BrandProfile[];
@@ -415,12 +444,30 @@ export interface GeoState {
   siteAudits: Record<string, SiteAuditReport>;
   customSkills: GeoSkill[];
   skillUsageOverrides: Record<string, number>;
+  mediaAccounts: MediaAccount[];
+  mediaOrders: MediaOrder[];
+  creatorInquiries: CreatorInquiry[];
+  keywordPools: Record<string, BrandKeywordPool>;
 
   setUiTheme: (theme: UiTheme) => void;
   setSidebarCollapsed: (v: boolean) => void;
   setLlmModalOpen: (v: boolean) => void;
   setPrimaryEngineId: (id: string) => void;
   updateEngine: (id: string, patch: Partial<TextEngineConfig>) => void;
+  updateIntegrations: (patch: Partial<ExternalIntegrationsConfig>) => void;
+
+  addMediaAccount: (acc: Omit<MediaAccount, "id" | "createdAt">) => void;
+  deleteMediaAccount: (id: string) => void;
+
+  addMediaOrder: (order: Omit<MediaOrder, "id" | "createdAt">) => MediaOrder;
+  updateMediaOrder: (id: string, patch: Partial<MediaOrder>) => void;
+  deleteMediaOrder: (id: string) => void;
+
+  addCreatorInquiry: (inq: Omit<CreatorInquiry, "id" | "createdAt">) => CreatorInquiry;
+  updateCreatorInquiry: (id: string, patch: Partial<CreatorInquiry>) => void;
+  deleteCreatorInquiry: (id: string) => void;
+
+  updateKeywordPool: (brandId: string, pool: BrandKeywordPool) => void;
 
   setActiveBrandId: (id: string) => void;
   addBrand: (brand: Omit<BrandProfile, "id" | "createdAt" | "updatedAt">) => BrandProfile;
@@ -480,6 +527,7 @@ export const useGeoStore = create<GeoState>()(
       llmModalOpen: false,
       primaryEngineId: "deepseek",
       engines: DEFAULT_TEXT_ENGINES,
+      integrations: DEFAULT_INTEGRATIONS,
 
       activeBrandId: DEMO_BRAND_ID,
       brands: [DEMO_BRAND],
@@ -491,6 +539,10 @@ export const useGeoStore = create<GeoState>()(
       siteAudits: {},
       customSkills: [],
       skillUsageOverrides: {},
+      mediaAccounts: [],
+      mediaOrders: [],
+      creatorInquiries: [],
+      keywordPools: DEFAULT_KEYWORD_POOLS,
 
       setUiTheme: (theme) => {
         if (typeof document !== "undefined") {
@@ -510,6 +562,69 @@ export const useGeoStore = create<GeoState>()(
       updateEngine: (id, patch) =>
         set((s) => ({
           engines: s.engines.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+        })),
+
+      updateIntegrations: (patch) =>
+        set((s) => ({
+          integrations: { ...s.integrations, ...patch },
+        })),
+
+      addMediaAccount: (acc) =>
+        set((s) => ({
+          mediaAccounts: [
+            { ...acc, id: uid("macc"), createdAt: new Date().toISOString() },
+            ...s.mediaAccounts,
+          ],
+        })),
+
+      deleteMediaAccount: (id) =>
+        set((s) => ({
+          mediaAccounts: s.mediaAccounts.filter((a) => a.id !== id),
+        })),
+
+      addMediaOrder: (order) => {
+        const created: MediaOrder = {
+          ...order,
+          id: uid("mord"),
+          createdAt: new Date().toISOString(),
+        };
+        set((s) => ({ mediaOrders: [created, ...s.mediaOrders] }));
+        return created;
+      },
+
+      updateMediaOrder: (id, patch) =>
+        set((s) => ({
+          mediaOrders: s.mediaOrders.map((o) => (o.id === id ? { ...o, ...patch } : o)),
+        })),
+
+      deleteMediaOrder: (id) =>
+        set((s) => ({
+          mediaOrders: s.mediaOrders.filter((o) => o.id !== id),
+        })),
+
+      addCreatorInquiry: (inq) => {
+        const created: CreatorInquiry = {
+          ...inq,
+          id: uid("cinq"),
+          createdAt: new Date().toISOString(),
+        };
+        set((s) => ({ creatorInquiries: [created, ...s.creatorInquiries] }));
+        return created;
+      },
+
+      updateCreatorInquiry: (id, patch) =>
+        set((s) => ({
+          creatorInquiries: s.creatorInquiries.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+        })),
+
+      deleteCreatorInquiry: (id) =>
+        set((s) => ({
+          creatorInquiries: s.creatorInquiries.filter((c) => c.id !== id),
+        })),
+
+      updateKeywordPool: (brandId, pool) =>
+        set((s) => ({
+          keywordPools: { ...s.keywordPools, [brandId]: pool },
         })),
 
       setActiveBrandId: (id) => set({ activeBrandId: id }),
@@ -840,14 +955,20 @@ export const useGeoStore = create<GeoState>()(
           ...persisted,
           engines: mergedEngines,
           brands: mergedBrands,
+          integrations: { ...DEFAULT_INTEGRATIONS, ...(persisted.integrations || {}) },
           actionItems: persisted.actionItems ?? currentState.actionItems,
           siteAudits: persisted.siteAudits ?? currentState.siteAudits,
+          mediaAccounts: persisted.mediaAccounts ?? currentState.mediaAccounts,
+          mediaOrders: persisted.mediaOrders ?? currentState.mediaOrders,
+          creatorInquiries: persisted.creatorInquiries ?? currentState.creatorInquiries,
+          keywordPools: persisted.keywordPools ?? currentState.keywordPools,
         };
       },
       partialize: (state) => ({
         uiTheme: state.uiTheme,
         primaryEngineId: state.primaryEngineId,
         engines: state.engines,
+        integrations: state.integrations,
         activeBrandId: state.activeBrandId,
         brands: state.brands,
         prompts: state.prompts,
@@ -858,6 +979,10 @@ export const useGeoStore = create<GeoState>()(
         siteAudits: state.siteAudits,
         customSkills: state.customSkills,
         skillUsageOverrides: state.skillUsageOverrides,
+        mediaAccounts: state.mediaAccounts,
+        mediaOrders: state.mediaOrders,
+        creatorInquiries: state.creatorInquiries,
+        keywordPools: state.keywordPools,
       }),
     }
   )

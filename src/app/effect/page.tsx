@@ -456,6 +456,33 @@ export default function EffectPage() {
             ))}
           </div>
         </section>
+
+        {/* AI Referral Visitor Attribution Snippet */}
+        <section className="fg-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--ink-1)]">
+                AI 引流访客归因脚本（1 行代码监测官网 AI 流量）
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--ink-3)]">
+                自动识别来自 ChatGPT、Perplexity、豆包、Kimi、DeepSeek、腾讯元宝、通义千问的官网引流访客，可与现有统计工具并行
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const snippet = `<script>(function(){var r=document.referrer||"";var m=r.match(/(chatgpt\\.com|perplexity\\.ai|doubao\\.com|kimi\\.moonshot\\.cn|deepseek\\.com|yuanbao\\.tencent\\.com|tongyi\\.aliyun\\.com|claude\\.ai|gemini\\.google\\.com)/i);if(m){window.__flygeo_ai_source=m[1];console.info("[FlyGEO AI Referral]",m[1],location.href);}})();</script>`;
+                navigator.clipboard?.writeText(snippet).catch(() => undefined);
+              }}
+              className="fg-btn-secondary h-8 px-3 text-xs font-medium"
+            >
+              复制归因代码
+            </button>
+          </div>
+          <pre className="mt-3 overflow-x-auto rounded-lg bg-[var(--ink-1)] p-3.5 font-mono text-[11px] leading-5 text-[var(--panel-2)]">
+{`<script>(function(){var r=document.referrer||"";var m=r.match(/(chatgpt\\.com|perplexity\\.ai|doubao\\.com|kimi\\.moonshot\\.cn|deepseek\\.com|yuanbao\\.tencent\\.com|tongyi\\.aliyun\\.com|claude\\.ai|gemini\\.google\\.com)/i);if(m){window.__flygeo_ai_source=m[1];console.info("[FlyGEO AI Referral]",m[1],location.href);}})();</script>`}
+          </pre>
+        </section>
       </div>
     </GeoShell>
   );

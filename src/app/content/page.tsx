@@ -1,21 +1,16 @@
 "use client";
 
 import React, { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertTriangle, Check, Copy, Link2, Loader2, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Copy, ExternalLink, Link2, Loader2, Newspaper, Trash2 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { EDITORIAL_DIMENSIONS, inspectClaimSignals } from "@/lib/geo/diagnostics";
+import { PUBLISH_PORTALS } from "@/data/mediaChannels";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { EditorialCheck, EditorialDimensionKey, GeoArticle, GeoContentPlatform } from "@/types/geo";
 
-const CONTENT_PLATFORMS: GeoContentPlatform[] = [
-  "知乎深度评测",
-  "小红书种草笔记",
-  "权威新闻稿 / 百家号",
-  "微信公众号长文",
-  "官网 FAQ + JSON-LD Schema",
-  "Reddit / Medium 出海评测",
-];
+const CONTENT_PLATFORMS: GeoContentPlatform[] = PUBLISH_PORTALS.map((p) => p.platform);
 
 function ContentStudioInner() {
   const searchParams = useSearchParams();
@@ -304,17 +299,43 @@ function ContentStudioInner() {
                       {activeArticle.title}
                     </h2>
                   </div>
-                  <button
-                    onClick={() => handleCopy(`${activeArticle.title}\n\n${activeArticle.content}`)}
-                    className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] px-3 text-xs font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
-                  >
-                    {copied ? (
-                      <Check className="h-3.5 w-3.5 text-[var(--up)]" strokeWidth={1.75} />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5 text-[var(--ink-3)]" strokeWidth={1.5} />
-                    )}
-                    <span>{copied ? "已复制" : "复制全文"}</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(`${activeArticle.title}\n\n${activeArticle.content}`)}
+                      className="fg-btn-secondary flex h-8 items-center gap-1.5 px-3 text-xs font-medium"
+                    >
+                      {copied ? (
+                        <Check className="h-3.5 w-3.5 text-[var(--up)]" strokeWidth={1.75} />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5 text-[var(--ink-3)]" strokeWidth={1.5} />
+                      )}
+                      <span>{copied ? "已复制" : "复制全文"}</span>
+                    </button>
+                    {(() => {
+                      const portal = PUBLISH_PORTALS.find((p) => p.platform === activeArticle.platform);
+                      return portal?.publishUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleCopy(`${activeArticle.title}\n\n${activeArticle.content}`);
+                            window.open(portal.publishUrl, "_blank", "noopener,noreferrer");
+                          }}
+                          className="fg-btn-primary flex h-8 items-center gap-1.5 px-3 text-xs font-medium"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.6} />
+                          <span>复制并前往{portal.shortLabel}发布</span>
+                        </button>
+                      ) : null;
+                    })()}
+                    <Link
+                      href="/media"
+                      className="fg-btn-secondary flex h-8 items-center gap-1.5 px-3 text-xs font-medium"
+                    >
+                      <Newspaper className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />
+                      <span>媒体发稿</span>
+                    </Link>
+                  </div>
                 </div>
 
                 {/* 核对台：Fact-Card Hits + Forbidden Words + Ad-Law Compliance */}

@@ -11,16 +11,19 @@ import {
   ClipboardCheck,
   Database,
   FilePenLine,
+  Flame,
   Globe2,
   ListChecks,
   Menu,
   MessageSquareWarning,
+  Newspaper,
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Radar,
   SlidersHorizontal,
+  Users,
   X,
 } from "lucide-react";
 import { useGeoStore, type UiTheme } from "@/store/useGeoStore";
@@ -68,6 +71,7 @@ const NAV_GROUPS = [
     items: [
       { href: "/", label: "品牌雷达总览", icon: Activity },
       { href: "/probes", label: "探测与监测题库", icon: Radar },
+      { href: "/keywords", label: "关键词雷达", icon: Flame },
     ],
   },
   {
@@ -83,6 +87,8 @@ const NAV_GROUPS = [
     items: [
       { href: "/actions", label: "GEO 行动中心", icon: ListChecks },
       { href: "/content", label: "稿件工坊与核对台", icon: FilePenLine },
+      { href: "/media", label: "媒体发稿", icon: Newspaper },
+      { href: "/creators", label: "达人合作", icon: Users },
       { href: "/audit", label: "官网与抖音体检", icon: ClipboardCheck },
     ],
   },

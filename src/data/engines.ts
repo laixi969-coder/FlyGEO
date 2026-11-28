@@ -4,17 +4,18 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
   // 国内主流 AI 引擎
   {
     id: "deepseek",
-    name: "DeepSeek",
+    name: "DeepSeek（V4 Flash / Chat / R1）",
     shortName: "DeepSeek",
     market: "domestic",
     protocol: "openai-compat",
-    retrievalMode: "none",
+    retrievalMode: "web",
     baseUrl: "https://api.deepseek.com/v1",
-    model: "deepseek-chat",
-    availableModels: ["deepseek-chat", "deepseek-reasoner"],
+    model: "deepseek-flash",
+    availableModels: ["deepseek-flash", "deepseek-chat", "deepseek-reasoner"],
     apiKey: "",
     enabledForProbe: true,
-    note: "国内高活跃深度搜索与问答引擎（不联网内参对照侧 · V4 / Chat / R1）",
+    supportsCitations: true,
+    note: "支持 V4 Flash 与原生 /v1/tools/search 联网搜索及 /v1/tools/fetch 网页读取，填入 Key 自动解锁建档真联网",
   },
   {
     id: "doubao",

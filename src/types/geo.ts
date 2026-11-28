@@ -129,6 +129,7 @@ export interface BrandSourceEvidence {
   type: "工商查询" | "联网搜索" | "读取网页" | "手动录入";
   label: string;
   domain?: string;
+  url?: string;
   verified: boolean;
   summary: string;
 }
@@ -235,8 +236,96 @@ export type GeoContentPlatform =
   | "小红书种草笔记"
   | "权威新闻稿 / 百家号"
   | "微信公众号长文"
+  | "头条号行业解读"
+  | "B站专栏深度评测"
+  | "CSDN 技术实战"
+  | "搜狐号商业观察"
+  | "简书品牌长文"
+  | "企鹅号资讯"
+  | "网易号行业专栏"
   | "官网 FAQ + JSON-LD Schema"
-  | "Reddit / Medium 出海评测";
+  | "Reddit / Medium 出海评测"
+  | "LinkedIn / Quora 专业问答";
+
+export type WebSearchProvider = "auto" | "deepseek" | "bocha" | "tavily" | "serper";
+
+export interface ExternalIntegrationsConfig {
+  searchProvider: WebSearchProvider;
+  bochaApiKey: string;
+  tavilyApiKey: string;
+  serperApiKey: string;
+  mediaPublishWebhookUrl: string;
+  mediaPublishToken: string;
+  mediaPublishProviderName: string;
+}
+
+export interface MediaAccount {
+  id: string;
+  platform: "知乎" | "微信公众号" | "百家号" | "头条号" | "搜狐号" | "小红书" | "B站专栏" | "CSDN" | "网易号" | "企鹅号";
+  accountName: string;
+  accountId: string;
+  profileUrl?: string;
+  createdAt: string;
+}
+
+export interface MediaChannel {
+  id: string;
+  name: string;
+  channelType: "新闻媒体" | "自媒体" | "海外媒体";
+  platform: string;
+  region: string;
+  priceYuan: number;
+  coveredEngines: string[]; // e.g. ["DeepSeek", "Kimi", "豆包", "腾讯元宝", "通义千问", "文心一言", "ChatGPT", "Perplexity"]
+  publishRate: number; // 0-100
+  indexRate: number; // 0-100 AI citation/index probability
+  allowsBacklink: boolean;
+  turnaroundHours: number;
+  note: string;
+}
+
+export interface MediaOrder {
+  id: string;
+  brandId: string;
+  channelId: string;
+  channelName: string;
+  platform: string;
+  priceYuan: number;
+  articleId?: string;
+  articleTitle: string;
+  status: "pending" | "submitted" | "published" | "cited";
+  publishedUrl?: string;
+  externalOrderId?: string;
+  dispatchNote?: string;
+  createdAt: string;
+}
+
+export interface CreatorProfile {
+  id: string;
+  name: string;
+  platform: "抖音" | "小红书" | "B站" | "知乎";
+  category: string;
+  region: string;
+  followers: string;
+  engagementRate: string;
+  avgViews: string;
+  priceYuan: number;
+  priceTier: "5千以下" | "5千-1万" | "1万-3万" | "3万以上";
+  aiFriendlyTags: string[];
+  note: string;
+}
+
+export interface CreatorInquiry {
+  id: string;
+  brandId: string;
+  creatorId?: string;
+  creatorName: string;
+  platform: string;
+  budgetYuan: number;
+  brief: string;
+  status: "scouting" | "contacted" | "scheduled" | "published";
+  publishedUrl?: string;
+  createdAt: string;
+}
 
 export interface GeoArticle {
   id: string;
