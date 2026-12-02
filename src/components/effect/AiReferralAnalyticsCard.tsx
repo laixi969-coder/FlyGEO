@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, Check, Copy, RefreshCw, Send } from "lucide-react";
 import { useGeoStore } from "@/store/useGeoStore";
+import { referralSnippet } from "@/lib/geo/referrals";
 import type { AiReferralEvent } from "@/types/geo";
 
 export function AiReferralAnalyticsCard() {
@@ -85,7 +86,7 @@ export function AiReferralAnalyticsCard() {
 
   if (!brand) return null;
 
-  const snippet = `<script>(function(){var r=document.referrer||"";var m=r.match(/(chatgpt\\.com|perplexity\\.ai|doubao\\.com|kimi\\.moonshot\\.cn|deepseek\\.com|yuanbao\\.tencent\\.com|tongyi\\.aliyun\\.com|yiyan\\.baidu\\.com|claude\\.ai|gemini\\.google\\.com|metaso\\.cn)/i);if(m){var p=JSON.stringify({brandId:"${brand.id}",referrer:r,landingPath:location.pathname});var u="${origin}/api/geo/referral";if(navigator.sendBeacon){navigator.sendBeacon(u,new Blob([p],{type:"application/json"}));}else{fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:p,keepalive:true});}}})();</script>`;
+  const snippet = referralSnippet(brand.id, origin);
 
   const handleTestBeacon = async () => {
     setSimulating(true);
@@ -109,7 +110,8 @@ export function AiReferralAnalyticsCard() {
         }),
       });
       const data = await res.json();
-      if (data.ok && data.event) {
+      if (!res.ok || !data.ok) throw new Error(data.error || "引流记录未保存");
+      if (data.event) {
         addAiReferralEvent(data.event as AiReferralEvent);
         setStatusNote(
           `上报测试成功：已接收来自「${data.event.sourceEngine}」→ ${data.event.landingPath} 的真实 Beacon 访问事件`

@@ -1,3 +1,4 @@
+import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
 import type { BrandFactCard, BrandProfile, TextEngineConfig } from "@/types/geo";
@@ -8,7 +9,7 @@ interface FactCardDraftReq {
   primaryEngine?: TextEngineConfig;
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as FactCardDraftReq;
     const { brand, extraContext = "", primaryEngine } = body;
@@ -100,3 +101,5 @@ export async function POST(req: Request) {
     );
   }
 }
+
+export const POST = workspacePost(handlePost);

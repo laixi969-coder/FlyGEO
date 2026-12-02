@@ -1,3 +1,4 @@
+import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { dispatchToGateway } from "@/lib/geo/gatewayDispatcher";
 import type { DistributionGateway } from "@/types/geo";
@@ -27,7 +28,7 @@ interface PublishMediaRequest {
  * Dispatches a media placement order (or gateway connectivity test) to any configured
  * DistributionGateway (CN PR API / Global PR API / WordPress / Ghost / Feishu / WeCom / DingTalk / Custom).
  */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as PublishMediaRequest;
 
@@ -79,3 +80,5 @@ export async function POST(req: Request) {
     );
   }
 }
+
+export const POST = workspacePost(handlePost);

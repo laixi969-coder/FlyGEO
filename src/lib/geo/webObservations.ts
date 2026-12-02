@@ -1,3 +1,4 @@
+import { safeLink } from "./sourceLinks";
 import type { BrandProfile, MonitorPrompt, ProbeResult } from "@/types/geo";
 import { analyzeProbeAnswer } from "./analyzeAnswer";
 import { conversationUrl, DOMESTIC_PLATFORMS } from "./domesticCoverage";
@@ -11,15 +12,6 @@ export interface WebObservation {
   observedAt: string;
   citations?: string[];
   device?: "desktop" | "mobile";
-}
-
-function safeLink(value: unknown) {
-  if (typeof value !== "string") return;
-  try {
-    const u = new URL(value);
-    if (!["https:", "http:"].includes(u.protocol) || u.username || u.password) return;
-    return u;
-  } catch { return; }
 }
 
 export function importWebObservations(input: unknown, brand: BrandProfile, prompts: MonitorPrompt[], existing: ProbeResult[]) {

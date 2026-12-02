@@ -581,12 +581,14 @@ export function LlmHubModal({ asPage = false, initialProvider = "" }: { asPage?:
                   {!asPage && <label className="space-y-1">
                     <span className="text-xs font-semibold text-[var(--ink-1)]">Base URL</span>
                     <input
-                      value={eng.baseUrl}
+                      key={eng.baseUrl}
+                      defaultValue={eng.baseUrl}
                       onFocus={() => setEditingConnection(eng.id)}
-                      onBlur={finishConnectionEdit}
-                      onChange={(e) => updateEngine(eng.id, { baseUrl: e.target.value })}
+                      onBlur={(e) => { updateEngine(eng.id, { baseUrl: e.currentTarget.value.trim() }); finishConnectionEdit(); }}
+                      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
                       className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-white px-2.5 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
                     />
+                    <span className="text-xs text-[var(--ink-3)]">更换服务地址的域名、协议或端口后，请重新填写密钥。</span>
                   </label>}
 
                   <div className={asPage ? "min-w-0" : "min-w-0 sm:col-span-2"}>

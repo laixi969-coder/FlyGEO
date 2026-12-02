@@ -40,7 +40,7 @@ import type {
 } from "@/types/geo";
 import { restoreProbeLinks } from "@/lib/geo/sourceLinks";
 import { collectSources, questionKey, type SourceInput } from "@/lib/geo/userQuestions";
-import { DEFAULT_TEXT_ENGINES, LEGACY_ARK_BOT, hasModelId, isEngineConfigured, usesArkBotId, usesProviderOrigin } from "@/data/engines";
+import { DEFAULT_TEXT_ENGINES, LEGACY_ARK_BOT, hasModelId, isEngineConfigured, sameEngineOrigin, usesArkBotId, usesProviderOrigin } from "@/data/engines";
 import { DEMO_BRAND_ID } from "@/lib/geo/measurements";
 import { OFFICIAL_GEO_SKILLS } from "@/data/skills";
 import { CURATED_MEDIA_CHANNELS } from "@/data/mediaChannels";
@@ -784,6 +784,9 @@ export const useGeoStore = create<GeoState>()(
         const previous = get().engines.find((e) => e.id === id);
         if (!previous) return;
         const next = { ...previous, ...patch };
+        if (patch.baseUrl !== undefined && patch.apiKey === undefined && !sameEngineOrigin(patch.baseUrl, previous.baseUrl)) {
+          next.apiKey = "";
+        }
         const { envConfiguredIds } = get();
         const addedKey = id !== "ollama" && !previous.apiKey.trim() && Boolean(patch.apiKey?.trim()) &&
           !(envConfiguredIds.includes(id) && usesProviderOrigin(previous));

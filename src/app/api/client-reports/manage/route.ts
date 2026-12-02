@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { managedId, publicData, readEdition, RevisionConflict, saveEdition } from "@/lib/geo/clientReportStore";
+import { workspaceAccess } from "@/lib/server/workspaceAccess";
+import { BodyTooLarge, readBodyBytes } from "@/lib/server/boundedBody";
 
 export const dynamic = "force-dynamic";
 const cookie = "flygeo-report-owner";
@@ -17,6 +19,8 @@ function handle(id: string, last: { revision: number; date: string }) {
 }
 
 export async function GET(req: NextRequest) {
+  const denied = workspaceAccess(req);
+  if (denied) return denied;
   const brand = req.nextUrl.searchParams.get("brand");
   if (!brandOk(brand)) return json({ error: "缺少品牌编号" }, 400);
   const owner = ownerOf(req);
@@ -28,19 +32,20 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = workspaceAccess(req);
+  if (denied) return denied;
   const origin = req.headers.get("origin");
-  if (origin && ![req.nextUrl.origin, "https://" + req.headers.get("host"), "http://" + req.headers.get("host")].includes(origin)) return json({ error: "请从 FlyGEO 工作台更新" }, 403);
-  if (!req.headers.get("content-type")?.startsWith("application/json")) return json({ error: "需要 JSON" }, 415);
+  if (req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return json({ error: "需要 JSON" }, 415);
   const limit = 32 * 1024 * 1024;
-  if (Number(req.headers.get("content-length") || 0) > limit) return json({ error: "本次报表超过 32 MB" }, 413);
   let brand: string, expected: number, data: ReturnType<typeof publicData>;
   try {
-    const text = await req.text();
-    if (Buffer.byteLength(text) > limit) return json({ error: "本次报表超过 32 MB" }, 413);
-    const body = JSON.parse(text);
+    const body = JSON.parse((await readBodyBytes(req, limit)).toString("utf8"));
     if (!brandOk(body.brand) || !Number.isSafeInteger(body.revision) || body.revision < 0) throw new Error("品牌或版本号无效");
     brand = body.brand; expected = body.revision; data = publicData(body.data);
-  } catch (e) { return json({ error: e instanceof Error ? e.message : "报表格式无效" }, 400); }
+  } catch (e) {
+    if (e instanceof BodyTooLarge) return json({ error: "本次报表超过 32 MB" }, 413);
+    return json({ error: e instanceof SyntaxError ? "报表 JSON 格式无效" : e instanceof Error ? e.message : "报表格式无效" }, 400);
+  }
   const priorOwner = ownerOf(req);
   if (!priorOwner && expected) return json({ error: "当前浏览器缺少此链接的管理权限" }, 403);
   const owner = priorOwner || randomBytes(32).toString("hex");

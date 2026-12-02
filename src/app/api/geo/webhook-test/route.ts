@@ -1,5 +1,6 @@
+import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
-import { assertSafeLlmUrl } from "@/lib/llm/adapter";
+import { DestinationError, outboundFetch, publicUrl } from "@/lib/server/outbound";
 
 const ALLOWED_WEBHOOK_HOSTS = [
   "qyapi.weixin.qq.com",
@@ -8,7 +9,7 @@ const ALLOWED_WEBHOOK_HOSTS = [
   "open.larksuite.com",
 ];
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as {
       provider: "wecom" | "dingtalk" | "feishu";
@@ -22,8 +23,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, message: "请输入群机器人 Webhook 地址" }, { status: 400 });
     }
 
-    const parsed = assertSafeLlmUrl(rawUrl);
-    if (parsed.protocol !== "https:" || !ALLOWED_WEBHOOK_HOSTS.includes(parsed.hostname.toLowerCase())) {
+    const parsed = publicUrl(rawUrl);
+    if (parsed.protocol !== "https:" || !ALLOWED_WEBHOOK_HOSTS.includes(parsed.host)) {
       return NextResponse.json(
         {
           ok: false,
@@ -42,7 +43,7 @@ export async function POST(req: Request) {
         ? { msg_type: "text", content: { text } }
         : { msgtype: "text", text: { content: text } };
 
-    const res = await fetch(parsed.toString(), {
+    const res = await outboundFetch(parsed.toString(), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -84,7 +85,9 @@ export async function POST(req: Request) {
   } catch (err) {
     return NextResponse.json(
       { ok: false, message: err instanceof Error ? err.message : "Webhook 请求异常" },
-      { status: 500 }
+      { status: err instanceof DestinationError ? 400 : 500 }
     );
   }
 }
+
+export const POST = workspacePost(handlePost);

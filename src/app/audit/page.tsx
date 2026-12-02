@@ -1,5 +1,6 @@
 "use client";
 
+import { scriptSafeJson } from "@/lib/geo/exportText";
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, Copy, Globe, Loader2, ShieldCheck, XCircle } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
@@ -358,7 +359,7 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                         2. Organization + FAQPage JSON-LD
                       </h2>
                       <button
-                        onClick={() => handleCopy("jsonld", report.generatedJsonLd)}
+                        onClick={() => handleCopy("jsonld", scriptSafeJson(report.generatedJsonLd))}
                         className="flex items-center gap-1 text-xs text-[var(--accent)] hover:underline"
                       >
                         {copiedKey === "jsonld" ? (
@@ -370,7 +371,7 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                       </button>
                     </div>
                     <pre className="mt-2 max-h-60 overflow-auto rounded-lg bg-[var(--ink-1)] p-3 font-mono text-[11px] text-[var(--panel-2)]">
-                      {report.generatedJsonLd}
+                      {scriptSafeJson(report.generatedJsonLd)}
                     </pre>
                   </div>
                 </section>

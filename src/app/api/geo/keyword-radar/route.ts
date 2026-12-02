@@ -1,3 +1,4 @@
+import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { runBrandWebResearch } from "@/lib/geo/webResearch";
 import type { ExternalIntegrationsConfig } from "@/types/geo";
@@ -10,7 +11,7 @@ interface KeywordRadarReq {
   integrations?: Partial<ExternalIntegrationsConfig>;
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as KeywordRadarReq;
     const brandName = (body.brandName || "").trim();
@@ -57,3 +58,5 @@ export async function POST(req: Request) {
     );
   }
 }
+
+export const POST = workspacePost(handlePost);

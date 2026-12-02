@@ -1,3 +1,5 @@
+import { scriptSafeJson } from "@/lib/geo/exportText";
+import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
 import { inspectClaimSignals } from "@/lib/geo/diagnostics";
@@ -75,7 +77,7 @@ function getBrandFaqs(brand: BrandProfile) {
 
 function buildFaqSchema(faqs: Array<{ question: string; answer: string }>) {
   if (!faqs.length) return undefined;
-  return JSON.stringify({
+  return scriptSafeJson(JSON.stringify({
     "@context": "https://schema.org",
     "@type": "FAQPage",
     mainEntity: faqs.map(({ question, answer }) => ({
@@ -83,10 +85,10 @@ function buildFaqSchema(faqs: Array<{ question: string; answer: string }>) {
       name: question,
       acceptedAnswer: { "@type": "Answer", text: answer },
     })),
-  }, null, 2);
+  }, null, 2));
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as ContentGenRequest;
     const { brand, targetPrompt, platform, skill, extraNotes, primaryEngine } = body;
@@ -217,3 +219,5 @@ export async function POST(req: Request) {
     );
   }
 }
+
+export const POST = workspacePost(handlePost);

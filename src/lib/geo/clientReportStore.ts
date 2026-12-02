@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { link, mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { safeLink } from "./sourceLinks";
 import { coverageTotals, reportPlatforms, verdictLabels, type ClientReportData, type PublicSample, type ReportUpdate } from "./clientReport";
 
 const directory = () => process.env.FLYGEO_REPORT_DIR || path.join(process.cwd(), ".flygeo-client-reports");
@@ -15,12 +16,7 @@ function string(v: unknown, max: number, required = false): string {
   return v;
 }
 function linkUrl(value: unknown) {
-  const raw = string(value, 8000);
-  try {
-    const url = new URL(raw);
-    if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password) return url.href;
-  } catch { /* Ignore invalid links in older observations. */ }
-  return "";
+  return safeLink(string(value, 8000))?.href || "";
 }
 function links(v: unknown) {
   if (!Array.isArray(v) || v.length > 1000) throw new Error("来源列表无效");

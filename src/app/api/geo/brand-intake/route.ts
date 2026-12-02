@@ -1,5 +1,7 @@
+import { InvalidOfficeFile, maxUploadBytes, officeTextArchive, readOfficeSheets } from "@/lib/server/officeUpload";
+import { BodyTooLarge } from "@/lib/server/boundedBody";
+import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
-import readXlsxFile from "read-excel-file/node";
 import mammoth from "mammoth";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
 import {
@@ -21,7 +23,6 @@ import type {
 
 export const runtime = "nodejs";
 
-const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 const VALID_INTENTS: PromptIntent[] = ["品类推荐", "场景痛点", "对比评测", "口碑避坑"];
 const VALID_TIERS: PromptTier[] = ["头部", "中部", "长尾", "品牌词"];
 
@@ -34,19 +35,17 @@ function safeJsonParse<T>(raw: string | null | undefined): T | undefined {
   }
 }
 
-async function extractIntakeFromFile(file: File): Promise<{
+async function extractIntakeFromFile(file: File, aiAvailable: boolean): Promise<{
   parsed: ParsedBrandIntake;
   plainText: string;
 }> {
-  if (file.size > MAX_UPLOAD_BYTES) {
-    throw new Error("上传文件不能超过 8MB，请精简后重试。");
-  }
+  if (file.size > maxUploadBytes) throw new BodyTooLarge();
   const name = file.name || "brand-intake";
   const ext = name.toLowerCase().split(".").pop() || "";
   const buffer = Buffer.from(await file.arrayBuffer());
 
   if (ext === "xlsx") {
-    const sheets = await readXlsxFile(buffer);
+    const sheets = await readOfficeSheets(buffer);
     const allRows: string[][] = [];
     for (const sheet of sheets) {
       for (const row of sheet.data) {
@@ -64,19 +63,21 @@ async function extractIntakeFromFile(file: File): Promise<{
   }
 
   if (ext === "docx") {
-    const [htmlRes, rawRes] = await Promise.all([
-      mammoth.convertToHtml({ buffer }),
-      mammoth.extractRawText({ buffer }),
-    ]);
-    const html = htmlRes.value || "";
-    const plainText = (rawRes.value || "").trim();
+    const input = { buffer: await officeTextArchive(buffer, "docx") };
+    const { value: html } = await mammoth.convertToHtml(input, {
+      externalFileAccess: false, includeEmbeddedStyleMap: false,
+      convertImage: mammoth.images.imgElement(async () => ({ src: "" })),
+    });
     if (/<table[\s>]/i.test(html)) {
       const tableRows = extractRowsFromHtmlTable(html);
       const fromTable = parseBrandIntakeRows(tableRows);
       if (fromTable.matchedFieldCount >= 2) {
+        const needsContext = !fromTable.matchedTemplate || fromTable.matchedFieldCount < 3 || !fromTable.factCard.definition;
+        const plainText = aiAvailable && needsContext ? (await mammoth.extractRawText(input)).value.trim() : "";
         return { parsed: fromTable, plainText };
       }
     }
+    const plainText = (await mammoth.extractRawText(input)).value.trim();
     return { parsed: parseBrandIntakeText(plainText), plainText };
   }
 
@@ -329,7 +330,7 @@ async function extractWithAi(params: {
   return { intake: merged, modelUsed: res.model };
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const contentType = req.headers.get("content-type") || "";
     let file: File | undefined;
@@ -366,7 +367,7 @@ export async function POST(req: Request) {
     let plainText = rawText.trim();
 
     if (file) {
-      const extracted = await extractIntakeFromFile(file);
+      const extracted = await extractIntakeFromFile(file, Boolean(useAi && primaryEngine && isEngineLive(primaryEngine)));
       parsed = extracted.parsed;
       plainText = extracted.plainText || plainText;
     } else {
@@ -376,9 +377,8 @@ export async function POST(req: Request) {
     let processorMode: "template" | "ai" = "template";
     let modelUsed: string | undefined;
 
-    // Fast path: if matched standard template cleanly (>= 4 filled fields) and not forcing AI on sparse fields, return immediately (<10ms)
     const needsAiExtraction = !parsed.matchedTemplate || parsed.matchedFieldCount < 3;
-    if ((needsAiExtraction || (useAi && !parsed.factCard.definition)) && primaryEngine && isEngineLive(primaryEngine) && plainText.length >= 20) {
+    if (useAi && (needsAiExtraction || !parsed.factCard.definition) && primaryEngine && isEngineLive(primaryEngine) && plainText.length >= 20) {
       try {
         const aiRes = await extractWithAi({
           engine: primaryEngine,
@@ -397,7 +397,7 @@ export async function POST(req: Request) {
           );
         }
       }
-    } else if (needsAiExtraction && (!primaryEngine || !isEngineLive(primaryEngine))) {
+    } else if (useAi && needsAiExtraction && (!primaryEngine || !isEngineLive(primaryEngine))) {
       parsed.warnings.push(
         "检测到非标准模板文档：下载并使用 FlyGEO 标准模板（Word/Excel/MD）无需大模型即可毫秒级 100% 精准读取；或配置大模型 Key 以自动抽取自由文档。"
       );
@@ -412,7 +412,9 @@ export async function POST(req: Request) {
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "企业资料解析失败" },
-      { status: 500 }
+      { status: err instanceof BodyTooLarge ? 413 : err instanceof InvalidOfficeFile ? 400 : 500 }
     );
   }
 }
+
+export const POST = workspacePost(handlePost, { upload: true });

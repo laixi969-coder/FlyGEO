@@ -1,9 +1,11 @@
+import { workspacePost } from "@/lib/server/workspaceRoute";
+import { DestinationError } from "@/lib/server/outbound";
 import { NextResponse } from "next/server";
 import { hasModelId } from "@/data/engines";
 import { callTextEngine, resolveEngineApiKey } from "@/lib/llm/adapter";
 import type { TextEngineConfig } from "@/types/geo";
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as { engine: TextEngineConfig };
     const engine = body.engine;
@@ -42,7 +44,9 @@ export async function POST(req: Request) {
   } catch (err) {
     return NextResponse.json(
       { ok: false, message: err instanceof Error ? err.message : "连接失败" },
-      { status: 502 }
+      { status: err instanceof DestinationError ? 400 : 502 }
     );
   }
 }
+
+export const POST = workspacePost(handlePost);

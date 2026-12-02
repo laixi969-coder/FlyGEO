@@ -1,6 +1,7 @@
 import type { TextEngineConfig } from "@/types/geo";
 
 type EngineAddress = Pick<TextEngineConfig, "id" | "baseUrl">;
+export const defaultOllamaUrl = "http://127.0.0.1:11434/v1";
 
 export function usesArkBotId(engine: EngineAddress) {
   if (engine.id !== "doubao-web") return false;
@@ -14,8 +15,13 @@ export function usesArkBotId(engine: EngineAddress) {
 
 export function usesProviderOrigin(engine: EngineAddress) {
   const preset = engine.id === "doubao-web" ? LEGACY_ARK_BOT : DEFAULT_TEXT_ENGINES.find((entry) => entry.id === engine.id);
+  return Boolean(preset && sameEngineOrigin(engine.baseUrl, preset.baseUrl));
+}
+
+export function sameEngineOrigin(a: string, b: string) {
   try {
-    return Boolean(preset && new URL(engine.baseUrl).origin === new URL(preset.baseUrl).origin);
+    const url = new URL(a);
+    return /^https?:$/.test(url.protocol) && url.origin === new URL(b).origin;
   } catch {
     return false;
   }
@@ -259,7 +265,7 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     market: "domestic",
     protocol: "openai-compat",
     retrievalMode: "none",
-    baseUrl: "http://127.0.0.1:11434/v1",
+    baseUrl: defaultOllamaUrl,
     model: "qwen3:14b",
     availableModels: ["qwen3:14b", "deepseek-r1:14b", "llama3.3"],
     apiKey: "ollama-local",

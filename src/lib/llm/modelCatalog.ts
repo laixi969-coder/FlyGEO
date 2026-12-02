@@ -1,5 +1,6 @@
 import { DEFAULT_TEXT_ENGINES, LEGACY_ARK_BOT, usesArkBotId, usesPerplexityAgent, usesProviderOrigin } from "@/data/engines";
-import { assertSafeLlmUrl, llmBasePath, resolveEngineApiKey } from "@/lib/llm/adapter";
+import { modelBaseUrl, outboundFetch } from "@/lib/server/outbound";
+import { llmBasePath, resolveEngineApiKey } from "@/lib/llm/adapter";
 import type { TextEngineConfig } from "@/types/geo";
 
 type Connection = Pick<TextEngineConfig, "id" | "baseUrl" | "apiKey">;
@@ -38,7 +39,7 @@ export async function listEngineModels(connection: Connection, signal: AbortSign
 
   let url: URL;
   try {
-    url = assertSafeLlmUrl(connection.baseUrl.trim());
+    url = modelBaseUrl(connection);
   } catch {
     throw new ModelCatalogError("请填写有效的模型服务 Base URL。", 400);
   }
@@ -82,7 +83,7 @@ export async function listEngineModels(connection: Connection, signal: AbortSign
   const ids = new Set<string>();
   const cursors = new Set<string>();
   for (;;) {
-    const response = await fetch(url, { headers, cache: "no-store", redirect: "error", signal });
+    const response = await outboundFetch(url, { headers, ollama, signal });
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) throw new ModelCatalogError("服务商拒绝读取模型目录，请核对 API Key、服务地址和账户权限。", response.status);
       if ([404, 405, 501].includes(response.status)) throw new ModelCatalogError("服务商未开放模型目录，可用当前预设模型测试连通。", 422);
@@ -95,6 +96,7 @@ export async function listEngineModels(connection: Connection, signal: AbortSign
     for (const row of rows) {
       const id = modelId(row, google);
       if (id) ids.add(id);
+      if (id.length > 1024 || ids.size > 20_000) throw new ModelCatalogError("服务商模型目录超过大小限制。", 502);
     }
     const cursor = google ? data.nextPageToken : data.has_more ? data.last_id : undefined;
     if (!cursor && !data.has_more) break;

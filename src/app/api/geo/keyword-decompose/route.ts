@@ -1,5 +1,7 @@
+import { InvalidOfficeFile, maxUploadBytes, officeTextArchive, readOfficeSheets } from "@/lib/server/officeUpload";
+import { BodyTooLarge } from "@/lib/server/boundedBody";
+import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
-import readXlsxFile from "read-excel-file/node";
 import mammoth from "mammoth";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
 import {
@@ -24,7 +26,6 @@ import type {
 
 export const runtime = "nodejs";
 
-const MAX_UPLOAD_BYTES = 8 * 1024 * 1024; // 8 MB
 const VALID_SCOPES: KeywordScopeType[] = ["brand", "category", "product", "industry"];
 const VALID_INTENTS: PromptIntent[] = ["品类推荐", "场景痛点", "对比评测", "口碑避坑"];
 const VALID_TIERS: PromptTier[] = ["头部", "中部", "长尾", "品牌词"];
@@ -96,9 +97,7 @@ async function extractFromUploadedFile(file: File): Promise<{
   sourceKind: KeywordSourceKind;
   warnings: string[];
 }> {
-  if (file.size > MAX_UPLOAD_BYTES) {
-    throw new Error("单个文件大小不能超过 8MB，请拆分后导入。");
-  }
+  if (file.size > maxUploadBytes) throw new BodyTooLarge();
   const name = file.name || "未命名文件";
   const ext = name.toLowerCase().split(".").pop() || "";
   const buffer = Buffer.from(await file.arrayBuffer());
@@ -106,7 +105,7 @@ async function extractFromUploadedFile(file: File): Promise<{
 
   // 1. Excel .xlsx
   if (ext === "xlsx") {
-    const sheets = await readXlsxFile(buffer);
+    const sheets = await readOfficeSheets(buffer);
     const allEntries: RawKeywordEntry[] = [];
     for (const sheet of sheets) {
       const rows = sheet.data.map((row) =>
@@ -164,7 +163,7 @@ async function extractFromUploadedFile(file: File): Promise<{
 
   // 3. Word .docx
   if (ext === "docx") {
-    const { value } = await mammoth.extractRawText({ buffer });
+    const { value } = await mammoth.extractRawText({ buffer: await officeTextArchive(buffer, "docx") });
     const text = (value || "").trim();
     return {
       entries: extractEntriesFromText(text, name),
@@ -352,7 +351,7 @@ async function refineWithAi(params: {
   return { items: aiItems, modelUsed: res.model };
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const payload = await parseRequestPayload(req);
     const scopeName = payload.scopeName || payload.brand?.name || "未分类领域";
@@ -437,7 +436,9 @@ export async function POST(req: Request) {
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "关键词文档解析与分解失败" },
-      { status: 500 }
+      { status: err instanceof BodyTooLarge ? 413 : err instanceof InvalidOfficeFile ? 400 : 500 }
     );
   }
 }
+
+export const POST = workspacePost(handlePost, { upload: true });

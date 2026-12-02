@@ -1,3 +1,4 @@
+import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { dispatchToGateway, type GatewayDispatchResult } from "@/lib/geo/gatewayDispatcher";
 import type { DistributionGateway } from "@/types/geo";
@@ -16,13 +17,16 @@ interface DispatchCreatorRequest {
  * Dispatches a creator collaboration / custom scouting inquiry to one or multiple
  * configured creator fulfillment gateways (Feishu / WeCom / DingTalk / Custom Webhook).
  */
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as DispatchCreatorRequest;
     const validGateways = (body.gateways || []).filter(
       (g) => g && g.enabled && Boolean(g.endpointUrl?.trim())
     );
 
+    if (validGateways.length > 16) {
+      return NextResponse.json({ ok: false, results: [], message: "每次最多提交到 16 个网关，请分批派单。" }, { status: 413 });
+    }
     if (validGateways.length === 0) {
       return NextResponse.json(
         {
@@ -78,3 +82,5 @@ export async function POST(req: Request) {
     );
   }
 }
+
+export const POST = workspacePost(handlePost);

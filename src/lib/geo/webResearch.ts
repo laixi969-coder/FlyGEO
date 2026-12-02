@@ -1,4 +1,5 @@
-import { assertSafeLlmUrl } from "@/lib/llm/adapter";
+import { safeLink } from "./sourceLinks";
+import { outboundFetch, publicUrl } from "@/lib/server/outbound";
 import type { BrandSourceEvidence, ExternalIntegrationsConfig } from "@/types/geo";
 
 export interface SearchHit {
@@ -9,15 +10,11 @@ export interface SearchHit {
 }
 
 function safeDomain(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return "";
-  }
+  return safeLink(url)?.hostname.replace(/^www\./, "") || "";
 }
 
 async function searchWithDeepSeek(query: string, apiKey: string, count = 5): Promise<SearchHit[]> {
-  const res = await fetch("https://api.deepseek.com/v1/tools/search", {
+  const res = await outboundFetch("https://api.deepseek.com/v1/tools/search", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -47,12 +44,12 @@ async function searchWithDeepSeek(query: string, apiKey: string, count = 5): Pro
         domain: safeDomain(url),
       };
     })
-    .filter((h) => Boolean(h.url));
+    .filter((h) => Boolean(h.domain));
 }
 
 async function fetchWithDeepSeek(url: string, apiKey: string): Promise<string> {
-  assertSafeLlmUrl(url);
-  const res = await fetch("https://api.deepseek.com/v1/tools/fetch", {
+  publicUrl(url);
+  const res = await outboundFetch("https://api.deepseek.com/v1/tools/fetch", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -74,7 +71,7 @@ async function fetchWithDeepSeek(url: string, apiKey: string): Promise<string> {
 }
 
 async function searchWithBocha(query: string, apiKey: string, count = 5): Promise<SearchHit[]> {
-  const res = await fetch("https://api.bochaai.com/v1/web-search", {
+  const res = await outboundFetch("https://api.bochaai.com/v1/web-search", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -99,11 +96,11 @@ async function searchWithBocha(query: string, apiKey: string, count = 5): Promis
         domain: safeDomain(url),
       };
     })
-    .filter((h) => Boolean(h.url));
+    .filter((h) => Boolean(h.domain));
 }
 
 async function searchWithTavily(query: string, apiKey: string, count = 5): Promise<SearchHit[]> {
-  const res = await fetch("https://api.tavily.com/search", {
+  const res = await outboundFetch("https://api.tavily.com/search", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ api_key: apiKey, query, max_results: count, search_depth: "basic" }),
@@ -124,11 +121,11 @@ async function searchWithTavily(query: string, apiKey: string, count = 5): Promi
         domain: safeDomain(url),
       };
     })
-    .filter((h) => Boolean(h.url));
+    .filter((h) => Boolean(h.domain));
 }
 
 async function searchWithSerper(query: string, apiKey: string, count = 5): Promise<SearchHit[]> {
-  const res = await fetch("https://google.serper.dev/search", {
+  const res = await outboundFetch("https://google.serper.dev/search", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -152,7 +149,7 @@ async function searchWithSerper(query: string, apiKey: string, count = 5): Promi
         domain: safeDomain(url),
       };
     })
-    .filter((h) => Boolean(h.url));
+    .filter((h) => Boolean(h.domain));
 }
 
 export interface BrandWebResearchResult {

@@ -1,7 +1,7 @@
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { scriptSafeJson } from "@/lib/geo/exportText";
+import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
-import { assertSafeLlmUrl } from "@/lib/llm/adapter";
+import { DestinationError, outboundFetch, publicUrl } from "@/lib/server/outbound";
 import { inspectClaimSignals } from "@/lib/geo/diagnostics";
 import type {
   BrandProfile,
@@ -224,7 +224,7 @@ function generateBrandJsonLd(brand: BrandProfile, targetUrl: string): string {
     acceptedAnswer: { "@type": "Answer", text: f.answer },
   }));
 
-  return JSON.stringify(
+  return scriptSafeJson(JSON.stringify(
     {
       "@context": "https://schema.org",
       "@graph": [
@@ -255,86 +255,7 @@ function generateBrandJsonLd(brand: BrandProfile, targetUrl: string): string {
     },
     null,
     2
-  );
-}
-
-function isPrivateOrReservedIp(ip: string): boolean {
-  const clean = ip.toLowerCase().replace(/^\[|\]$/g, "");
-  const mappedV4 = clean.startsWith("::ffff:") ? clean.slice(7) : null;
-  const v4 = mappedV4 && isIP(mappedV4) === 4 ? mappedV4 : isIP(clean) === 4 ? clean : null;
-
-  if (v4) {
-    const parts = v4.split(".").map(Number);
-    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n))) return true;
-    const [a, b] = parts;
-    if (a === 0 || a === 10 || a === 127) return true;
-    if (a === 169 && b === 254) return true; // link-local / cloud metadata
-    if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918
-    if (a === 192 && b === 168) return true; // RFC1918
-    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT / Alibaba metadata
-    if (a >= 224) return true; // multicast & reserved
-    return false;
-  }
-
-  // IPv6 private / loopback / link-local / ULA (fc00::/7)
-  if (clean === "::1" || clean === "::") return true;
-  if (/^f[cd][0-9a-f]{2}:/.test(clean)) return true;
-  if (/^fe[89ab][0-9a-f]:/.test(clean)) return true;
-  if (clean.startsWith("ff")) return true; // multicast
-  return false;
-}
-
-async function assertPublicWebsiteUrl(parsed: URL): Promise<void> {
-  const h = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (
-    h === "localhost" ||
-    h.endsWith(".localhost") ||
-    h.endsWith(".local") ||
-    h.endsWith(".internal")
-  ) {
-    throw new Error("官网 AI 体检仅支持公网可访问的 HTTPS/HTTP 站点");
-  }
-
-  if (isIP(h) !== 0) {
-    if (isPrivateOrReservedIp(h)) {
-      throw new Error("禁止访问内网或保留 IP 地址");
-    }
-    return;
-  }
-
-  let records: Array<{ address: string }>;
-  try {
-    records = await lookup(h, { all: true, verbatim: true });
-  } catch {
-    throw new Error(`无法解析目标域名: ${h}`);
-  }
-  if (!records.length || records.some((r) => isPrivateOrReservedIp(r.address))) {
-    throw new Error("目标域名解析至非公网地址，已拦截");
-  }
-}
-
-const MAX_AUDIT_BYTES = 512 * 1024;
-
-async function readBoundedText(res: Response): Promise<string> {
-  if (!res.body) return "";
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let total = 0;
-  let out = "";
-  try {
-    while (total < MAX_AUDIT_BYTES) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      const remaining = MAX_AUDIT_BYTES - total;
-      const chunk = value.byteLength > remaining ? value.subarray(0, remaining) : value;
-      total += chunk.byteLength;
-      out += decoder.decode(chunk, { stream: true });
-    }
-    out += decoder.decode();
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
-  return out;
+  ));
 }
 
 async function safePublicFetch(
@@ -343,13 +264,14 @@ async function safePublicFetch(
   timeoutMs: number
 ): Promise<Response> {
   let currentUrl = targetUrl;
+  const signal = AbortSignal.timeout(timeoutMs);
   for (let hop = 0; hop < 3; hop++) {
-    const parsed = assertSafeLlmUrl(currentUrl);
-    await assertPublicWebsiteUrl(parsed);
-    const res = await fetch(parsed.toString(), {
+    const parsed = publicUrl(currentUrl);
+    const res = await outboundFetch(parsed, {
+      auditPage: true,
       headers,
       redirect: "manual",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal,
     });
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get("location");
@@ -388,7 +310,7 @@ function buildAuditDiff(
   return diffs;
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as SiteAuditReq;
     const { brand, url: rawUrl, previousReport } = body;
@@ -473,16 +395,7 @@ export async function POST(req: Request) {
     }
 
     const normalized = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
-    const parsed = assertSafeLlmUrl(normalized);
-    try {
-      await assertPublicWebsiteUrl(parsed);
-    } catch (err) {
-      return NextResponse.json(
-        { error: err instanceof Error ? err.message : "官网 AI 体检仅支持公网可访问的 HTTPS/HTTP 站点" },
-        { status: 400 }
-      );
-    }
-
+    const parsed = publicUrl(normalized);
     const origin = parsed.origin;
     const headers = { "User-Agent": "FlyGEO-SiteAuditor/2.1 (+https://localhost)" };
 
@@ -492,6 +405,9 @@ export async function POST(req: Request) {
       safePublicFetch(`${origin}/llms.txt`, headers, 6000),
     ]);
 
+    for (const result of [htmlRes, robotsRes, llmsRes]) {
+      if (result.status === "rejected" && result.reason instanceof DestinationError) throw result.reason;
+    }
     const checks: SiteAuditCheck[] = [];
     let score = 0;
 
@@ -499,7 +415,7 @@ export async function POST(req: Request) {
     let xRobotsTag = "";
     if (htmlRes.status === "fulfilled" && htmlRes.value.ok) {
       xRobotsTag = htmlRes.value.headers.get("x-robots-tag") || "";
-      htmlText = await readBoundedText(htmlRes.value);
+      htmlText = await htmlRes.value.text();
     }
 
     // 1. robots.txt Search vs Training Crawler separation
@@ -508,7 +424,7 @@ export async function POST(req: Request) {
     if (robotsRes.status === "fulfilled") {
       robotsStatus = robotsRes.value.status;
       if (robotsRes.value.ok) {
-        robotsText = await readBoundedText(robotsRes.value);
+        robotsText = await robotsRes.value.text();
       }
     }
     const crawlerPolicies = evaluateRobotsPolicies(robotsText, robotsStatus, parsed.pathname || "/");
@@ -546,7 +462,7 @@ export async function POST(req: Request) {
 
     // 2. llms.txt
     if (llmsRes.status === "fulfilled" && llmsRes.value.ok) {
-      const llmsContent = await readBoundedText(llmsRes.value);
+      const llmsContent = await llmsRes.value.text();
       if (llmsContent.trim().length > 40 && !llmsContent.includes("<html")) {
         score += 15;
         checks.push({
@@ -752,7 +668,9 @@ export async function POST(req: Request) {
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "官网 AI 体检失败" },
-      { status: 500 }
+      { status: err instanceof DestinationError ? 400 : 500 }
     );
   }
 }
+
+export const POST = workspacePost(handlePost);

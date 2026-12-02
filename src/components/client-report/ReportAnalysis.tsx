@@ -1,4 +1,5 @@
 "use client";
+import { csvCell } from "@/lib/geo/exportText";
 import { useMemo, useState } from "react";
 import { beijingDay, reportPlatforms, verdictLabels, type ClientReportIndex } from "@/lib/geo/clientReport";
 import { dateLabel, entryLabel } from "./SampleAnswer";
@@ -43,12 +44,11 @@ export function ReportActivity({data,platform,asOf}: {data:ClientReportIndex;pla
 type Observation = ClientReportIndex["questions"][number]["observations"][number];
 type Detail = { core:string; longTail:string; text:string; platform:string; sample?:Observation; url:string };
 function exportDetails(rows:Detail[], brand:string) {
-  const quote = (v:string) => '"' + (/^[\s]*[=+@-]|^[\t\r]/.test(v) ? "'"+v : v).replaceAll('"','""') + '"';
   const cells = [["核心词","长尾词","场景问法","平台","实测状态","取样入口","模型","采样时间（北京时间）","母品牌提及","人工核验","回答内网址数","平台标注引用数","官方会话","回答快照"],
     ...rows.map(r => [r.core,r.longTail,r.text,platformName(r.platform),r.sample?"已测":"待测",r.sample?entryLabel(r.sample):"",r.sample?.model || "",
       r.sample?dateLabel(r.sample.date):"",r.sample?(r.sample.mentioned?"提及":"未提及"):"",r.sample?.verdict?verdictLabels[r.sample.verdict]:"",
       r.sample?String(r.sample.sources):"",r.sample?String(r.sample.citations):"",r.sample?.conversation || "",r.url?new URL(r.url,location.origin).href:""])];
-  const url=URL.createObjectURL(new Blob(["\uFEFF"+cells.map(r => r.map(quote).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
+  const url=URL.createObjectURL(new Blob(["\uFEFF"+cells.map(r => r.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
   const a=document.createElement("a");a.href=url;a.download=brand+"-实测与待办明细.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 export function ObservationDetails({data,id,revision,platform,core}: {data:ClientReportIndex;id:string;revision:number;platform:string;core:string}) {

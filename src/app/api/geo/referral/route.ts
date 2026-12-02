@@ -1,4 +1,9 @@
-import fs from "node:fs";
+import { readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { lock } from "proper-lockfile";
+import { classifyReferral } from "@/lib/geo/referrals";
+import { workspaceGet } from "@/lib/server/workspaceRoute";
+import { BodyTooLarge, readBodyBytes } from "@/lib/server/boundedBody";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import type { AiReferralEvent } from "@/types/geo";
@@ -6,75 +11,34 @@ import type { AiReferralEvent } from "@/types/geo";
 const STORE_FILE = path.join(process.cwd(), ".flygeo-referrals.json");
 const MAX_EVENTS = 5000;
 
-const ENGINE_PATTERNS: Array<{ re: RegExp; name: string }> = [
-  { re: /deepseek\.com/i, name: "DeepSeek" },
-  { re: /doubao\.com|volcengine\.com/i, name: "豆包" },
-  { re: /kimi\.moonshot\.cn|kimi\.ai/i, name: "Kimi" },
-  { re: /yuanbao\.tencent\.com|hunyuan\.tencent\.com/i, name: "腾讯元宝" },
-  { re: /tongyi\.aliyun\.com|qianwen/i, name: "通义千问" },
-  { re: /yiyan\.baidu\.com|chat\.baidu\.com/i, name: "文心一言" },
-  { re: /chatglm\.cn|zhipuai\.cn/i, name: "智谱清言" },
-  { re: /metaso\.cn/i, name: "秘塔 AI" },
-  { re: /chatgpt\.com|chat\.openai\.com/i, name: "ChatGPT" },
-  { re: /perplexity\.ai/i, name: "Perplexity" },
-  { re: /gemini\.google\.com/i, name: "Gemini" },
-  { re: /claude\.ai/i, name: "Claude" },
-  { re: /grok\.com|x\.ai/i, name: "Grok" },
-];
+const validBrand = (id: unknown): id is string => typeof id === "string" && /^[\w-]{1,180}$/.test(id);
 
-function classifySource(rawReferrer: string, explicitSource?: string): {
-  sourceEngine: string;
-  referrerDomain: string;
-} {
-  let domain = rawReferrer.trim();
+async function readEvents(): Promise<AiReferralEvent[]> {
   try {
-    if (domain.startsWith("http://") || domain.startsWith("https://")) {
-      domain = new URL(domain).hostname;
-    }
-  } catch {
-    // keep raw string
-  }
-  domain = domain.replace(/^www\./i, "").slice(0, 120) || "direct";
-
-  if (explicitSource?.trim()) {
-    for (const p of ENGINE_PATTERNS) {
-      if (p.re.test(explicitSource) || p.name.toLowerCase() === explicitSource.trim().toLowerCase()) {
-        return { sourceEngine: p.name, referrerDomain: domain };
-      }
-    }
-    return { sourceEngine: explicitSource.trim().slice(0, 32), referrerDomain: domain };
-  }
-
-  for (const p of ENGINE_PATTERNS) {
-    if (p.re.test(rawReferrer) || p.re.test(domain)) {
-      return { sourceEngine: p.name, referrerDomain: domain };
-    }
-  }
-  return { sourceEngine: "其他 AI", referrerDomain: domain };
-}
-
-function readEvents(): AiReferralEvent[] {
-  try {
-    if (!fs.existsSync(STORE_FILE)) return [];
-    const raw = fs.readFileSync(STORE_FILE, "utf8");
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as AiReferralEvent[]) : [];
-  } catch {
-    return [];
+    const events = JSON.parse(await readFile(STORE_FILE, "utf8"));
+    if (!Array.isArray(events)) throw new Error("引流数据格式无效");
+    return events;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
   }
 }
 
-function writeEvents(events: AiReferralEvent[]) {
+async function recordEvent(event: AiReferralEvent) {
+  const release = await lock(STORE_FILE, { realpath: false, retries: { retries: 5, minTimeout: 15, randomize: true } });
+  const temp = STORE_FILE + "." + randomUUID() + ".tmp";
   try {
-    fs.writeFileSync(STORE_FILE, JSON.stringify(events.slice(0, MAX_EVENTS), null, 2), "utf8");
-  } catch {
-    // Read-only filesystem fallback (e.g. serverless); still returns the event in response
+    const events = await readEvents();
+    await writeFile(temp, JSON.stringify([event, ...events.slice(0, MAX_EVENTS - 1)]), { flag: "wx", mode: 0o600 });
+    await rename(temp, STORE_FILE);
+  } finally {
+    try { await unlink(temp).catch(() => undefined); } finally { await release(); }
   }
 }
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
 };
 
@@ -82,11 +46,11 @@ export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
 
-export async function GET(req: Request) {
+async function getStats(req: Request) {
   const { searchParams } = new URL(req.url);
   const brandId = (searchParams.get("brandId") || "").trim();
-  const all = readEvents();
-  const filtered = brandId ? all.filter((e) => e.brandId === brandId) : all;
+  if (!validBrand(brandId)) return NextResponse.json({ error: "请提供有效的品牌编号" }, { status: 400 });
+  const filtered = (await readEvents()).filter(event => event.brandId === brandId);
 
   const byEngineMap = new Map<string, number>();
   const byLandingMap = new Map<string, number>();
@@ -108,13 +72,15 @@ export async function GET(req: Request) {
         .sort((a, b) => b.count - a.count)
         .slice(0, 15),
     },
-    { headers: CORS_HEADERS }
+    { headers: { "Cache-Control": "private, no-store" } }
   );
 }
 
+export const GET = workspaceGet(getStats);
+
 export async function POST(req: Request) {
   try {
-    const raw = await req.text();
+    const raw = (await readBodyBytes(req, 16 * 1024)).toString("utf8");
     const body = (raw ? JSON.parse(raw) : {}) as {
       brandId?: string;
       referrer?: string;
@@ -124,7 +90,11 @@ export async function POST(req: Request) {
       visitorHash?: string;
     };
 
-    const brandId = (body.brandId || "default").trim().slice(0, 80);
+    const brandId = body?.brandId;
+    if (!validBrand(brandId) || [body.referrer, body.source, body.landingPath, body.url, body.visitorHash]
+        .some(value => value != null && typeof value !== "string")) {
+      return NextResponse.json({ ok: false, error: "上报字段或品牌编号无效" }, { status: 400, headers: CORS_HEADERS });
+    }
     let landingPath = (body.landingPath || "").trim();
     if (!landingPath && body.url) {
       try {
@@ -133,15 +103,15 @@ export async function POST(req: Request) {
         landingPath = "/";
       }
     }
-    landingPath = (landingPath || "/").slice(0, 200);
+    landingPath = (landingPath.split(/[?#]/, 1)[0] || "/").slice(0, 200);
 
-    const { sourceEngine, referrerDomain } = classifySource(
+    const { sourceEngine, referrerDomain } = classifyReferral(
       body.referrer || "",
       body.source
     );
 
     const event: AiReferralEvent = {
-      id: `ref-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      id: "ref-" + randomUUID(),
       brandId,
       sourceEngine,
       referrerDomain,
@@ -150,15 +120,14 @@ export async function POST(req: Request) {
       createdAt: new Date().toISOString(),
     };
 
-    const events = readEvents();
-    events.unshift(event);
-    writeEvents(events);
+    try { await recordEvent(event); }
+    catch { return NextResponse.json({ ok: false, error: "引流记录未保存，请稍后重试" }, { status: 503, headers: CORS_HEADERS }); }
 
     return NextResponse.json({ ok: true, event }, { headers: CORS_HEADERS });
   } catch (err) {
     return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "无效的上报请求" },
-      { status: 400, headers: CORS_HEADERS }
+      { ok: false, error: err instanceof BodyTooLarge ? err.message : "无效的上报请求" },
+      { status: err instanceof BodyTooLarge ? 413 : 400, headers: CORS_HEADERS }
     );
   }
 }

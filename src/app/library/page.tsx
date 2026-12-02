@@ -1,5 +1,6 @@
 "use client";
 
+import { scriptSafeJson } from "@/lib/geo/exportText";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, FileSpreadsheet, FileText, Loader2, PenLine, Plus, Trash2, X } from "lucide-react";
@@ -174,7 +175,7 @@ export default function LibraryPage() {
 
   const aiDataUnitJsonLd = useMemo(() => {
     if (!brand) return "";
-    return JSON.stringify(
+    return scriptSafeJson(JSON.stringify(
       {
         "@context": "https://schema.org",
         "@type": "Organization",
@@ -193,7 +194,7 @@ export default function LibraryPage() {
       },
       null,
       2
-    );
+    ));
   }, [brand, card]);
 
   const aiDataUnitLlms = useMemo(() => {

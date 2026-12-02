@@ -1,5 +1,6 @@
 "use client";
 
+import { csvCell } from "@/lib/geo/exportText";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -35,12 +36,6 @@ function downloadBlob(content: string, filename: string, mime: string) {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-function escapeCsv(val: string | number | null | undefined): string {
-  const s = val === null || val === undefined ? "" : String(val);
-  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-  return s;
 }
 
 function collectEngineRankings(brandProbes: ProbeResult[]) {
@@ -260,12 +255,12 @@ export function MarketingReportCenter() {
     const coverage = brand.market === "domestic"
       ? domesticCoverage(brand.id, prompts.filter((p) => p.brandId === brand.id), measured) : [];
     const rows: string[] = [
-      `# ${brand.name} - FlyGEO 完整排名与竞对名单导出 (${new Date().toLocaleString("zh-CN", { hour12: false })})`,
+      csvCell(`# ${brand.name} - FlyGEO 完整排名与竞对名单导出 (${new Date().toLocaleString("zh-CN", { hour12: false })})`),
       "",
       ...(coverage.length ? [
         "【国内七家实测覆盖】",
         ["平台", "完成题数", "要求题数", "API 题数", "官网题数", "状态"].join(","),
-        ...coverage.map((p) => [escapeCsv(p.name), p.answeredQuestions, p.requiredQuestions, p.apiQuestions, p.webQuestions,
+        ...coverage.map((p) => [csvCell(p.name), p.answeredQuestions, p.requiredQuestions, p.apiQuestions, p.webQuestions,
           p.full ? "已完成" : p.answeredQuestions ? "待补齐" : "未测"].join(",")),
         "",
       ] : []),
@@ -273,11 +268,11 @@ export function MarketingReportCenter() {
       ["AI引擎", "探测样本数", "品牌提及率(%)", "平均推荐位次", "最高频回答链接域名"].join(","),
       ...engineRankings.map((e) =>
         [
-          escapeCsv(e.engineName),
+          csvCell(e.engineName),
           e.samples,
           e.mentionRate,
           e.avgRank !== null ? `#${e.avgRank}` : "未上榜",
-          escapeCsv(e.topCitationDomain),
+          csvCell(e.topCitationDomain),
         ].join(",")
       ),
       "",
@@ -286,7 +281,7 @@ export function MarketingReportCenter() {
       ...competitorLeaderboard.map((c, idx) =>
         [
           hasPeers ? idx + 1 : "—",
-          escapeCsv(c.name),
+          csvCell(c.name),
           c.isSelf ? "本品" : "竞品",
           c.mentions,
           hasPeers ? c.sharePct : "—",
@@ -296,13 +291,13 @@ export function MarketingReportCenter() {
       "",
       "【三、高频引用信源域名 Top 榜】",
       ["排名", "引用域名", "被引用次数"].join(","),
-      ...topSourceDomains.map((d, idx) => [idx + 1, escapeCsv(d.domain), d.hits].join(",")),
+      ...topSourceDomains.map((d, idx) => [idx + 1, csvCell(d.domain), d.hits].join(",")),
     ];
 
     const plan = keywordReport(brand.id, prompts, brandProbes);
     rows.push("", "【关键词与场景问法】", "核心词,长尾词,场景问法,意图,词层,取样状态,平台提及/回答");
     for (const q of plan) rows.push([q.core, q.longTail, q.text, q.intent, q.tier, q.samples.length ? "已取样" : "待测",
-      q.platforms.map((p) => p.name + " " + p.mentions + "/" + p.total).join("、")].map(escapeCsv).join(","));
+      q.platforms.map((p) => p.name + " " + p.mentions + "/" + p.total).join("、")].map(csvCell).join(","));
 
     // UTF-8 BOM for clean Excel Chinese display
     downloadBlob(

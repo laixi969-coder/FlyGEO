@@ -1,3 +1,4 @@
+import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
 import type { keywordReport } from "@/lib/geo/keywordReport";
@@ -213,7 +214,7 @@ function buildMarkdownReport(
   return lines.join("\n");
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as MarketingReportRequest;
     const { brand, reportType, engineRankings, competitorLeaderboard, engine } = body;
@@ -303,3 +304,5 @@ export async function POST(req: Request) {
     );
   }
 }
+
+export const POST = workspacePost(handlePost);

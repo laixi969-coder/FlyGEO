@@ -1,3 +1,5 @@
+import { workspacePost } from "@/lib/server/workspaceRoute";
+import { usesProviderOrigin } from "@/data/engines";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
 import { runBrandWebResearch } from "@/lib/geo/webResearch";
@@ -22,7 +24,7 @@ interface AdvisorRequest {
   integrations?: Partial<ExternalIntegrationsConfig>;
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as AdvisorRequest;
     const message = (body.message || "").trim().slice(0, 3000);
@@ -65,7 +67,7 @@ export async function POST(req: Request) {
       brandHint,
       websiteUrl: body.hasWebsite ? body.websiteUrl : undefined,
       deepseekApiKey:
-        body.deepseekApiKey || (engine?.id === "deepseek" ? engine.apiKey : undefined),
+        body.deepseekApiKey || (engine?.id === "deepseek" && usesProviderOrigin(engine) ? engine.apiKey : undefined),
       integrations: body.integrations,
     });
 
@@ -224,3 +226,5 @@ export async function POST(req: Request) {
     );
   }
 }
+
+export const POST = workspacePost(handlePost);

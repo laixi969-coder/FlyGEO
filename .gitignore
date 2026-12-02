@@ -10,5 +10,7 @@ npm-debug.log*
 *.tsbuildinfo
 next-env.d.ts
 .flygeo-referrals.json
+.flygeo-referrals.json.*.tmp
+.flygeo-referrals.json.lock/
 .flygeo-client-reports/
 /output/

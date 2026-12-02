@@ -1,5 +1,6 @@
 "use client";
 
+import { safeLink } from "@/lib/geo/sourceLinks";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -429,7 +430,7 @@ export default function MediaDistributionPage() {
                     {ord.dispatchNote && (
                       <p className="mt-1 text-[11px] text-[var(--ink-3)]">{ord.dispatchNote}</p>
                     )}
-                    {ord.publishedUrl && (
+                    {safeLink(ord.publishedUrl) && (
                       <a
                         href={ord.publishedUrl}
                         target="_blank"

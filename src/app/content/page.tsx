@@ -1,5 +1,6 @@
 "use client";
 
+import { scriptSafeJson } from "@/lib/geo/exportText";
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -416,14 +417,14 @@ function ContentStudioInner() {
                     <div className="flex items-center justify-between text-xs font-medium text-[var(--ink-1)]">
                       <span>JSON-LD Schema 结构化代码（嵌入官网 &lt;head&gt;）</span>
                       <button
-                        onClick={() => handleCopy(activeArticle.schemaJsonLd || "")}
+                        onClick={() => handleCopy(scriptSafeJson(activeArticle.schemaJsonLd || ""))}
                         className="text-[var(--accent)] hover:underline"
                       >
                         复制 Schema
                       </button>
                     </div>
                     <pre className="max-h-44 overflow-auto rounded-lg bg-[var(--ink-1)] p-3 font-mono text-[11px] text-[var(--panel-2)]">
-                      {activeArticle.schemaJsonLd}
+                      {scriptSafeJson(activeArticle.schemaJsonLd)}
                     </pre>
                   </div>
                 )}

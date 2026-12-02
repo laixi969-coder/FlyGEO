@@ -1,5 +1,7 @@
 "use client";
 
+import { safeLink } from "@/lib/geo/sourceLinks";
+
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -716,7 +718,7 @@ export default function ProbesPage() {
               <div>
                 <div className="mb-2 font-medium text-[var(--ink-1)]">AI 回答原文</div>
                 {selectedProbe.observationChannel === "official_web" && <p className="mb-2">官网取样 · {new Date(selectedProbe.createdAt).toLocaleString()}　
-                  <a className="text-[var(--accent)]" target="_blank" rel="noopener noreferrer" href={selectedProbe.observationUrl}>查看原始会话 ↗</a></p>}
+                  {safeLink(selectedProbe.observationUrl) && <a className="text-[var(--accent)]" target="_blank" rel="noopener noreferrer" href={selectedProbe.observationUrl}>查看原始会话 ↗</a>}</p>}
                 <div className="whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 leading-relaxed text-[var(--ink-1)]">
                   {selectedProbe.answerText}
                 </div>

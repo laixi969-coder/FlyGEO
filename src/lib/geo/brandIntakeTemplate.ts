@@ -1,3 +1,4 @@
+import { csvCell } from "@/lib/geo/exportText";
 import { splitCsvLine } from "./diagnostics";
 import {
   decomposeKeywordsRuleBased,
@@ -43,11 +44,6 @@ export interface ParsedBrandIntake {
   prompts: ParsedBrandIntakePrompt[];
   keywords: string[];
   warnings: string[];
-}
-
-function escapeCsv(val: string): string {
-  const s = String(val ?? "");
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 function escapeHtml(val: string): string {
@@ -325,7 +321,7 @@ export function generateBrandIntakeCsv(brand?: BrandProfile): string {
   ]);
   return (
     "\uFEFF" +
-    [header, ...rows].map((row) => row.map(escapeCsv).join(",")).join("\r\n")
+    [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n")
   );
 }
 

@@ -1,3 +1,4 @@
+import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import type { ProbeTarget } from "@/data/engines";
 import { analyzeProbeAnswer, callTextEngine, isEngineLive } from "@/lib/llm/adapter";
@@ -45,7 +46,7 @@ function buildDemoProbeAnswer(
   };
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as ProbeRequestBody;
     const { brand, prompts, engines, samplesPerPrompt: rawSamples = 1 } = body;
@@ -62,6 +63,10 @@ export async function POST(req: Request) {
     }
     const selectedEngines = simulate ? engines : liveEngines;
     const selectedPrompts = prompts;
+    const jobCount = selectedPrompts.length * selectedEngines.length * samplesPerPrompt;
+    if (jobCount > 2000) {
+      return NextResponse.json({ error: "每轮最多处理 2000 个样本，请减少本轮的问句、引擎或抽样次数。" }, { status: 413 });
+    }
     const truncated = { promptsSkipped: 0, enginesSkipped: 0 };
 
     const roundId = `rnd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
@@ -77,13 +82,11 @@ export async function POST(req: Request) {
       | { ok: true; result: ProbeResult }
       | { ok: false; error: { engineName: string; promptText: string; message: string } };
 
-    const jobs: Array<() => Promise<JobOutcome>> = [];
-
-    for (const pmt of selectedPrompts) {
-      for (const eng of selectedEngines) {
-        for (let sampleIdx = 1; sampleIdx <= samplesPerPrompt; sampleIdx++) {
-          jobs.push(
-            async (): Promise<JobOutcome> => {
+    function* pendingJobs() {
+      for (const pmt of selectedPrompts) {
+        for (const eng of selectedEngines) {
+          for (let sampleIdx = 1; sampleIdx <= samplesPerPrompt; sampleIdx++) {
+            yield async (): Promise<JobOutcome> => {
               const id = `prb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
               const createdAt = new Date().toISOString();
               const retrievalMode = eng.retrievalMode || (eng.supportsCitations ? "web" : "none");
@@ -102,6 +105,7 @@ export async function POST(req: Request) {
                     temperature: samplesPerPrompt > 1 ? 0.5 : 0.3,
                     maxTokens: 2400,
                     timeoutMs: 90000,
+                    signal: req.signal,
                     probeSearch: true,
                   });
                   if (!res.text.trim()) throw new Error("服务商未返回最终回答，本条未计入统计。");
@@ -179,22 +183,24 @@ export async function POST(req: Request) {
                   createdAt,
                 },
               };
-            }
-          );
+            };
+          }
         }
       }
     }
 
     // Limit simultaneous calls while retaining all selected questions and models.
-    const outcomes: JobOutcome[] = new Array(jobs.length);
+    const outcomes: JobOutcome[] = new Array(jobCount);
+    const jobs = pendingJobs();
     let next = 0;
     const work = async () => {
-      while (next < jobs.length) {
+      for (const job of jobs) {
+        req.signal.throwIfAborted();
         const index = next++;
-        outcomes[index] = await jobs[index]();
+        outcomes[index] = await job();
       }
     };
-    await Promise.all(Array.from({ length: Math.min(8, jobs.length) }, work));
+    await Promise.all(Array.from({ length: Math.min(8, jobCount) }, work));
     const results: ProbeResult[] = [];
     const errors: Array<{ engineName: string; promptText: string; message: string }> = [];
     for (const o of outcomes) {
@@ -210,3 +216,5 @@ export async function POST(req: Request) {
     );
   }
 }
+
+export const POST = workspacePost(handlePost);

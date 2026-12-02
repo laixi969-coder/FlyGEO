@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
-import { assertSafeLlmUrl } from "@/lib/llm/adapter";
+import { safeLink } from "./sourceLinks";
+import { outboundFetch, publicUrl } from "@/lib/server/outbound";
 import type { DistributionGateway } from "@/types/geo";
 
 export interface MediaDispatchPayload {
@@ -126,7 +127,7 @@ function extractPublishedMeta(rawText: string): { publishedUrl: string; external
         data.taskId ||
         ""
     ).trim();
-    return { publishedUrl, externalOrderId };
+    return { publishedUrl: safeLink(publishedUrl)?.href || "", externalOrderId };
   } catch {
     return { publishedUrl: "", externalOrderId: "" };
   }
@@ -225,7 +226,7 @@ export async function dispatchToGateway(params: {
 
   let parsedBase: URL;
   try {
-    parsedBase = assertSafeLlmUrl(rawUrl);
+    parsedBase = publicUrl(rawUrl);
   } catch (err) {
     return {
       ok: false,
@@ -262,7 +263,7 @@ export async function dispatchToGateway(params: {
       }
 
       if (kind === "test") {
-        const res = await fetch(testEndpoint, {
+        const res = await outboundFetch(testEndpoint, {
           method: "GET",
           headers,
           redirect: "error",
@@ -296,7 +297,7 @@ export async function dispatchToGateway(params: {
         };
       }
 
-      const res = await fetch(postsEndpoint, {
+      const res = await outboundFetch(postsEndpoint, {
         method: "POST",
         headers,
         redirect: "error",
@@ -353,7 +354,7 @@ export async function dispatchToGateway(params: {
         const siteUrl = base.includes("/ghost/api/")
           ? base.replace(/\/posts\/?(\?.*)?$/, "/site/")
           : `${base}/ghost/api/admin/site/`;
-        const res = await fetch(siteUrl, {
+        const res = await outboundFetch(siteUrl, {
           method: "GET",
           headers,
           redirect: "error",
@@ -390,7 +391,7 @@ export async function dispatchToGateway(params: {
       const postsUrl = base.includes("/ghost/api/")
         ? base
         : `${base}/ghost/api/admin/posts/?source=html`;
-      const res = await fetch(postsUrl, {
+      const res = await outboundFetch(postsUrl, {
         method: "POST",
         headers,
         redirect: "error",
@@ -419,7 +420,7 @@ export async function dispatchToGateway(params: {
       let externalOrderId = "";
       try {
         const parsed = JSON.parse(text) as { posts?: Array<{ url?: string; id?: string }> };
-        publishedUrl = parsed.posts?.[0]?.url || "";
+        publishedUrl = safeLink(parsed.posts?.[0]?.url)?.href || "";
         externalOrderId = parsed.posts?.[0]?.id || "";
       } catch {
         // fallback
@@ -473,7 +474,7 @@ export async function dispatchToGateway(params: {
       if (gateway.apiKey?.trim()) {
         headers.Authorization = `Bearer ${gateway.apiKey.trim()}`;
       }
-      const res = await fetch(parsedBase.toString(), {
+      const res = await outboundFetch(parsedBase.toString(), {
         method: "POST",
         headers,
         redirect: "error",
@@ -524,7 +525,7 @@ export async function dispatchToGateway(params: {
         kind === "creator" ? creatorPayload || null : mediaPayload || null,
         gateway.name
       );
-      const res = await fetch(parsedBase.toString(), {
+      const res = await outboundFetch(parsedBase.toString(), {
         method: "POST",
         headers: { "Content-Type": "application/json", ...extraHeaders },
         redirect: "error",
@@ -588,7 +589,7 @@ export async function dispatchToGateway(params: {
         targetUrl.searchParams.set("sign", sign);
       }
       const prefix = gateway.apiKey?.trim() ? `[${gateway.apiKey.trim()}] ` : "";
-      const res = await fetch(targetUrl.toString(), {
+      const res = await outboundFetch(targetUrl.toString(), {
         method: "POST",
         headers: { "Content-Type": "application/json", ...extraHeaders },
         redirect: "error",
@@ -709,7 +710,7 @@ export async function dispatchToGateway(params: {
       }
     }
 
-    const res = await fetch(parsedBase.toString(), {
+    const res = await outboundFetch(parsedBase.toString(), {
       method: "POST",
       headers,
       redirect: "error",

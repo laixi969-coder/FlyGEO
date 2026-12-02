@@ -1,3 +1,4 @@
+import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
 import type {
@@ -131,7 +132,7 @@ function heuristicIdentityScan(
   return pairs.slice(0, maxPairs);
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as IdentityScanRequest;
     const { brand, candidates = [], engine } = body;
@@ -219,3 +220,5 @@ ${allNames.map((n, i) => `${i + 1}. ${n}`).join("\n")}
     );
   }
 }
+
+export const POST = workspacePost(handlePost);

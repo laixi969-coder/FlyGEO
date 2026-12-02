@@ -1,3 +1,4 @@
+import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
 import type {
@@ -204,7 +205,7 @@ function buildDemoCommentBatch(
   }));
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as CommentAuditRequest;
     const { brand, reputationItem, rawComments = [], engine } = body;
@@ -341,3 +342,5 @@ ${cleanedRaw.map((c, i) => `${i + 1}. ${c}`).join("\n")}
     );
   }
 }
+
+export const POST = workspacePost(handlePost);

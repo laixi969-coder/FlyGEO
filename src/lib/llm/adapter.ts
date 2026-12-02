@@ -1,38 +1,9 @@
+import { modelBaseUrl, outboundFetch } from "@/lib/server/outbound";
 import { extractUrlsFromText } from "@/lib/geo/sourceLinks";
 export { extractUrlsFromText } from "@/lib/geo/sourceLinks";
 import type { TextEngineConfig } from "@/types/geo";
 import { hasModelId, usesPerplexityAgent, usesProviderOrigin } from "@/data/engines";
 export { analyzeProbeAnswer } from "@/lib/geo/analyzeAnswer";
-
-const BLOCKED_HOSTS = new Set([
-  "169.254.169.254",
-  "100.100.100.200",
-  "metadata.google.internal",
-  "metadata.goog",
-  "0.0.0.0",
-]);
-
-export function assertSafeLlmUrl(rawUrl: string): URL {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new Error(`无效的模型端点 URL: ${rawUrl}`);
-  }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new Error(`不支持的协议: ${parsed.protocol}`);
-  }
-  const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  if (
-    BLOCKED_HOSTS.has(host) ||
-    host.startsWith("169.254.") ||
-    host.startsWith("fe80:") ||
-    host.startsWith("fd00:ec2:")
-  ) {
-    throw new Error("禁止访问云元数据地址");
-  }
-  return parsed;
-}
 
 export function llmBasePath(url: URL): string {
   return url.pathname.replace(/\/+$/, "").replace(/\/(?:chat\/completions|messages|responses|models(?:\/user)?)$/, "");
@@ -51,24 +22,23 @@ const ENV_KEY_MAP: Record<string, string> = {
   gemini: "GEMINI_API_KEY",
   claude: "CLAUDE_API_KEY",
   perplexity: "PERPLEXITY_API_KEY",
-  grok: "GROK_XAI_KEY",
+  grok: "GROK_XAI_API_KEY",
   openrouter: "OPENROUTER_API_KEY",
 };
 
+function envKey(id: string): string {
+  if (!Object.hasOwn(ENV_KEY_MAP, id)) return "";
+  return process.env[ENV_KEY_MAP[id]]?.trim() || (id === "grok" ? process.env.GROK_XAI_KEY?.trim() : "") || "";
+}
+
 export function getEnvConfiguredEngineIds(): string[] {
-  return Object.entries(ENV_KEY_MAP)
-    .filter(([, envName]) => Boolean(process.env[envName]?.trim()))
-    .map(([id]) => id);
+  return Object.keys(ENV_KEY_MAP).filter(id => Boolean(envKey(id)));
 }
 
 export function resolveEngineApiKey(engine: TextEngineConfig): string {
   if (engine.apiKey?.trim()) return engine.apiKey.trim();
-  const envName = ENV_KEY_MAP[engine.id];
-  if (envName && usesProviderOrigin(engine) && process.env[envName]?.trim()) {
-    return process.env[envName]!.trim();
-  }
   if (engine.id === "ollama") return "ollama-local";
-  return "";
+  return usesProviderOrigin(engine) ? envKey(engine.id) : "";
 }
 
 export function isEngineLive(engine: TextEngineConfig): boolean {
@@ -101,6 +71,7 @@ export async function callTextEngine(params: {
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
+  signal?: AbortSignal;
   probeSearch?: boolean;
 }): Promise<LlmCallResult> {
   const { engine, systemPrompt, userPrompt, temperature = 0.5, maxTokens = 1600, timeoutMs = 45000 } = params;
@@ -111,13 +82,16 @@ export async function callTextEngine(params: {
 
   if (!hasModelId(engine)) throw new Error("尚未匹配到文字模型，请检查服务商权限并重新同步。");
   const model = engine.model.trim();
-  const address = assertSafeLlmUrl(engine.baseUrl.trim());
+  const address = modelBaseUrl(engine);
   const basePath = llmBasePath(address);
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = params.signal ? AbortSignal.any([params.signal, timeout]) : timeout;
   const start = Date.now();
 
   if (engine.protocol === "anthropic") {
     address.pathname = (basePath.endsWith("/v1") ? basePath : basePath + "/v1") + "/messages";
-    const res = await fetch(address, {
+    const res = await outboundFetch(address, {
+      ollama: engine.id === "ollama",
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -132,7 +106,7 @@ export async function callTextEngine(params: {
         messages: [{ role: "user", content: userPrompt }],
       }),
       redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal,
     });
 
     if (!res.ok) {
@@ -199,7 +173,8 @@ export async function callTextEngine(params: {
     }
   }
 
-  const res = await fetch(address, {
+  const res = await outboundFetch(address, {
+    ollama: engine.id === "ollama",
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -207,7 +182,7 @@ export async function callTextEngine(params: {
     },
     body: JSON.stringify(payload),
     redirect: "error",
-    signal: AbortSignal.timeout(timeoutMs),
+    signal,
   });
 
   if (!res.ok) {

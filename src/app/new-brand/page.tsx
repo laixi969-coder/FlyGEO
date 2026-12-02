@@ -1,5 +1,6 @@
 "use client";
 
+import { safeLink } from "@/lib/geo/sourceLinks";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -21,7 +22,7 @@ import { BrandIntakeTemplatePanel } from "@/components/brands/BrandIntakeTemplat
 import { decomposeKeywordsRuleBased } from "@/lib/geo/keywordDecomposer";
 import type { ParsedBrandIntake } from "@/lib/geo/brandIntakeTemplate";
 import { useGeoStore } from "@/store/useGeoStore";
-import { isEngineConfigured } from "@/data/engines";
+import { isEngineConfigured, usesProviderOrigin } from "@/data/engines";
 import type {
   BrandArchive,
   BrandFactCard,
@@ -113,7 +114,7 @@ export default function NewBrandPage() {
 
   const primaryEngine =
     engines.find((e) => e.id === primaryEngineId) || engines[0];
-  const deepseekEngine = engines.find((e) => e.id === "deepseek");
+  const deepseekEngine = engines.find((e) => e.id === "deepseek" && usesProviderOrigin(e));
 
   const handleAskAdvisor = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -596,7 +597,7 @@ export default function NewBrandPage() {
                         key={s.id}
                         className="flex items-center justify-between gap-2 rounded-lg bg-[var(--panel-2)] px-3 py-2 text-xs"
                       >
-                        {s.url ? (
+                        {safeLink(s.url) ? (
                           <a
                             href={s.url}
                             target="_blank"

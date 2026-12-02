@@ -1,3 +1,5 @@
+import { DestinationError, outboundFetch, publicUrl } from "@/lib/server/outbound";
+import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import {
   decomposeKeywordsRuleBased,
@@ -52,7 +54,7 @@ const FETCH_HEADERS = {
 
 async function fetchBaiduSuggest(query: string): Promise<string[]> {
   const url = `https://www.baidu.com/sugrec?prod=pc&wd=${encodeURIComponent(query)}`;
-  const res = await fetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) });
+  const res = await outboundFetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = (await res.json()) as { g?: Array<{ q?: string }> };
   return (data.g || []).map((x) => String(x.q || "").trim()).filter(Boolean);
@@ -60,7 +62,7 @@ async function fetchBaiduSuggest(query: string): Promise<string[]> {
 
 async function fetchBingSuggest(query: string, mkt: string): Promise<string[]> {
   const url = `https://api.bing.com/qsonhs.aspx?q=${encodeURIComponent(query)}&mkt=${encodeURIComponent(mkt)}`;
-  const res = await fetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) });
+  const res = await outboundFetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = (await res.json()) as {
     AS?: { Results?: Array<{ Suggests?: Array<{ Txt?: string }> }> };
@@ -76,7 +78,7 @@ async function fetchBingSuggest(query: string, mkt: string): Promise<string[]> {
 
 async function fetchGoogleSuggest(query: string, hl: string): Promise<string[]> {
   const url = `https://suggestqueries.google.com/complete/search?client=firefox&hl=${encodeURIComponent(hl)}&q=${encodeURIComponent(query)}`;
-  const res = await fetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) });
+  const res = await outboundFetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = (await res.json()) as [string, string[]];
   return Array.isArray(data?.[1]) ? data[1].map((s) => String(s || "").trim()).filter(Boolean) : [];
@@ -84,7 +86,7 @@ async function fetchGoogleSuggest(query: string, hl: string): Promise<string[]> 
 
 async function fetchDuckDuckGoSuggest(query: string, kl: string): Promise<string[]> {
   const url = `https://duckduckgo.com/ac/?q=${encodeURIComponent(query)}&kl=${encodeURIComponent(kl)}`;
-  const res = await fetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) });
+  const res = await outboundFetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = (await res.json()) as Array<{ phrase?: string }>;
   return Array.isArray(data) ? data.map((x) => String(x.phrase || "").trim()).filter(Boolean) : [];
@@ -92,7 +94,7 @@ async function fetchDuckDuckGoSuggest(query: string, kl: string): Promise<string
 
 async function fetchTaobaoSuggest(query: string): Promise<string[]> {
   const url = `https://suggest.taobao.com/sug?code=utf-8&q=${encodeURIComponent(query)}`;
-  const res = await fetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) });
+  const res = await outboundFetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = (await res.json()) as { result?: Array<[string, string]> };
   return (data.result || []).map((row) => String(row?.[0] || "").trim()).filter(Boolean);
@@ -100,7 +102,7 @@ async function fetchTaobaoSuggest(query: string): Promise<string[]> {
 
 async function fetchBilibiliSuggest(query: string): Promise<string[]> {
   const url = `https://s.search.bilibili.com/main/suggest?term=${encodeURIComponent(query)}`;
-  const res = await fetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) });
+  const res = await outboundFetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(4000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = (await res.json()) as {
     result?: { tag?: Array<{ value?: string; name?: string }> };
@@ -120,7 +122,7 @@ async function fetchBilibiliSuggest(query: string): Promise<string[]> {
 
 async function fetchV2exQuestions(query: string): Promise<string[]> {
   const url = `https://www.sov2ex.com/api/search?q=${encodeURIComponent(query)}&size=15`;
-  const res = await fetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(5000) });
+  const res = await outboundFetch(url, { headers: FETCH_HEADERS, signal: AbortSignal.timeout(5000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = (await res.json()) as { hits?: Array<{ _source?: { title?: string } }> };
   return (data.hits || [])
@@ -154,17 +156,9 @@ async function runSingleOpenSource(
 }
 
 function assertSafe5118Url(rawUrl: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw new Error("无效的 5118 API 接口地址");
-  }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new Error("5118 接口仅支持 HTTP/HTTPS 协议");
-  }
-  if (parsed.hostname.toLowerCase() !== "apis.5118.com") {
-    throw new Error("出于安全限制，5118 接口地址仅允许官方域名 apis.5118.com");
+  const parsed = publicUrl(rawUrl);
+  if (parsed.origin !== "https://apis.5118.com") {
+    throw new DestinationError("5118 接口仅支持官方 HTTPS 地址 https://apis.5118.com");
   }
   return parsed.toString();
 }
@@ -222,7 +216,7 @@ function extract5118Records(payload: unknown): RawKeywordEntry[] {
   return out;
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as MiningRequest;
     const seed = String(body.seedKeyword || "").trim().slice(0, 60);
@@ -262,7 +256,7 @@ export async function POST(req: Request) {
         page_size: "100",
       }).toString();
 
-      const res = await fetch(targetUrl, {
+      const res = await outboundFetch(targetUrl, {
         method: "POST",
         headers: {
           Authorization: apiKey,
@@ -323,7 +317,7 @@ export async function POST(req: Request) {
     // Mode B: Open-Source Free Multi-Platform Autocomplete & Demand Matrix Miner
     const requestedSources =
       Array.isArray(body.openSources) && body.openSources.length > 0
-        ? body.openSources.filter((s): s is OpenSuggestSource => s in SOURCE_LABELS)
+        ? [...new Set(body.openSources.filter(s => typeof s === "string" && Object.hasOwn(SOURCE_LABELS, s)))]
         : DEFAULT_OPEN_SOURCES;
 
     const expandMatrix = body.expandIntentMatrix !== false;
@@ -434,7 +428,9 @@ export async function POST(req: Request) {
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "实时关键词挖掘失败" },
-      { status: 500 }
+      { status: err instanceof DestinationError ? 400 : 500 }
     );
   }
 }
+
+export const POST = workspacePost(handlePost);

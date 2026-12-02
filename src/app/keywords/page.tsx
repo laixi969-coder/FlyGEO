@@ -1,5 +1,8 @@
 "use client";
 
+import { safeLink } from "@/lib/geo/sourceLinks";
+import { csvCell } from "@/lib/geo/exportText";
+import { usesProviderOrigin } from "@/data/engines";
 import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -73,11 +76,6 @@ interface ZoneEntry {
   count: number;
 }
 
-function escapeCsvCell(val: string | number | undefined): string {
-  const s = String(val ?? "");
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-
 export default function KeywordRadarPage() {
   const router = useRouter();
   const {
@@ -146,7 +144,7 @@ export default function KeywordRadarPage() {
   } | null>(null);
   const [addedToast, setAddedToast] = useState<string | null>(null);
 
-  const deepseekEngine = engines.find((e) => e.id === "deepseek");
+  const deepseekEngine = engines.find((e) => e.id === "deepseek" && usesProviderOrigin(e));
 
   const showToast = (msg: string) => {
     setAddedToast(msg);
@@ -257,7 +255,7 @@ export default function KeywordRadarPage() {
           a.searchVolume ?? "",
           a.sourceLabel,
         ]
-          .map(escapeCsvCell)
+          .map(csvCell)
           .join(",")
       ),
     ];
@@ -870,7 +868,7 @@ export default function KeywordRadarPage() {
                     </div>
                     <p className="mt-1 text-xs leading-5 text-[var(--ink-2)]">{h.summary}</p>
                   </div>
-                  {h.url && (
+                  {safeLink(h.url) && (
                     <a
                       href={h.url}
                       target="_blank"

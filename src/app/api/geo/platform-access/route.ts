@@ -1,7 +1,8 @@
+import { workspaceGet } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { DOMESTIC_PLATFORMS } from "@/lib/geo/domesticCoverage";
 
-export async function GET(request: Request) {
+async function handleGet(request: Request) {
   const id = new URL(request.url).searchParams.get("platform");
   const platform = DOMESTIC_PLATFORMS.find((item) => item.id === id);
   if (!platform) return NextResponse.json({ error: "未知平台" }, { status: 400 });
@@ -18,3 +19,5 @@ export async function GET(request: Request) {
     return NextResponse.json({ timestamp, reached: false, error: timedOut ? "官网连接超时" : "连接官网失败" });
   }
 }
+
+export const GET = workspaceGet(handleGet);

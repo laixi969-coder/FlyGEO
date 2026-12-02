@@ -1,3 +1,4 @@
+import { workspaceGet } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 
 interface Topic {
@@ -26,7 +27,7 @@ async function originalTopic(id: string) {
   }
 }
 
-export async function GET(request: Request) {
+async function handleGet(request: Request) {
   const params = new URL(request.url).searchParams;
   if (params.has("topic")) return originalTopic(params.get("topic") || "");
   const keyword = params.get("keyword")?.trim();
@@ -59,3 +60,5 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "公开索引暂时无法读取，可以打开社区搜索核对原帖，或稍后重试。" }, { status: 502 });
   }
 }
+
+export const GET = workspaceGet(handleGet);
