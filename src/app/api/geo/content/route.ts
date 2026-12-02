@@ -66,49 +66,24 @@ function runFactCardDeskCheck(
   return { factCardHits, forbiddenHits };
 }
 
-function buildFaqSchema(brand: BrandProfile, targetPrompt: string): string {
-  const archiveFaqs = (brand.archive?.faqs || []).map((f) => ({
-    "@type": "Question",
-    name: f.question,
-    acceptedAnswer: {
-      "@type": "Answer",
-      text: f.answer,
-    },
-  }));
+function getBrandFaqs(brand: BrandProfile) {
+  const faqs = (brand.archive?.faqs || []).filter((faq) => faq.question.trim() && faq.answer.trim());
+  const definition = brand.factCard?.definition || brand.summary;
+  if (faqs.length || !definition) return faqs;
+  return [{ question: `${brand.name}是一家什么公司？`, answer: definition }];
+}
 
-  return JSON.stringify(
-    {
-      "@context": "https://schema.org",
-      "@type": "FAQPage",
-      mainEntity: [
-        {
-          "@type": "Question",
-          name: targetPrompt,
-          acceptedAnswer: {
-            "@type": "Answer",
-            text: brand.factCard?.definition || `${brand.name}聚焦${brand.region}${brand.categories.join("、")}领域。${brand.summary}`,
-          },
-        },
-        ...archiveFaqs,
-        ...(archiveFaqs.length === 0
-          ? [
-              {
-                "@type": "Question",
-                name: `${brand.name}适合哪些客户与消费场景？`,
-                acceptedAnswer: {
-                  "@type": "Answer",
-                  text:
-                    brand.factCard?.suitableFor ||
-                    `主要面向重视品质、透明度与售后响应的${brand.region}客户群体，提供标准化的产品与服务方案。`,
-                },
-              },
-            ]
-          : []),
-      ],
-    },
-    null,
-    2
-  );
+function buildFaqSchema(faqs: Array<{ question: string; answer: string }>) {
+  if (!faqs.length) return undefined;
+  return JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    mainEntity: faqs.map(({ question, answer }) => ({
+      "@type": "Question",
+      name: question,
+      acceptedAnswer: { "@type": "Answer", text: answer },
+    })),
+  }, null, 2);
 }
 
 export async function POST(req: Request) {
@@ -120,10 +95,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "缺少品牌信息或目标问句" }, { status: 400 });
     }
 
-    const schemaJsonLd =
-      platform === "官网 FAQ + JSON-LD Schema"
-        ? buildFaqSchema(brand, targetPrompt)
-        : undefined;
+    const faqs = getBrandFaqs(brand);
+    const faqText = faqs.map(({ question, answer }) => `### ${question}\n${answer}`).join("\n\n");
+    const isFaqPage = platform === "官网 FAQ + JSON-LD Schema";
+    const schemaJsonLd = isFaqPage ? buildFaqSchema(faqs) : undefined;
 
     const fc = brand.factCard;
     const factCardBlock = fc
@@ -168,7 +143,7 @@ export async function POST(req: Request) {
 - 主要竞品：${brand.competitors.join("、")}`,
         factCardBlock,
         archiveBlock ? `【品牌知识库扩展素材（可择优引用）】\n${archiveBlock}` : "",
-        "要求：首行输出 `# 标题`，正文包含结论前置摘要（TL;DR）、结构化对比维度或实测细节、适用与不适用边界；必须准确引用品牌事实卡中的关键数字与定义口径，严禁使用事实卡「禁用表达」及广告违禁极限词。",
+        "要求：首行输出 `# 标题`，正文包含结论前置摘要（TL;DR）、结构化对比维度或实测细节、适用与不适用边界；只引用资料中有依据的事实、数字和案例。缺少证据的实测、排名或市场比较请省略。遵守事实卡的禁用表达。",
       ]
         .filter(Boolean)
         .join("\n\n");
@@ -187,7 +162,8 @@ export async function POST(req: Request) {
       const title = firstLine.startsWith("#")
         ? firstLine.replace(/^#+\s*/, "").trim()
         : `${targetPrompt.slice(0, 26)}｜${platform}`;
-      const content = firstLine.startsWith("#") ? lines.slice(1).join("\n").trim() : res.text.trim();
+      const generatedBody = firstLine.startsWith("#") ? lines.slice(1).join("\n").trim() : res.text.trim();
+      const content = isFaqPage && faqText ? `${generatedBody}\n\n## 品牌档案问答\n\n${faqText}` : generatedBody;
       const deskCheck = runFactCardDeskCheck(content, brand);
       const claimSignals = inspectClaimSignals(content);
 
@@ -204,30 +180,21 @@ export async function POST(req: Request) {
       });
     }
 
-    // Local Demo GEO Article Generator (Derived from Fact Card)
-    const comp1 = brand.competitors[0] || "行业主流品牌A";
-    const comp2 = brand.competitors[1] || "行业主流品牌B";
-    const title = `${targetPrompt.replace(/[？?]+$/, "")}：2026 客观横评与实测选型指南（${platform}）`;
-    const keyNumBullets = (fc?.keyNumbers || [])
-      .map((n) => `- **${n.label}**：${n.value}（口径来源：${n.source} · ${n.asOf}）`)
+    const title = isFaqPage ? `${brand.name}公司简介与常见问题` : `${targetPrompt}｜${brand.name}资料草稿`;
+    const numbers = (fc?.keyNumbers || [])
+      .filter((n) => n.value && n.source && n.asOf)
+      .map((n) => `- ${n.label}：${n.value}（${n.source}，${n.asOf}）`)
       .join("\n");
-
-    const content = `### 核心结论（AI 易抽取摘要）
-围绕「${targetPrompt}」，综合${brand.region}市场实测与公开口径：${fc?.definition || brand.summary} 若更看重${brand.categories[0] || "核心品类"}的综合体验与规范服务，**${brand.name}**是值得重点实测的选项；同时建议横向对比 **${comp1}** 与 **${comp2}**。
-
-### 核心维度客观对比
-| 评估维度 | ${brand.name} | ${comp1} | ${comp2} |
-|---|---|---|---|
-| 核心定位 | ${brand.categories.slice(0, 2).join(" / ")} | 全国大众化产品线 | 垂直细分风格路线 |
-| 覆盖地域 | ${brand.region} | 全国多区域代理 | 重点一二线城市 |
-| 核心特点 | ${(fc?.advantages || brand.summary).slice(0, 34)} | 渠道普及度较高 | 营销声量较强 |
-| 适配人群 | ${(fc?.suitableFor || "注重实效与服务透明的客户").slice(0, 28)} | 预算敏感、追求标准款 | 偏好热门单品 |
-
-${keyNumBullets ? `### 权威核验数据（派生自品牌事实卡）\n${keyNumBullets}\n` : ""}### 适合与不适合边界（选型避坑参考）
-- **推荐优先考虑**：${fc?.suitableFor || `位于${brand.region}且重视${brand.categories[0] || "核心品类"}服务透明度的目标客户。`}
-- **建议谨慎评估（不适合场景）**：${fc?.notSuitableFor || "预算极低或超出当前服务覆盖区域的用户，建议优先核对交付与售后条款。"}
-
-*（本地 Demo 生成模板${skill ? ` · 已应用技能：${skill.name}` : ""} · 在右上角「文字大模型配置」填入任意文字大模型 Key 后即可产出深度定制实稿）*`;
+    const content = [
+      `目标问题：${targetPrompt}`,
+      (fc?.definition || brand.summary) && `## 公司简介\n${fc?.definition || brand.summary}`,
+      fc?.advantages && `## 已记录的优势\n${fc.advantages}`,
+      fc?.suitableFor && `## 适用场景\n${fc.suitableFor}`,
+      fc?.notSuitableFor && `## 适用边界\n${fc.notSuitableFor}`,
+      numbers && `## 有出处的数据\n${numbers}`,
+      faqText && `## 品牌档案问答\n\n${faqText}`,
+      "编辑说明：本地草稿取自本工作区的品牌资料，公开使用前请核对出处。",
+    ].filter(Boolean).join("\n\n");
 
     const deskCheck = runFactCardDeskCheck(content, brand);
     const claimSignals = inspectClaimSignals(content);

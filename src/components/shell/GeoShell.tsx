@@ -32,7 +32,9 @@ import {
 } from "lucide-react";
 import { useGeoStore, type UiTheme } from "@/store/useGeoStore";
 import { LlmHubModal } from "@/components/modals/LlmHubModal";
+import { isEngineConfigured } from "@/data/engines";
 import { ScopeDot } from "@/components/ui/ScopeMark";
+import { watchClientReports } from "@/lib/geo/syncClientReport";
 
 function FlyGeoMark() {
   return (
@@ -111,6 +113,7 @@ const NAV_GROUPS = [
   {
     label: "管理与账单",
     items: [
+      { href: "/settings/api", label: "API 设置", icon: SlidersHorizontal },
       { href: "/pricing", label: "价格与套餐", icon: CreditCard },
       { href: "/account", label: "账户与账单", icon: Wallet },
       { href: "/inbox", label: "消息中心", icon: Bell },
@@ -127,15 +130,16 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
     setUiTheme,
     sidebarCollapsed,
     setSidebarCollapsed,
-    setLlmModalOpen,
     engines,
+    envConfiguredIds,
+    setEnvConfiguredIds,
     brands,
     activeBrandId,
     setActiveBrandId,
   } = useGeoStore();
 
-  const [envIds, setEnvIds] = useState<string[]>([]);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  useEffect(watchClientReports, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = uiTheme;
@@ -160,19 +164,31 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
   }, [mobileMenuOpen]);
 
   useEffect(() => {
+    const refresh = () => { void useGeoStore.persist.rehydrate(); };
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea === localStorage && event.key === useGeoStore.persist.getOptions().name) refresh();
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, []);
+
+  useEffect(() => {
     fetch("/api/geo/env-status")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d && Array.isArray(d.envConfiguredIds)) setEnvIds(d.envConfiguredIds);
+        if (d && Array.isArray(d.envConfiguredIds)) setEnvConfiguredIds(d.envConfiguredIds);
       })
       .catch(() => undefined);
-  }, []);
+  }, [setEnvConfiguredIds]);
 
-  const liveCount = engines.filter((e) =>
-    e.id === "ollama"
-      ? e.enabledForProbe
-      : Boolean(e.apiKey.trim()) || envIds.includes(e.id)
-  ).length;
+  const liveCount = engines.filter((e) => isEngineConfigured(e, envConfiguredIds)).length;
   const enabledProbeCount = engines.filter((e) => e.enabledForProbe).length;
 
   const currentCrumb = useMemo(() => {
@@ -408,7 +424,7 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
 
             <span className="hidden items-center gap-2 pl-2 text-xs text-[var(--ink-3)] lg:flex">
               <span className="inline-flex h-5 items-center rounded-md bg-[var(--panel-2)] px-2 font-mono text-[11px] font-medium text-[var(--ink-2)] tabular-nums">
-                {enabledProbeCount} 引擎就绪
+                {enabledProbeCount} 个引擎已勾选
               </span>
             </span>
           </div>
@@ -426,16 +442,16 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
               </button>
             )}
 
-            <button
-              onClick={() => setLlmModalOpen(true)}
+            <Link
+              href="/settings/api"
               className="fg-btn-secondary flex h-9 items-center gap-2 px-3 text-xs font-medium"
             >
               <ScopeDot live={liveCount > 0} />
-              <span className="hidden sm:inline">模型配置</span>
-              <span className="rounded bg-[var(--panel-2)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--ink-2)] tabular-nums">
+              <span>API 设置</span>
+              <span className="hidden rounded bg-[var(--panel-2)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--ink-2)] tabular-nums sm:inline">
                 {liveCount > 0 ? `${liveCount} Live` : "Demo"}
               </span>
-            </button>
+            </Link>
 
             <Link
               href="/new-brand"

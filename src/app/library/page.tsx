@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, Loader2, PenLine, Plus, Trash2 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { getBrandMeasurements } from "@/lib/geo/measurements";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { BrandArchive, BrandFactCard, FactCardNumber } from "@/types/geo";
 
@@ -43,7 +44,7 @@ export default function LibraryPage() {
   } = useGeoStore();
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
-  const brandProbes = probes.filter((p) => p.brandId === brand?.id);
+  const brandProbes = getBrandMeasurements(probes, brand?.id);
   const brandArticles = articles.filter((a) => a.brandId === brand?.id);
   const primaryEngine = engines.find((e) => e.id === primaryEngineId) || engines[0];
 
@@ -52,6 +53,10 @@ export default function LibraryPage() {
   const [archive, setArchive] = useState<BrandArchive>(brand?.archive || emptyArchive());
   const [newProd, setNewProd] = useState({ name: "", targetCustomer: "", description: "" });
   const [newFaq, setNewFaq] = useState({ question: "", answer: "" });
+  const [editingFaq, setEditingFaq] = useState<string | null>(null);
+  const [aliasText, setAliasText] = useState("");
+  const [categoryText, setCategoryText] = useState("");
+  const [sourceText, setSourceText] = useState("");
   const [newPerson, setNewPerson] = useState({ name: "", role: "", bio: "" });
   const [newCred, setNewCred] = useState({ title: "", validUntil: "2028-12" });
   const [newCase, setNewCase] = useState({ client: "", outcome: "" });
@@ -66,12 +71,28 @@ export default function LibraryPage() {
   const [savedFlash, setSavedFlash] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [draftNotice, setDraftNotice] = useState("");
 
   useEffect(() => {
     setCard(brand?.factCard || emptyFactCard());
-    setArchive(brand?.archive || emptyArchive());
     setErrorMsg(null);
-  }, [brand?.id, brand?.factCard, brand?.archive]);
+    setDraftNotice("");
+  }, [brand?.id, brand?.factCard]);
+
+  useEffect(() => {
+    setArchive(brand?.archive || emptyArchive());
+  }, [brand?.id, brand?.archive]);
+
+  useEffect(() => {
+    setAliasText((brand?.aliases || []).join("、"));
+    setCategoryText((brand?.categories || []).join("、"));
+  }, [brand?.id, brand?.aliases, brand?.categories]);
+
+  useEffect(() => {
+    setEditingFaq(null);
+    setNewFaq({ question: "", answer: "" });
+    setSourceText("");
+  }, [brand?.id]);
 
   const discoveredCompetitors = useMemo(() => {
     const existing = new Set((brand?.competitors || []).map((c) => c.toLowerCase()));
@@ -118,7 +139,7 @@ export default function LibraryPage() {
         (brand.summary ? 1 : 0)) /
       4 *
       25;
-    const sourcePart = Math.min(1, brand.sources.length / 2) * 10;
+    const sourcePart = Math.min(1, brand.sources.filter((source) => source.verified).length / 2) * 10;
     const assetPart = Math.min(1, brandArticles.filter((a) => a.publishedUrl).length / 1) * 10;
     return Math.round(factPart + profilePart + sourcePart + assetPart);
   }, [brand, factCompletion, brandArticles]);
@@ -133,7 +154,7 @@ export default function LibraryPage() {
         alternateName: brand.aliases,
         url: brand.website || undefined,
         description: card.definition || brand.summary,
-        areaServed: brand.region,
+        areaServed: brand.region || undefined,
         knowsAbout: brand.categories,
         additionalProperty: card.keyNumbers.map((n) => ({
           "@type": "PropertyValue",
@@ -158,7 +179,8 @@ export default function LibraryPage() {
   const handleSave = () => {
     if (!brand) return;
     updateFactCard(brand.id, card);
-    updateBrand(brand.id, { archive });
+    const asList = (text: string) => [...new Set(text.split(/[、，,\n]/).map((v) => v.trim()).filter(Boolean))];
+    updateBrand(brand.id, { archive, aliases: asList(aliasText), categories: asList(categoryText) });
     setSavedFlash(true);
     setTimeout(() => setSavedFlash(false), 1500);
   };
@@ -171,13 +193,13 @@ export default function LibraryPage() {
       const res = await fetch("/api/geo/fact-card", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brand, primaryEngine }),
+        body: JSON.stringify({ brand: { ...brand, factCard: card }, primaryEngine }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "起草失败");
-      if (data.factCard) {
+      if (data.factCard && useGeoStore.getState().activeBrandId === brand.id) {
         setCard(data.factCard);
-        updateFactCard(brand.id, data.factCard);
+        setDraftNotice("草稿已填入表单。请核对后点击「保存事实卡」。");
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "顾问起草失败");
@@ -197,17 +219,20 @@ export default function LibraryPage() {
   };
 
   const handleAddNumber = () => {
-    if (!newNum.label.trim() || !newNum.value.trim()) return;
+    if (!newNum.label.trim() || !newNum.value.trim() || !newNum.source.trim() || !newNum.asOf) {
+      setErrorMsg("请填写指标、数值、出处和口径时间。");
+      return;
+    }
+    setErrorMsg(null);
     const item: FactCardNumber = {
       id: `num-${Date.now()}`,
       label: newNum.label.trim(),
       value: newNum.value.trim(),
-      source: newNum.source.trim() || "品牌官方口径",
-      asOf: newNum.asOf || new Date().toISOString().slice(0, 7),
+      source: newNum.source.trim(),
+      asOf: newNum.asOf,
     };
     const next = { ...card, keyNumbers: [...card.keyNumbers, item] };
     setCard(next);
-    if (brand) updateFactCard(brand.id, next);
     setNewNum({
       label: "",
       value: "",
@@ -241,7 +266,7 @@ export default function LibraryPage() {
               ) : (
                 <PenLine className="h-4 w-4 text-[var(--ink-3)]" strokeWidth={1.5} />
               )}
-              <span>{drafting ? "顾问整理中" : "由顾问一键补齐事实卡"}</span>
+              <span>{drafting ? "顾问整理中" : "起草事实卡"}</span>
             </button>
             <button
               onClick={handleSave}
@@ -253,6 +278,7 @@ export default function LibraryPage() {
           </div>
         </div>
 
+        {draftNotice && <p role="status" className="text-sm text-[var(--ink-2)]">{draftNotice}</p>}
         {errorMsg && (
           <div className="rounded-xl border border-[var(--down)]/25 bg-[var(--down-soft)] px-4 py-2.5 text-xs text-[var(--down)]">
             {errorMsg}
@@ -337,9 +363,12 @@ export default function LibraryPage() {
                   />
                 </label>
               </div>
-              <div className="text-[11px] text-[var(--ink-3)]">
-                别名写法：{brand.aliases.join("、") || "暂无"} · 服务地域：{brand.region}
-              </div>
+              <label className="block space-y-1">品牌别名
+                <input className="fg-input w-full" value={aliasText} onChange={(e) => setAliasText(e.target.value)} placeholder="多个别名用顿号分隔" />
+              </label>
+              <label className="block space-y-1">业务品类
+                <input className="fg-input w-full" value={categoryText} onChange={(e) => setCategoryText(e.target.value)} placeholder="多个品类用顿号分隔" />
+              </label>
             </section>
 
             {/* 2. Products & Services */}
@@ -429,6 +458,7 @@ export default function LibraryPage() {
                       <div className="font-medium text-[var(--ink-1)]">Q：{f.question}</div>
                       <div className="mt-1 text-[var(--ink-2)]">A：{f.answer}</div>
                     </div>
+                    <button type="button" aria-label={`编辑问答：${f.question}`} className="ml-auto shrink-0 text-[var(--accent)]" onClick={() => { setEditingFaq(f.id); setNewFaq({ question: f.question, answer: f.answer }); }}>编辑</button>
                     <button
                       onClick={() => {
                         const next = { ...archive, faqs: archive.faqs.filter((x) => x.id !== f.id) };
@@ -461,16 +491,19 @@ export default function LibraryPage() {
                     if (!newFaq.question.trim() || !newFaq.answer.trim()) return;
                     const next = {
                       ...archive,
-                      faqs: [...archive.faqs, { id: `faq-${Date.now()}`, ...newFaq }],
+                      faqs: editingFaq ? archive.faqs.map((f) => f.id === editingFaq ? { ...f, ...newFaq } : f)
+                        : [...archive.faqs, { id: `faq-${Date.now()}`, ...newFaq }],
                     };
                     setArchive(next);
                     updateBrand(brand.id, { archive: next });
                     setNewFaq({ question: "", answer: "" });
+                    setEditingFaq(null);
                   }}
                   className="h-8 rounded-lg bg-[var(--accent)] px-3 text-white"
                 >
-                  添加
+                  {editingFaq ? "保存问答" : "添加"}
                 </button>
+                {editingFaq && <button type="button" onClick={() => { setEditingFaq(null); setNewFaq({ question: "", answer: "" }); }}>取消</button>}
               </div>
             </section>
 
@@ -797,7 +830,7 @@ export default function LibraryPage() {
                           keyNumbers: card.keyNumbers.filter((x) => x.id !== num.id),
                         };
                         setCard(next);
-                        updateFactCard(brand.id, next);
+
                       }}
                       className="text-[var(--ink-3)] hover:text-[var(--down)]"
                     >
@@ -868,7 +901,7 @@ export default function LibraryPage() {
                           forbiddenWords: card.forbiddenWords.filter((x) => x !== w),
                         };
                         setCard(next);
-                        updateFactCard(brand.id, next);
+
                       }}
                       className="hover:opacity-70"
                     >
@@ -888,7 +921,7 @@ export default function LibraryPage() {
                           forbiddenWords: [...new Set([...card.forbiddenWords, newForbidden.trim()])],
                         };
                         setCard(next);
-                        updateFactCard(brand.id, next);
+
                         setNewForbidden("");
                       }
                     }}
@@ -904,7 +937,7 @@ export default function LibraryPage() {
                         forbiddenWords: [...new Set([...card.forbiddenWords, newForbidden.trim()])],
                       };
                       setCard(next);
-                      updateFactCard(brand.id, next);
+
                       setNewForbidden("");
                     }}
                     className="h-7 rounded-md border border-[var(--border-strong)] bg-white px-2.5 text-xs text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
@@ -923,7 +956,7 @@ export default function LibraryPage() {
                 <div>
                   <h2 className="text-sm font-medium text-[var(--ink-1)]">AI 数据单元（自动派生）</h2>
                   <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-                    仅含已确认事实卡口径，可直接嵌入官网 &lt;head&gt; 或 /llms.txt
+                    根据当前表单预览，核对后可用于官网或 /llms.txt
                   </p>
                 </div>
                 <button
@@ -961,7 +994,7 @@ export default function LibraryPage() {
             {/* Verified Source Evidence Archive */}
             <section className="space-y-3 fg-card p-5">
               <h2 className="text-sm font-medium text-[var(--ink-1)]">
-                核验资料来源存档（{brand.sources.length} 份）
+                资料来源存档（{brand.sources.length} 份）
               </h2>
               <div className="space-y-2">
                 {brand.sources.map((src) => (
@@ -971,13 +1004,20 @@ export default function LibraryPage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-medium text-[var(--ink-1)]">{src.label}</span>
-                      <span className="shrink-0 rounded bg-[var(--up-soft)] px-1.5 py-0.5 text-[11px] text-[var(--up)]">
-                        {src.type} · 已核对
+                      <span className="shrink-0 text-[11px] text-[var(--ink-3)]">
+                        {src.type} · {src.verified ? "已核对" : "待核验"}
                       </span>
                     </div>
                     <p className="mt-1 text-[11px] text-[var(--ink-3)]">{src.summary}</p>
                   </div>
                 ))}
+                <label className="block text-xs">品牌方提供的资料说明
+                  <textarea className="fg-input mt-1 w-full" value={sourceText} onChange={(e) => setSourceText(e.target.value)} placeholder="记录提供者、日期和业务说明" />
+                </label>
+                <button type="button" className="fg-btn-secondary text-xs" disabled={!sourceText.trim()} onClick={() => {
+                  updateBrand(brand.id, { sources: [...brand.sources, { id: crypto.randomUUID(), type: "手动录入", label: "品牌方提供的资料", verified: false, summary: sourceText.trim() }] });
+                  setSourceText("");
+                }}>保存资料说明</button>
               </div>
             </section>
           </div>

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hasModelId } from "@/data/engines";
 import { callTextEngine, resolveEngineApiKey } from "@/lib/llm/adapter";
 import type { TextEngineConfig } from "@/types/geo";
 
@@ -8,6 +9,9 @@ export async function POST(req: Request) {
     const engine = body.engine;
     if (!engine) {
       return NextResponse.json({ ok: false, message: "缺少模型引擎配置" }, { status: 400 });
+    }
+    if (!hasModelId(engine)) {
+      return NextResponse.json({ ok: false, message: "尚未匹配到文字模型，请检查服务商权限并重新同步。" }, { status: 400 });
     }
     const resolvedKey = resolveEngineApiKey(engine);
     if (!resolvedKey) {

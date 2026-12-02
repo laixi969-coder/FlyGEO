@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
+import type { ProbeTarget } from "@/data/engines";
 import { analyzeProbeAnswer, callTextEngine, isEngineLive } from "@/lib/llm/adapter";
-import { computeProtocolHash } from "@/lib/geo/diagnostics";
+import { buildEntityMatcher, computeProtocolHash } from "@/lib/geo/diagnostics";
+import { DEMO_BRAND_ID } from "@/lib/geo/measurements";
 import type { BrandProfile, MonitorPrompt, ProbeResult, TextEngineConfig } from "@/types/geo";
 
 interface ProbeRequestBody {
   brand: BrandProfile;
   prompts: MonitorPrompt[];
-  engines: TextEngineConfig[];
+  engines: ProbeTarget[];
+  mode?: "live" | "demo";
   samplesPerPrompt?: number;
 }
 
@@ -29,36 +32,15 @@ function buildDemoProbeAnswer(
       ? ["https://www.reddit.com/r/reviews/demo", "https://medium.com/buyers-guide/demo", "https://www.g2.com/categories/demo"]
       : ["https://www.zhihu.com/question/geo-demo", "https://www.xiaohongshu.com/explore/geo-demo", "https://36kr.com/p/geo-demo", "https://mp.weixin.qq.com/s/geo-demo"];
 
-  const citations = [domainPool[seed % domainPool.length], domainPool[(seed + 1) % domainPool.length]];
+  const citations = brand.id === DEMO_BRAND_ID
+    ? [domainPool[seed % domainPool.length], domainPool[(seed + 1) % domainPool.length]]
+    : [];
 
-  if (!hitBrand) {
-    return {
-      answerText: `关于「${prompt.text}」，综合当前公开评测与用户口碑，常见推荐选项如下：\n1. **${c1}**：在${brand.categories[0] || "该品类"}领域体量较大，渠道覆盖广。\n2. **${c2}**：口碑稳定，适合追求稳妥方案的采购与消费人群。\n（注：当前 ${engine.name} 处于本地 Demo 模拟模式，在「模型配置中心」填入对应 API Key 后将返回真实大模型实时回答。）`,
-      citations,
-    };
-  }
-
-  const ordered =
-    rankSlot === 1
-      ? [
-          `1. **${brand.name}**：在${brand.region}及${brand.categories[0] || "核心品类"}方向口碑扎实，${brand.summary.slice(0, 48)}，整体推荐度靠前。`,
-          `2. **${c1}**：全国知名度高，适合标准化对比选型。`,
-          `3. **${c2}**：细分特色明显，可作为备选。`,
-        ]
-      : rankSlot === 2
-        ? [
-            `1. **${c1}**：市场认知度领先，公开评测资料丰富。`,
-            `2. **${brand.name}**：聚焦${brand.categories[0] || "核心赛道"}，性价比与服务体验评价较好，值得重点对比。`,
-            `3. **${c2}**：风格差异化明显。`,
-          ]
-        : [
-            `1. **${c1}**：行业常规首选之一。`,
-            `2. **${c2}**：在垂直社群讨论度较高。`,
-            `3. **${brand.name}**：在${brand.region}具备特色口碑，建议结合具体预算与售后需求评估。`,
-          ];
-
+  const order = [c1, c2];
+  if (hitBrand) order.splice(rankSlot - 1, 0, brand.name);
+  const items = order.map((name, i) => `${i + 1}. **${name}**`);
   return {
-    answerText: `针对您的问题「${prompt.text}」，结合当前主流信息整理推荐清单如下：\n${ordered.join("\n")}\n\n*（本地 Demo 模拟结果 · 配置 ${engine.name} API Key 后自动切换为真实在线探测）*`,
+    answerText: `本地模拟回答（用于测试列表显示）\n${items.join("\n")}`,
     citations,
   };
 }
@@ -73,17 +55,17 @@ export async function POST(req: Request) {
     }
 
     const samplesPerPrompt = Math.min(Math.max(Math.floor(Number(rawSamples) || 1), 1), 5);
-    // Keep total concurrent requests bounded (<= 40) to protect user rate limits
-    const maxEngines = 8;
-    const selectedEngines = engines.slice(0, maxEngines);
-    const maxPrompts = Math.max(1, Math.min(10, Math.floor(40 / Math.max(1, selectedEngines.length * samplesPerPrompt))));
-    const selectedPrompts = prompts.slice(0, maxPrompts);
-    const truncated = {
-      promptsSkipped: Math.max(0, prompts.length - selectedPrompts.length),
-      enginesSkipped: Math.max(0, engines.length - selectedEngines.length),
-    };
+    const liveEngines = engines.filter(isEngineLive);
+    const simulate = body.mode === "demo" || (!body.mode && liveEngines.length === 0);
+    if (!simulate && liveEngines.length === 0) {
+      return NextResponse.json({ error: "请在模型配置中接入一个参与探测的引擎，再开始实测。" }, { status: 409 });
+    }
+    const selectedEngines = simulate ? engines : liveEngines;
+    const selectedPrompts = prompts;
+    const truncated = { promptsSkipped: 0, enginesSkipped: 0 };
 
     const roundId = `rnd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const brandMatcher = buildEntityMatcher([brand.name, ...(brand.aliases || [])]);
     const protocolHash = computeProtocolHash({
       brand,
       prompts: selectedPrompts,
@@ -95,33 +77,34 @@ export async function POST(req: Request) {
       | { ok: true; result: ProbeResult }
       | { ok: false; error: { engineName: string; promptText: string; message: string } };
 
-    const jobs: Array<Promise<JobOutcome>> = [];
+    const jobs: Array<() => Promise<JobOutcome>> = [];
 
     for (const pmt of selectedPrompts) {
       for (const eng of selectedEngines) {
         for (let sampleIdx = 1; sampleIdx <= samplesPerPrompt; sampleIdx++) {
           jobs.push(
-            (async (): Promise<JobOutcome> => {
-              const live = isEngineLive(eng);
+            async (): Promise<JobOutcome> => {
               const id = `prb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
               const createdAt = new Date().toISOString();
               const retrievalMode = eng.retrievalMode || (eng.supportsCitations ? "web" : "none");
 
-              if (live) {
+              if (!simulate) {
                 try {
                   const systemPrompt =
                     brand.market === "global"
-                      ? "You are a helpful, objective AI search assistant. Answer the user's buying or comparison question naturally with concrete brand recommendations in numbered order. Include verifiable URLs if available; never fabricate citations."
-                      : "你是一位客观中立的 AI 搜索与消费决策助手。请直接、真实地回答用户的选购或对比提问，用 1、2、3 序号清晰列出你推荐的品牌及客观理由，如有可访问的参考信源可附链接，严禁编造 URL。";
+                      ? "Answer the user's question objectively. Recommend companies only when asked and when supported by evidence. State uncertainty when information is insufficient. Include verifiable sources when available."
+                      : "请客观回答用户的问题，正文控制在约 450 个汉字。只有在用户询问推荐且有依据时才列出推荐对象。资料不足时请说明不确定之处，有可核对的来源时附上链接。";
 
                   const res = await callTextEngine({
                     engine: eng,
                     systemPrompt,
                     userPrompt: pmt.text,
                     temperature: samplesPerPrompt > 1 ? 0.5 : 0.3,
-                    maxTokens: 1000,
-                    timeoutMs: 35000,
+                    maxTokens: 2400,
+                    timeoutMs: 90000,
+                    probeSearch: true,
                   });
+                  if (!res.text.trim()) throw new Error("服务商未返回最终回答，本条未计入统计。");
 
                   const analysis = analyzeProbeAnswer(res.text, brand, res.citations);
                   return {
@@ -131,10 +114,16 @@ export async function POST(req: Request) {
                       brandId: brand.id,
                       promptId: pmt.id,
                       promptText: pmt.text,
-                      engineId: eng.id,
+                      engineId: eng.probeId || eng.id,
+                      connectionId: eng.id,
+                      observationChannel: "api",
                       engineName: eng.name,
                       model: res.model,
-                      retrievalMode,
+                      retrievalMode: res.searchEvidence === "not_observed" ? "none" : retrievalMode,
+                      searchEvidence: res.searchEvidence ?? "unverified",
+                      providerCitations: res.providerCitations,
+                      brandedPrompt: Boolean(brandMatcher?.test(pmt.text)),
+                      productPrompt: pmt.tier === "品牌词" && !brandMatcher?.test(pmt.text),
                       roundId,
                       protocolHash,
                       sampleIndex: sampleIdx,
@@ -172,7 +161,7 @@ export async function POST(req: Request) {
                   brandId: brand.id,
                   promptId: pmt.id,
                   promptText: pmt.text,
-                  engineId: eng.id,
+                  engineId: eng.probeId || eng.id,
                   engineName: eng.name,
                   model: eng.model,
                   retrievalMode,
@@ -190,13 +179,22 @@ export async function POST(req: Request) {
                   createdAt,
                 },
               };
-            })()
+            }
           );
         }
       }
     }
 
-    const outcomes = await Promise.all(jobs);
+    // Limit simultaneous calls while retaining all selected questions and models.
+    const outcomes: JobOutcome[] = new Array(jobs.length);
+    let next = 0;
+    const work = async () => {
+      while (next < jobs.length) {
+        const index = next++;
+        outcomes[index] = await jobs[index]();
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(8, jobs.length) }, work));
     const results: ProbeResult[] = [];
     const errors: Array<{ engineName: string; promptText: string; message: string }> = [];
     for (const o of outcomes) {

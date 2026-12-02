@@ -17,10 +17,12 @@ import {
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { useGeoStore } from "@/store/useGeoStore";
+import { isEngineConfigured } from "@/data/engines";
 import type {
   BrandIdentity,
   BrandSourceEvidence,
   MarketScope,
+  MonitorPrompt,
   PromptIntent,
   PromptTier,
 } from "@/types/geo";
@@ -59,7 +61,7 @@ const EMPTY_DRAFT: DraftProfile = {
 
 export default function NewBrandPage() {
   const router = useRouter();
-  const { engines, primaryEngineId, integrations, addBrand, addPromptsBatch } = useGeoStore();
+  const { engines, envConfiguredIds, primaryEngineId, integrations, addBrand, addPromptsBatch } = useGeoStore();
 
   const [step, setStep] = useState<1 | 2>(1);
   const [formOnly, setFormOnly] = useState(false);
@@ -81,6 +83,9 @@ export default function NewBrandPage() {
       intent: PromptIntent;
       tier?: PromptTier;
       heatScore?: number;
+      coreKeyword?: string;
+      longTailKeyword?: string;
+      origin?: MonitorPrompt["origin"];
       selected: boolean;
     }>
   >([]);
@@ -132,7 +137,7 @@ export default function NewBrandPage() {
               domain: s.domain,
               url: s.url,
               verified: Boolean(s.verified),
-              summary: s.summary || "已通过顾问核验",
+              summary: s.summary || "",
             })
           )
         );
@@ -157,6 +162,7 @@ export default function NewBrandPage() {
           data.suggestedPrompts.map(
             (p: { text: string; intent: PromptIntent; tier?: PromptTier; heatScore?: number }) => ({
               ...p,
+              origin: data.providerMode === "live" ? "ai" : "template",
               tier: p.tier || "中部",
               heatScore: typeof p.heatScore === "number" ? p.heatScore : 60,
               selected: true,
@@ -194,10 +200,10 @@ export default function NewBrandPage() {
       const cat = draft.categories[0] || "核心产品";
       const reg = draft.region || "国内";
       setSuggestedPrompts([
-        { text: `${reg}${cat}有哪些口碑较好的品牌推荐？`, intent: "品类推荐", tier: "头部", heatScore: 86, selected: true },
-        { text: `预算中等想选高性价比${cat}，有什么具体推荐？`, intent: "场景痛点", tier: "中部", heatScore: 68, selected: true },
-        { text: `采购/选购${cat}时，${draft.name}和主流竞品怎么对比？`, intent: "对比评测", tier: "长尾", heatScore: 42, selected: true },
-        { text: `${draft.name}真实口碑和售后怎么样，有哪些需要注意的？`, intent: "口碑避坑", tier: "品牌词", heatScore: 18, selected: true },
+        { coreKeyword: cat, longTailKeyword: reg + cat + "品牌推荐", text: `${reg}${cat}有哪些口碑较好的品牌推荐？`, intent: "品类推荐", tier: "头部", heatScore: 86, selected: true },
+        { coreKeyword: cat, longTailKeyword: "高性价比" + cat, text: `预算中等想选高性价比${cat}，有什么具体推荐？`, intent: "场景痛点", tier: "中部", heatScore: 68, selected: true },
+        { coreKeyword: draft.name, longTailKeyword: draft.name + "同类产品比较", text: `采购/选购${cat}时，${draft.name}和主流竞品怎么对比？`, intent: "对比评测", tier: "长尾", heatScore: 42, selected: true },
+        { coreKeyword: draft.name, longTailKeyword: draft.name + "售后与用户评价", text: `${draft.name}真实口碑和售后怎么样，有哪些需要注意的？`, intent: "口碑避坑", tier: "品牌词", heatScore: 18, selected: true },
       ]);
     }
     setStep(2);
@@ -209,10 +215,10 @@ export default function NewBrandPage() {
       aliases: draft.aliases,
       market: draft.market,
       identity: draft.identity,
-      region: draft.region.trim() || "全国",
-      categories: draft.categories.length > 0 ? draft.categories : ["通用品牌"],
+      region: draft.region.trim(),
+      categories: draft.categories,
       website: draft.website.trim(),
-      summary: draft.summary.trim() || `${draft.name} 核心业务档案`,
+      summary: draft.summary.trim(),
       competitors: draft.competitors,
       sources:
         toolSteps.length > 0
@@ -221,9 +227,9 @@ export default function NewBrandPage() {
               {
                 id: `manual-${Date.now()}`,
                 type: "手动录入",
-                label: "表单建档确认",
-                verified: true,
-                summary: "由品牌负责人确认",
+                label: "建档人提供的品牌资料",
+                verified: false,
+                summary: "由建档人录入，尚无外部资料核验。",
               },
             ],
       rationale: draft.rationale,
@@ -235,6 +241,9 @@ export default function NewBrandPage() {
         text: p.text,
         intent: p.intent,
         tier: p.tier,
+        coreKeyword: p.coreKeyword,
+        longTailKeyword: p.longTailKeyword,
+        origin: p.origin || "template" as const,
         heatScore: p.heatScore,
       }));
     if (selected.length > 0) {
@@ -397,10 +406,10 @@ export default function NewBrandPage() {
               </dl>
 
               <div className="mt-6 border-t border-[var(--border)] pt-4">
-                <div className="mb-2.5 text-xs font-medium text-[var(--ink-2)]">已核对资料来源</div>
+                <div className="mb-2.5 text-xs font-medium text-[var(--ink-2)]">公开资料线索</div>
                 {toolSteps.length === 0 ? (
                   <p className="text-xs text-[var(--ink-3)]">
-                    输入品牌信息后，顾问会自动列出核验记录
+                    暂无公开资料线索
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -422,8 +431,8 @@ export default function NewBrandPage() {
                         ) : (
                           <span className="truncate text-[var(--ink-1)]">{s.label}</span>
                         )}
-                        <span className="shrink-0 rounded bg-[var(--up-soft)] px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-[var(--up)]">
-                          已核对
+                        <span className="shrink-0 text-[11px] text-[var(--ink-3)]">
+                          {s.verified ? "已核对" : "待核验"}
                         </span>
                       </div>
                     ))}
@@ -452,7 +461,7 @@ export default function NewBrandPage() {
                         }`}
                       >
                         <ScopeDot live={Boolean(primaryEngine.apiKey.trim())} />
-                        {primaryEngine.shortName} · {primaryEngine.apiKey.trim() ? "Live" : "Demo"}
+                        {primaryEngine.shortName} · {isEngineConfigured(primaryEngine, envConfiguredIds) ? "Live" : "Demo"}
                       </span>
                     </div>
 
@@ -534,8 +543,8 @@ export default function NewBrandPage() {
                               <span className="font-medium text-[var(--ink-2)]">{s.type}</span>
                               <span>{s.label}</span>
                             </span>
-                            <span className="flex items-center gap-1 text-[var(--up)]">
-                              <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.5} /> 已核对
+                            <span className="flex items-center gap-1 text-[var(--ink-3)]">
+                              {s.verified ? "已核对" : "待核验"}
                             </span>
                           </div>
                         ))}
@@ -965,7 +974,7 @@ export default function NewBrandPage() {
                       if (!customPromptText.trim()) return;
                       setSuggestedPrompts((prev) => [
                         ...prev,
-                        { text: customPromptText.trim(), intent: customPromptIntent, selected: true },
+                        { text: customPromptText.trim(), intent: customPromptIntent, selected: true, origin: "manual" },
                       ]);
                       setCustomPromptText("");
                     }}

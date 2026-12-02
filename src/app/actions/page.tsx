@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, CheckCircle2, Plus, Trash2 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { getBrandMeasurements } from "@/lib/geo/measurements";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { ActionItem, GeoContentPlatform } from "@/types/geo";
 
@@ -71,7 +72,7 @@ export default function ActionsCenterPage() {
   } = useGeoStore();
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
-  const brandProbes = probes.filter((p) => p.brandId === brand?.id);
+  const brandProbes = getBrandMeasurements(probes, brand?.id);
   const brandActions = actionItems.filter((a) => a.brandId === brand?.id);
 
   // Auto-diagnose exposure gaps from probe results (weak engines + unmentioned/low-rank prompts)

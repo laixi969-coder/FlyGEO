@@ -1,17 +1,76 @@
 import type { TextEngineConfig } from "@/types/geo";
 
+type EngineAddress = Pick<TextEngineConfig, "id" | "baseUrl">;
+
+export function usesArkBotId(engine: EngineAddress) {
+  if (engine.id !== "doubao-web") return false;
+  try {
+    const url = new URL(engine.baseUrl);
+    return /^ark\.[\w-]+\.volces\.com$/.test(url.hostname) && /\/bots(?:\/chat\/completions)?\/?$/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export function usesProviderOrigin(engine: EngineAddress) {
+  const preset = engine.id === "doubao-web" ? LEGACY_ARK_BOT : DEFAULT_TEXT_ENGINES.find((entry) => entry.id === engine.id);
+  try {
+    return Boolean(preset && new URL(engine.baseUrl).origin === new URL(preset.baseUrl).origin);
+  } catch {
+    return false;
+  }
+}
+
+export function hasModelId(engine: Pick<TextEngineConfig, "model">) {
+  return Boolean(engine.model?.trim()) && engine.model.trim() !== "bot-请填入火山应用ID";
+}
+
+export function usesPerplexityAgent(engine: EngineAddress) {
+  if (engine.id !== "perplexity" || !usesProviderOrigin(engine)) return false;
+  return /^\/(?:v1\/?|(?:v1\/)?(?:chat\/completions|agent|sonar|models)\/?)?$/.test(new URL(engine.baseUrl).pathname);
+}
+
+export function isEngineConfigured(engine: TextEngineConfig, envConfiguredIds: string[]) {
+  if (!hasModelId(engine) || !engine.baseUrl.trim()) return false;
+  if (engine.id === "ollama") return Boolean(engine.enabledForProbe && engine.baseUrl.trim());
+  return Boolean(engine.apiKey.trim()) || (envConfiguredIds.includes(engine.id) && usesProviderOrigin(engine));
+}
+
+export type ProbeTarget = TextEngineConfig & { probeId?: string };
+
+export function additionalProbeTarget(connection: TextEngineConfig, model: string): ProbeTarget {
+  return { ...connection, model, name: `${connection.shortName} · ${model}`, shortName: model,
+    probeId: `${connection.id}/${model}`, enabledForProbe: true };
+}
+
+export function selectedProbeTargets(engines: TextEngineConfig[]): ProbeTarget[] {
+  const additional = engines.flatMap((connection) =>
+    (connection.additionalProbeModels || []).filter((model) => model !== connection.model)
+      .map((model) => additionalProbeTarget(connection, model))
+  );
+  return [...engines.filter((engine) => engine.enabledForProbe), ...additional];
+}
+
+// Retain an existing, working application when opening an older workspace.
+export const LEGACY_ARK_BOT: TextEngineConfig = {
+  id: "doubao-web", name: "豆包（已有应用）", shortName: "豆包联网", market: "domestic",
+  protocol: "openai-compat", retrievalMode: "web", baseUrl: "https://ark.cn-beijing.volces.com/api/v3/bots",
+  model: "", availableModels: [], apiKey: "", enabledForProbe: false, supportsCitations: true,
+  note: "沿用此工作区已保存的应用配置。",
+};
+
 export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
   // 国内主流 AI 引擎
   {
     id: "deepseek",
-    name: "DeepSeek（V4 Flash / Chat / R1）",
+    name: "DeepSeek",
     shortName: "DeepSeek",
     market: "domestic",
     protocol: "openai-compat",
     retrievalMode: "web",
     baseUrl: "https://api.deepseek.com/v1",
     model: "deepseek-flash",
-    availableModels: ["deepseek-flash", "deepseek-chat", "deepseek-reasoner"],
+    availableModels: ["deepseek-flash", "deepseek-v4-pro"],
     apiKey: "",
     enabledForProbe: true,
     supportsCitations: true,
@@ -19,32 +78,17 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
   },
   {
     id: "doubao",
-    name: "豆包（火山方舟 · 基础）",
+    name: "豆包（火山方舟）",
     shortName: "豆包",
     market: "domestic",
     protocol: "openai-compat",
     retrievalMode: "none",
     baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
-    model: "doubao-seed-2-0-pro",
-    availableModels: ["doubao-seed-2-0-pro", "doubao-1-5-pro-32k", "doubao-1-5-thinking-pro"],
+    model: "doubao-seed-2-1-pro-260915",
+    availableModels: ["doubao-seed-2-1-pro-260915", "doubao-seed-2-1-lite-260915", "doubao-seed-2-1-turbo-260628"],
     apiKey: "",
     enabledForProbe: true,
-    note: "不联网模型侧（填模型名或推理接入点 ep-xxxx，用于与联网侧做跨模型归因）",
-  },
-  {
-    id: "doubao-web",
-    name: "豆包（火山方舟 · 联网 Bot）",
-    shortName: "豆包联网",
-    market: "domestic",
-    protocol: "openai-compat",
-    retrievalMode: "web",
-    baseUrl: "https://ark.cn-beijing.volces.com/api/v3/bots",
-    model: "bot-请填入火山应用ID",
-    availableModels: ["bot-请填入火山应用ID"],
-    apiKey: "",
-    enabledForProbe: false,
-    supportsCitations: true,
-    note: "火山「应用实验室」开启联网搜索后，填入 Bot ID 即可对比联网检索 vs 不联网差异",
+    note: "使用火山方舟 API Key 获取当前账户的文字模型。",
   },
   {
     id: "qwen",
@@ -54,8 +98,8 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     protocol: "openai-compat",
     retrievalMode: "none",
     baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    model: "qwen3-max",
-    availableModels: ["qwen3-max", "qwen-plus", "qwen-turbo", "qwq-plus"],
+    model: "qwen3.7-plus",
+    availableModels: ["qwen3.7-plus", "qwen3.8-flash", "qwen4-max"],
     apiKey: "",
     enabledForProbe: true,
     note: "阿里生态与电商问询高权重中文大模型",
@@ -68,8 +112,8 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     protocol: "openai-compat",
     retrievalMode: "web",
     baseUrl: "https://api.moonshot.cn/v1",
-    model: "kimi-k2.5",
-    availableModels: ["kimi-k2.5", "moonshot-v1-128k", "moonshot-v1-32k"],
+    model: "kimi-k3.1-pro",
+    availableModels: ["kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k2.5"],
     apiKey: "",
     enabledForProbe: true,
     note: "长文本检索与深度对比评测常用 AI 助手",
@@ -81,9 +125,9 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     market: "domestic",
     protocol: "openai-compat",
     retrievalMode: "web",
-    baseUrl: "https://api.hunyuan.cloud.tencent.com/v1",
-    model: "hunyuan-turbos-latest",
-    availableModels: ["hunyuan-turbos-latest", "hunyuan-t1-latest", "hunyuan-pro"],
+    baseUrl: "https://tokenhub.tencentmaas.com/v1",
+    model: "hy4-flash",
+    availableModels: ["hy4-flash", "hy4", "hy3"],
     apiKey: "",
     enabledForProbe: true,
     note: "微信生态与公众号信源权重极高的 AI 引擎",
@@ -96,8 +140,8 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     protocol: "openai-compat",
     retrievalMode: "none",
     baseUrl: "https://open.bigmodel.cn/api/paas/v4",
-    model: "glm-4.7",
-    availableModels: ["glm-4.7", "glm-4-plus", "glm-z1-air"],
+    model: "glm-5.3-flash",
+    availableModels: ["glm-5.3-flash", "glm-5.4", "glm-5.3"],
     apiKey: "",
     enabledForProbe: false,
     note: "政企与行业知识库常用国产模型",
@@ -110,8 +154,8 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     protocol: "openai-compat",
     retrievalMode: "web",
     baseUrl: "https://qianfan.baidubce.com/v2",
-    model: "ernie-4.5-turbo-128k",
-    availableModels: ["ernie-4.5-turbo-128k", "ernie-x1-turbo-32k"],
+    model: "ernie-5.1",
+    availableModels: ["ernie-5.1", "ernie-light-dt-1.0"],
     apiKey: "",
     enabledForProbe: false,
     note: "深度绑定百度百科、百家号与百度搜索信源",
@@ -127,10 +171,10 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     retrievalMode: "none",
     baseUrl: "https://api.openai.com/v1",
     model: "gpt-5.4-mini",
-    availableModels: ["gpt-5.4", "gpt-5.4-mini", "gpt-4o-search-preview", "gpt-4.1"],
+    availableModels: ["gpt-5.4-mini", "gpt-6.2-sol", "gpt-6.2-astra"],
     apiKey: "",
     enabledForProbe: true,
-    note: "全球最大流量 AI 搜索与消费推荐入口（选 gpt-4o-search-preview 时可切为联网模式）",
+    note: "使用支持 Chat Completions 的模型进行品牌探测与撰稿",
   },
   {
     id: "gemini",
@@ -140,8 +184,8 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     protocol: "openai-compat",
     retrievalMode: "none",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-    model: "gemini-2.5-flash",
-    availableModels: ["gemini-3.1-pro-preview", "gemini-2.5-pro", "gemini-2.5-flash"],
+    model: "gemini-3.8-flash",
+    availableModels: ["gemini-3.8-flash", "gemini-2.5-flash"],
     apiKey: "",
     enabledForProbe: true,
     note: "Google AI Overviews 与海外多语言核心引擎",
@@ -154,8 +198,8 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     protocol: "anthropic",
     retrievalMode: "none",
     baseUrl: "https://api.anthropic.com",
-    model: "claude-sonnet-4-6",
-    availableModels: ["claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5"],
+    model: "claude-sonnet-5-5",
+    availableModels: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"],
     apiKey: "",
     enabledForProbe: false,
     note: "支持原生 Anthropic /v1/messages 协议，适合高客观度评测与稿件撰稿",
@@ -167,13 +211,13 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     market: "global",
     protocol: "perplexity",
     retrievalMode: "web",
-    baseUrl: "https://api.perplexity.ai",
-    model: "sonar-pro",
-    availableModels: ["sonar-pro", "sonar-reasoning-pro", "sonar"],
+    baseUrl: "https://api.perplexity.ai/v1",
+    model: "perplexity/sonar",
+    availableModels: ["perplexity/sonar", "perplexity/glm-5.3-flash", "google/gemini-3.8-flash"],
     apiKey: "",
     enabledForProbe: true,
     supportsCitations: true,
-    note: "原生实时联网 AI 搜索引擎，直接返回真实引用来源 citations[]",
+    note: "使用 Perplexity Agent API 搜索并返回来源，支持已有 Sonar 模型 ID",
   },
   {
     id: "grok",
@@ -183,8 +227,8 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     protocol: "openai-compat",
     retrievalMode: "web",
     baseUrl: "https://api.x.ai/v1",
-    model: "grok-3",
-    availableModels: ["grok-3", "grok-3-mini"],
+    model: "grok-4.7",
+    availableModels: ["grok-4.7", "grok-4.20"],
     apiKey: "",
     enabledForProbe: false,
     note: "实时 X 社媒口碑与海外热点追踪引擎",
@@ -197,10 +241,10 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     protocol: "openai-compat",
     retrievalMode: "none",
     baseUrl: "https://openrouter.ai/api/v1",
-    model: "google/gemini-2.5-flash",
+    model: "google/gemini-3.8-flash",
     availableModels: [
-      "google/gemini-2.5-flash",
-      "anthropic/claude-sonnet-4-6",
+      "google/gemini-3.8-flash",
+      "anthropic/claude-sonnet-5.5",
       "openai/gpt-5.4-mini",
       "perplexity/sonar-pro",
     ],

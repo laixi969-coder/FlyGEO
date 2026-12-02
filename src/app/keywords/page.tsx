@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { getBrandMeasurements } from "@/lib/geo/measurements";
 import { useGeoStore, type BrandKeywordPool } from "@/store/useGeoStore";
 
 type PoolKey = keyof BrandKeywordPool;
@@ -68,7 +69,7 @@ export default function KeywordRadarPage() {
   } = useGeoStore();
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
-  const brandProbes = probes.filter((p) => p.brandId === brand?.id);
+  const brandProbes = getBrandMeasurements(probes, brand?.id);
   const brandReps = reputations.filter((r) => r.brandId === brand?.id);
   const brandPrompts = prompts.filter((p) => p.brandId === brand?.id);
 
@@ -175,8 +176,7 @@ export default function KeywordRadarPage() {
       const alreadyMonitored = brandPrompts.some((p) =>
         p.text.toLowerCase().includes(kwLower)
       );
-      const seed = [...item.word].reduce((a, c) => a + c.charCodeAt(0), 0);
-      const heat = Math.min(98, 42 + probeHits.length * 14 + repHits.length * 12 + (seed % 32));
+      const hits = probeHits.length + repHits.length;
       const riskLevel =
         item.pool === "negative" || repHits.some((r) => r.aiRiskLevel === "high")
           ? "high"
@@ -188,7 +188,7 @@ export default function KeywordRadarPage() {
         probeCount: probeHits.length,
         repCount: repHits.length,
         alreadyMonitored,
-        heat,
+        hits,
         riskLevel,
       };
     });
@@ -209,10 +209,10 @@ export default function KeywordRadarPage() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)]">
-              关键词雷达与三词池监控
+              关键词与场景问法
             </h1>
             <p className="mt-1 text-sm text-[var(--ink-3)]">
-              通过「中性池 / 负向池 / 事件池」三词池与「热榜层 → 搜索层 → 评论下钻」扫描全网高意图问句与风险词
+              按业务整理核心词、长尾词和用户问法，跟踪生成式搜索中的品牌提及。
             </p>
           </div>
           {addedToast && (
@@ -221,6 +221,19 @@ export default function KeywordRadarPage() {
             </div>
           )}
         </div>
+
+        <section className="fg-card overflow-hidden p-5">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 className="font-semibold">场景问法与监测词表（{brandPrompts.length} 题）</h2>
+            <a href="/probes#question-bank" className="text-xs text-[var(--accent)]">管理问句与导入词表</a>
+          </div>
+          {brandPrompts.length ? <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr>
+            {["核心词", "长尾词", "用户问法", "意图", "监测状态"].map((k) => <th key={k} className="px-2 py-2">{k}</th>)}
+          </tr></thead><tbody>{brandPrompts.map((p) => <tr className="border-t border-[var(--border)]" key={p.id}>
+            <td className="px-2 py-2">{p.coreKeyword || "待补"}</td><td className="px-2 py-2">{p.longTailKeyword || "待补"}</td>
+            <td className="px-2 py-2">{p.text}</td><td className="px-2 py-2">{p.intent}</td><td className="whitespace-nowrap px-2 py-2">{p.enabled ? "已启用" : "候选"}</td>
+          </tr>)}</tbody></table></div> : <p className="text-xs">从题库导入首批问法后，可在这里查看词与题的对应关系。</p>}
+        </section>
 
         {/* 3 Keyword Pools */}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -341,7 +354,7 @@ export default function KeywordRadarPage() {
           <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-3.5">
             <div>
               <h2 className="text-sm font-semibold text-[var(--ink-1)]">
-                关键词热度与风险雷达矩阵（{radarRows.length} 词）
+                关键词出现次数与风险（{radarRows.length} 词）
               </h2>
               <p className="mt-0.5 text-xs text-[var(--ink-3)]">
                 点击「实时扫描」将调用 DeepSeek V4 Flash / 博查 / Tavily 联网检索最新讨论，并可一键转为监测问句或优化稿件
@@ -354,7 +367,7 @@ export default function KeywordRadarPage() {
                 <tr>
                   <th className="px-5 py-2.5 font-medium">监测关键词</th>
                   <th className="px-4 py-2.5 font-medium">所属词池</th>
-                  <th className="px-4 py-2.5 font-medium">热度指数</th>
+                  <th className="px-4 py-2.5 font-medium">工作台命中记录</th>
                   <th className="px-4 py-2.5 font-medium">风险等级</th>
                   <th className="px-4 py-2.5 font-medium">已有探测 / 声量</th>
                   <th className="px-5 py-2.5 text-right font-medium">联动操作</th>
@@ -375,7 +388,7 @@ export default function KeywordRadarPage() {
                     <td className="px-4 py-3">
                       <span className="inline-flex items-center gap-1 font-mono font-medium text-[var(--ink-1)] tabular-nums">
                         <Flame className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />
-                        {row.heat}
+                        {row.hits}
                       </span>
                     </td>
                     <td className="px-4 py-3">
@@ -423,8 +436,7 @@ export default function KeywordRadarPage() {
                                 brand.id,
                                 promptText,
                                 row.pool === "negative" ? "口碑避坑" : "品类推荐",
-                                "中部",
-                                row.heat
+                                "中部"
                               );
                               setAddedToast(`已将「${row.word}」生成问句并加入监测题库`);
                               setTimeout(() => setAddedToast(null), 3000);

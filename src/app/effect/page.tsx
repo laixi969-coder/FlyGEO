@@ -5,7 +5,10 @@ import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { MarketingReportCenter } from "@/components/effect/MarketingReportCenter";
+import { ClientReportLink } from "@/components/effect/ClientReportLink";
 import { AiReferralAnalyticsCard } from "@/components/effect/AiReferralAnalyticsCard";
+import { getBrandMeasurements } from "@/lib/geo/measurements";
+import { isEngineConfigured, selectedProbeTargets } from "@/data/engines";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { GeoArticle, ProbeResult } from "@/types/geo";
 
@@ -28,12 +31,13 @@ export default function EffectPage() {
     probes,
     articles,
     engines,
+    envConfiguredIds,
     addProbeResults,
     recordArticleVerification,
   } = useGeoStore();
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
-  const brandProbes = probes.filter((p) => p.brandId === brand?.id);
+  const brandProbes = getBrandMeasurements(probes, brand?.id);
   const brandArticles = articles.filter((a) => a.brandId === brand?.id);
 
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
@@ -108,9 +112,9 @@ export default function EffectPage() {
     setVerifyingId(art.id);
     setErrorMsg(null);
     try {
-      const targetEngines = engines.filter((e) => e.enabledForProbe).slice(0, 3);
+      const targetEngines = selectedProbeTargets(engines).filter((e) => isEngineConfigured(e, envConfiguredIds)).slice(0, 3);
       if (targetEngines.length === 0) {
-        throw new Error("请先在「文字大模型配置」中至少启用 1 个探测引擎");
+        throw new Error("请在模型配置中接入并启用至少一个实测引擎。");
       }
 
       // Baseline rank before re-probe
@@ -136,6 +140,7 @@ export default function EffectPage() {
             },
           ],
           engines: targetEngines,
+          mode: "live",
         }),
       });
       const data = await res.json();
@@ -144,6 +149,7 @@ export default function EffectPage() {
       }
 
       const newResults = data.results as ProbeResult[];
+      if (!newResults.length) throw new Error(data.errors?.[0]?.message || "本轮未取得实测回答，请重试。");
       addProbeResults(newResults);
 
       const urlDomain = (() => {
@@ -204,6 +210,7 @@ export default function EffectPage() {
             为每一篇已发布回填链接的 GEO 稿件执行定向复测，对比发稿前后排名与引用源，形成完整商业闭环
           </p>
         </div>
+        <ClientReportLink key={brand.id} brandId={brand.id} />
 
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

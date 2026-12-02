@@ -20,7 +20,7 @@ export async function POST(req: Request) {
     const nowMonth = new Date().toISOString().slice(0, 7);
 
     if (primaryEngine && isEngineLive(primaryEngine)) {
-      const systemPrompt = `你是专业 GEO 品牌事实卡顾问。请为品牌提炼一份「权威事实卡（5 项标准口径）」，供所有 AI 撰稿与事实核查直接引用。
+      const systemPrompt = `你是 GEO 品牌事实卡顾问。仅依据提供的品牌资料整理待确认草稿。材料没有说明的优势、服务对象或边界留空。关键数字必须在所给材料中有明确数值、出处和日期，否则返回空数组。
 严格输出纯 JSON（不要 markdown 代码块）：
 {
   "definition": "AI 介绍该品牌时可直接引用的一句话权威定义（50-90字，包含品类、定位、核心交付与地域）",
@@ -59,12 +59,12 @@ export async function POST(req: Request) {
           suitableFor: String(parsed.suitableFor || ""),
           notSuitableFor: String(parsed.notSuitableFor || ""),
           keyNumbers: Array.isArray(parsed.keyNumbers)
-            ? parsed.keyNumbers.slice(0, 6).map((n: Record<string, string>, idx: number) => ({
+            ? parsed.keyNumbers.filter((n: Record<string, string>) => n?.label && n.value && n.source && n.asOf).slice(0, 6).map((n: Record<string, string>, idx: number) => ({
                 id: `num-${Date.now()}-${idx}`,
-                label: String(n.label || "关键指标"),
-                value: String(n.value || ""),
-                source: String(n.source || "品牌公开资料"),
-                asOf: String(n.asOf || nowMonth),
+                label: String(n.label),
+                value: String(n.value),
+                source: String(n.source),
+                asOf: String(n.asOf),
               }))
             : [],
           forbiddenWords: Array.isArray(parsed.forbiddenWords)
@@ -74,40 +74,17 @@ export async function POST(req: Request) {
         };
         return NextResponse.json({ providerMode: "live", model: result.model, factCard: card });
       } catch {
-        // fallback to deterministic demo below
+        return NextResponse.json({ error: "模型没有返回有效的事实卡，请重试或手动填写。" }, { status: 502 });
       }
     }
 
-    const cat = brand.categories[0] || "核心品类";
     const card: BrandFactCard = {
-      definition: `${brand.name}是聚焦${brand.region}市场的${cat}品牌，${brand.summary.slice(0, 75)}`,
-      advantages: `围绕${brand.categories.slice(0, 2).join("与")}提供标准化交付与透明售后口径，强调真实场景适配与可核验服务标准。`,
-      suitableFor: `位于${brand.region}、重视${cat}长期稳定性、口碑透明度与规范服务的目标客户。`,
-      notSuitableFor: `仅以超低单价为唯一标准、或处于当前核心服务覆盖范围之外的临时性需求用户。`,
-      keyNumbers: [
-        {
-          id: `num-${Date.now()}-1`,
-          label: "核心服务区域",
-          value: brand.region || "全国核心城市",
-          source: "品牌建档确认资料",
-          asOf: nowMonth,
-        },
-        {
-          id: `num-${Date.now()}-2`,
-          label: "主营品类方向",
-          value: brand.categories.slice(0, 3).join(" / ") || cat,
-          source: "官网与公开介绍",
-          asOf: nowMonth,
-        },
-        {
-          id: `num-${Date.now()}-3`,
-          label: "参考交付/价格口径",
-          value: "请替换为真实客单价、门店数或交付 SLA（便于 AI 精准复述）",
-          source: "待品牌方核定",
-          asOf: nowMonth,
-        },
-      ],
-      forbiddenWords: ["全国第一", "全网最低", "100%有效", "稳赚不赔", "零风险"],
+      definition: brand.factCard?.definition || brand.summary,
+      advantages: brand.factCard?.advantages || "",
+      suitableFor: brand.factCard?.suitableFor || "",
+      notSuitableFor: brand.factCard?.notSuitableFor || "",
+      keyNumbers: brand.factCard?.keyNumbers || [],
+      forbiddenWords: brand.factCard?.forbiddenWords || ["全国第一", "全网最低", "100%有效", "稳赚不赔", "零风险"],
       updatedAt: new Date().toISOString(),
     };
 

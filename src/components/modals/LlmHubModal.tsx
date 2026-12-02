@@ -6,13 +6,45 @@ import { Check, Download, Globe, Loader2, PlugZap, Plus, Trash2, Upload, X } fro
 import { useGeoStore } from "@/store/useGeoStore";
 import { getActiveCreatorGateways, getActiveMediaGateways } from "@/data/gatewayTemplates";
 import type { MediaAccount, RetrievalMode, TextEngineConfig, WebSearchProvider } from "@/types/geo";
+import { hasModelId, isEngineConfigured, usesArkBotId, usesProviderOrigin } from "@/data/engines";
+import { EngineModelPicker } from "./EngineModelPicker";
 import { ScopeDot } from "@/components/ui/ScopeMark";
 
-export function LlmHubModal() {
+function ApiKeyField({ engine, onCommit }: { engine: TextEngineConfig; onCommit: () => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const update = useGeoStore((s) => s.updateEngine);
+  const commit = (value: string) => {
+    const apiKey = value.trim();
+    if (apiKey !== engine.apiKey) {
+      update(engine.id, { apiKey });
+      if (apiKey && !usesArkBotId(engine)) void useGeoStore.getState().syncEngineModels(engine.id);
+    }
+    setDraft(null);
+    onCommit();
+  };
+  return (
+    <label className="min-w-0 space-y-1">
+      <span className="text-xs font-semibold text-[var(--ink-1)]">API Key</span>
+      <input type="password" autoComplete="off" spellCheck={false} value={draft ?? engine.apiKey}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={(e) => commit(e.currentTarget.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+        onPaste={(e) => {
+          const value = e.clipboardData.getData("text");
+          if (value.trim()) { e.preventDefault(); commit(value); }
+        }}
+        placeholder={engine.id === "ollama" ? "本地模型可留空" : `粘贴 ${engine.shortName} 的 API Key`}
+        className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-white px-2.5 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]" />
+    </label>
+  );
+}
+
+export function LlmHubModal({ asPage = false, initialProvider = "" }: { asPage?: boolean; initialProvider?: string }) {
   const {
     llmModalOpen,
     setLlmModalOpen,
     engines,
+    envConfiguredIds,
     primaryEngineId,
     setPrimaryEngineId,
     updateEngine,
@@ -28,43 +60,27 @@ export function LlmHubModal() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [marketFilter, setMarketFilter] = useState<"domestic" | "global" | "integrations">("domestic");
+  const [selectedProvider, setSelectedProvider] = useState(initialProvider);
   const [newAccPlatform, setNewAccPlatform] = useState<MediaAccount["platform"]>("知乎");
   const [newAccName, setNewAccName] = useState("");
   const [newAccId, setNewAccId] = useState("");
-  const [testingId, setTestingId] = useState<string | null>(null);
-  const [testFeedback, setTestFeedback] = useState<Record<string, { ok: boolean; msg: string }>>({});
-  const [customModelMode, setCustomModelMode] = useState<Record<string, boolean>>({});
-  const [envConfiguredIds, setEnvConfiguredIds] = useState<string[]>([]);
+  const [testing, setTesting] = useState<Record<string, boolean>>({});
+  const [testFeedback, setTestFeedback] = useState<Record<string, { engine: TextEngineConfig; ok: boolean; msg: string }>>({});
+  const [editingConnection, setEditingConnection] = useState("");
+  const [lastEdited, setLastEdited] = useState("");
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [savedFlash, setSavedFlash] = useState(false);
 
   useEffect(() => {
-    if (!llmModalOpen) return;
-    fetch("/api/geo/env-status")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d && Array.isArray(d.envConfiguredIds)) {
-          setEnvConfiguredIds(d.envConfiguredIds);
-        }
-      })
-      .catch(() => undefined);
-  }, [llmModalOpen]);
-
-  useEffect(() => {
-    if (!llmModalOpen) return;
+    if (asPage || !llmModalOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setLlmModalOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [llmModalOpen, setLlmModalOpen]);
+  }, [asPage, llmModalOpen, setLlmModalOpen]);
 
-  if (!llmModalOpen) return null;
-
-  const isEngineConfigured = (e: TextEngineConfig) =>
-    e.id === "ollama"
-      ? Boolean(e.enabledForProbe && e.baseUrl.trim())
-      : Boolean(e.apiKey.trim()) || envConfiguredIds.includes(e.id);
+  if (!asPage && !llmModalOpen) return null;
 
   const enabledEngines = engines.filter((e) => e.enabledForProbe);
   const hasWebProbe = enabledEngines.some((e) => (e.retrievalMode || "none") === "web");
@@ -91,13 +107,24 @@ export function LlmHubModal() {
     e.target.value = "";
   };
 
-  const visibleEngines = engines.filter((e) =>
-    marketFilter === "domestic" ? e.market === "domestic" : e.market === "global"
-  );
+  const providers = asPage ? engines.filter((e) => e.id !== "doubao-web") : engines;
+  const providerId = selectedProvider || (asPage && primaryEngineId === "doubao-web" ? "doubao" : primaryEngineId);
+  const selectedEngine = providers.find((e) => e.id === providerId) || providers[0];
+  const visibleEngines = asPage ? [selectedEngine] : engines.filter((e) => e.market === marketFilter);
+  const Heading = asPage ? "h1" : "h2";
 
-  const handleTest = async (engine: TextEngineConfig) => {
-    setTestingId(engine.id);
+  const handleTest = async (initial: TextEngineConfig) => {
+    let engine = initial;
+    setTesting((prev) => ({ ...prev, [engine.id]: true }));
     try {
+      const state = useGeoStore.getState();
+      if (!state.modelCatalogs[engine.id] && !state.modelSyncStatus[engine.id]?.error && !usesArkBotId(engine)) {
+        await state.syncEngineModels(engine.id);
+      }
+      const latest = useGeoStore.getState().engines.find((e) => e.id === initial.id);
+      if (!latest || latest.apiKey !== initial.apiKey || latest.baseUrl !== initial.baseUrl) return;
+      engine = latest;
+      if (!hasModelId(engine)) throw new Error("此账户尚无可测试的文字模型。");
       const res = await fetch("/api/geo/test-engine", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -106,48 +133,62 @@ export function LlmHubModal() {
       const data = await res.json();
       setTestFeedback((prev) => ({
         ...prev,
-        [engine.id]: { ok: Boolean(data.ok), msg: data.message || "测试完成" },
+        [engine.id]: { engine, ok: res.ok && Boolean(data.ok), msg: data.message || "测试完成" },
       }));
     } catch (err) {
       setTestFeedback((prev) => ({
         ...prev,
         [engine.id]: {
+          engine,
           ok: false,
           msg: err instanceof Error ? err.message : "连接异常",
         },
       }));
     } finally {
-      setTestingId(null);
+      setTesting((prev) => ({ ...prev, [engine.id]: false }));
     }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink-1)]/45 p-4 backdrop-blur-[2px]"
-      role="dialog"
-      aria-modal="true"
+      className={asPage ? "mx-auto w-full max-w-3xl px-4 py-5 sm:px-6 sm:py-7" : "fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink-1)]/45 p-4 backdrop-blur-[2px]"}
+      role={asPage ? undefined : "dialog"}
+      aria-label={asPage ? undefined : "模型与集成设置"}
+      aria-modal={asPage ? undefined : true}
     >
-      <div className="flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg)] shadow-[var(--shadow-lg)]">
+      <div className={asPage ? "fg-card flex w-full min-w-0 flex-col overflow-hidden" : "flex max-h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg)] shadow-[var(--shadow-lg)]"}>
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
           <div>
-            <h2 className="text-base font-semibold text-[var(--ink-1)]">
-              多文字大模型与 AI 搜索引擎配置中心
-            </h2>
+            <Heading className="text-lg font-semibold text-[var(--ink-1)]">
+              {asPage ? "模型 API 设置" : "多文字大模型与 AI 搜索引擎配置中心"}
+            </Heading>
             <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-              填入任意一个或多个大模型 Key 即自动切换为真实在线 GEO 探测（未填 Key 的引擎自动保持本地 Demo 模拟）
+              粘贴 API Key 后会自动保存，并从服务商目录选好模型。需要时可以在下方更换。
             </p>
           </div>
-          <button
+          {!asPage && <button
             onClick={() => setLlmModalOpen(false)}
+            aria-label="关闭配置窗口"
             className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--panel-2)] hover:text-[var(--ink-1)]"
           >
             <X className="h-4 w-4" strokeWidth={1.5} />
-          </button>
+          </button>}
         </div>
 
         {/* Primary Consultant Selector + Market Filter */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--panel-2)] px-6 py-3">
+        {asPage ? (
+          <label className="block space-y-1.5 px-4 pt-4 text-sm font-medium text-[var(--ink-1)] sm:px-6">
+            <span>模型服务商</span>
+            <select
+              value={selectedEngine.id}
+              onChange={(e) => { setSelectedProvider(e.target.value); setSavedFlash(false); }}
+              className="h-10 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm"
+            >
+              {providers.map((engine) => <option key={engine.id} value={engine.id}>{engine.name}</option>)}
+            </select>
+          </label>
+        ) : (<div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--panel-2)] px-6 py-3">
           <div className="inline-flex rounded-lg border border-[var(--border)] bg-white p-0.5">
             <button
               onClick={() => setMarketFilter("domestic")}
@@ -190,16 +231,16 @@ export function LlmHubModal() {
             >
               {engines.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {e.name}（{isEngineConfigured(e) ? "Live" : "Demo"}）
+                  {e.name}（{isEngineConfigured(e, envConfiguredIds) ? "Live" : "Demo"}）
                 </option>
               ))}
             </select>
           </label>
-        </div>
+        </div>)}
 
         {/* Engine Cards List OR External Search / Publish Integrations */}
-        <div className="flex-1 space-y-3 overflow-y-auto p-6">
-          {marketFilter === "integrations" ? (
+        <div className={asPage ? "space-y-3 p-4 sm:px-6" : "flex-1 space-y-3 overflow-y-auto p-6"}>
+          {!asPage && marketFilter === "integrations" ? (
             <div className="space-y-5 text-xs">
               {/* 1. Web Search & Enterprise Registry Lookup */}
               <div className="fg-card space-y-3 p-4">
@@ -209,7 +250,7 @@ export function LlmHubModal() {
                       建档联网检索 & 关键词雷达搜索源
                     </h3>
                     <p className="mt-0.5 text-[11.5px] text-[var(--ink-3)]">
-                      填入 DeepSeek API Key 即可原生免费复用 <code className="font-mono">/v1/tools/search</code> 与 <code className="font-mono">/v1/tools/fetch</code>；也可按需补充博查 / Tavily / Serper
+                      DeepSeek API Key 可用于 <code className="font-mono">/v1/tools/search</code> 与 <code className="font-mono">/v1/tools/fetch</code>。也可配置博查、Tavily 或 Serper。
                     </p>
                   </div>
                   <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--accent)]">
@@ -443,19 +484,22 @@ export function LlmHubModal() {
             </div>
           ) : (
             <>
-              {(!hasWebProbe || !hasNoneProbe) && enabledEngines.length > 0 && (
+              {!asPage && (!hasWebProbe || !hasNoneProbe) && enabledEngines.length > 0 && (
                 <div className="rounded-xl border border-[var(--warn)]/25 bg-[var(--warn-soft)] px-4 py-2.5 text-xs text-[var(--warn)]">
                   <strong>跨模型诊断建议：</strong>
                   当前启用引擎{!hasWebProbe ? "全部为「不联网」侧，缺少联网检索引擎" : "全部为「联网检索」侧，缺少纯内参对照引擎"}
-                  。建议同时勾选至少 1 个联网引擎（如 DeepSeek V4 Flash / Perplexity / 豆包联网 Bot）与 1 个不联网引擎，以便自动区分「联网侧未提及」与「纯内参未提及」。
+                  。同时勾选联网引擎与不联网引擎后，可比较两侧的回答。
                 </div>
               )}
 
               {visibleEngines.map((eng) => {
-            const hasEnvKey = envConfiguredIds.includes(eng.id);
-            const configured = isEngineConfigured(eng);
-            const canTest = Boolean(eng.apiKey.trim()) || hasEnvKey || eng.id === "ollama";
-            const fb = testFeedback[eng.id];
+            const hasEnvKey = envConfiguredIds.includes(eng.id) && usesProviderOrigin(eng);
+            const configured = isEngineConfigured(eng, envConfiguredIds);
+            const canTest = hasModelId(eng) && Boolean(eng.baseUrl.trim()) && (Boolean(eng.apiKey.trim()) || hasEnvKey || eng.id === "ollama");
+            const previous = testFeedback[eng.id];
+            const fb = previous && previous.engine.model === eng.model && previous.engine.baseUrl === eng.baseUrl &&
+              previous.engine.apiKey === eng.apiKey ? previous : undefined;
+            const finishConnectionEdit = () => { setEditingConnection(""); setLastEdited(eng.id); };
             const retMode: RetrievalMode = eng.retrievalMode || (eng.supportsCitations ? "web" : "none");
             return (
               <div
@@ -466,7 +510,7 @@ export function LlmHubModal() {
                   <div className="flex flex-wrap items-center gap-2">
                     <ScopeDot live={Boolean(configured)} />
                     <span className="text-sm font-medium text-[var(--ink-1)]">{eng.name}</span>
-                    <button
+                    {!asPage && <button
                       type="button"
                       onClick={() =>
                         updateEngine(eng.id, {
@@ -482,14 +526,14 @@ export function LlmHubModal() {
                     >
                       {retMode === "web" ? <Globe className="h-3 w-3" strokeWidth={1.5} /> : null}
                       <span>{retMode === "web" ? "联网检索侧" : "不联网内参侧"}</span>
-                    </button>
-                    <span className="font-mono text-[11px] text-[var(--ink-3)]">{eng.protocol}</span>
+                    </button>}
+                    {!asPage && <span className="font-mono text-[11px] text-[var(--ink-3)]">{eng.protocol}</span>}
                     {hasEnvKey && !eng.apiKey.trim() && (
                       <span className="rounded bg-[var(--up-soft)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--up)]">
                         .env.local 已配置
                       </span>
                     )}
-                    {eng.supportsCitations && (
+                    {!asPage && eng.supportsCitations && (
                       <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
                         返回引用源
                       </span>
@@ -497,7 +541,7 @@ export function LlmHubModal() {
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[var(--ink-2)]">
+                    {(!asPage || eng.id === "ollama") && <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[var(--ink-2)]">
                       <input
                         type="checkbox"
                         checked={eng.enabledForProbe}
@@ -507,14 +551,14 @@ export function LlmHubModal() {
                         className="h-3.5 w-3.5 accent-[var(--accent)]"
                       />
                       <span>参与多引擎探测</span>
-                    </label>
+                    </label>}
 
                     <button
                       onClick={() => handleTest(eng)}
-                      disabled={testingId === eng.id || !canTest}
+                      disabled={testing[eng.id] || !canTest}
                       className="flex h-7 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-white px-2.5 text-xs text-[var(--ink-1)] transition-colors duration-150 hover:bg-[var(--panel-2)] disabled:opacity-40"
                     >
-                      {testingId === eng.id ? (
+                      {testing[eng.id] ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.5} />
                       ) : (
                         <PlugZap className="h-3.5 w-3.5 text-[var(--ink-3)]" strokeWidth={1.5} />
@@ -524,74 +568,29 @@ export function LlmHubModal() {
                   </div>
                 </div>
 
-                <p className="mt-1 text-xs text-[var(--ink-3)]">{eng.note}</p>
+                {!asPage && <p className="mt-1 text-xs text-[var(--ink-3)]">{eng.note}</p>}
 
-                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <label className="space-y-1">
-                    <span className="text-[11px] text-[var(--ink-3)]">Base URL</span>
+                <div className={asPage ? "mt-3 grid gap-3" : "mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2"}>
+                  <ApiKeyField engine={eng} onCommit={finishConnectionEdit} />
+                  {!asPage && <label className="space-y-1">
+                    <span className="text-xs font-semibold text-[var(--ink-1)]">Base URL</span>
                     <input
                       value={eng.baseUrl}
+                      onFocus={() => setEditingConnection(eng.id)}
+                      onBlur={finishConnectionEdit}
                       onChange={(e) => updateEngine(eng.id, { baseUrl: e.target.value })}
-                      className="h-8 w-full rounded-lg border border-[var(--border-strong)] bg-white px-2.5 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
+                      className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-white px-2.5 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
                     />
-                  </label>
+                  </label>}
 
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] text-[var(--ink-3)]">模型 / Endpoint ID</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCustomModelMode((prev) => ({
-                            ...prev,
-                            [eng.id]: !(prev[eng.id] || !eng.availableModels.includes(eng.model)),
-                          }))
-                        }
-                        className="text-[11px] text-[var(--accent)] hover:underline"
-                      >
-                        {customModelMode[eng.id] || !eng.availableModels.includes(eng.model)
-                          ? "选预设"
-                          : "手动输入"}
-                      </button>
-                    </div>
-                    {customModelMode[eng.id] || !eng.availableModels.includes(eng.model) ? (
-                      <input
-                        value={eng.model}
-                        onChange={(e) => updateEngine(eng.id, { model: e.target.value })}
-                        placeholder={
-                          eng.id === "doubao"
-                            ? "模型名或火山方舟 ep-xxxx"
-                            : "输入自定义模型 ID"
-                        }
-                        className="h-8 w-full rounded-lg border border-[var(--accent)]/40 bg-white px-2.5 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
-                      />
-                    ) : (
-                      <select
-                        value={eng.model}
-                        onChange={(e) => updateEngine(eng.id, { model: e.target.value })}
-                        className="h-8 w-full rounded-lg border border-[var(--border-strong)] bg-white px-2 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
-                      >
-                        {eng.availableModels.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
-                          </option>
-                        ))}
-                      </select>
+                  <div className={asPage ? "min-w-0" : "min-w-0 sm:col-span-2"}>
+                    {eng.id === "hunyuan" && eng.baseUrl.startsWith("https://api.hunyuan.cloud.tencent.com/") && (
+                      <p className="mb-2 text-xs text-[var(--ink-2)]">粘贴新的腾讯 TokenHub Key 后，将自动切换至 TokenHub。</p>
                     )}
+                    <EngineModelPicker engine={eng} hasEnvKey={hasEnvKey}
+                      autoSync={editingConnection !== eng.id && (asPage ? !llmModalOpen : lastEdited === eng.id)} />
                   </div>
 
-                  <label className="space-y-1">
-                    <span className="text-[11px] text-[var(--ink-3)]">
-                      API Key（仅存本机浏览器）
-                    </span>
-                    <input
-                      type="password"
-                      value={eng.apiKey}
-                      onChange={(e) => updateEngine(eng.id, { apiKey: e.target.value })}
-                      placeholder={eng.id === "ollama" ? "本地无需密钥" : "sk-... / Key"}
-                      className="h-8 w-full rounded-lg border border-[var(--border-strong)] bg-white px-2.5 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
-                    />
-                  </label>
                 </div>
 
                 {fb && (
@@ -614,7 +613,12 @@ export function LlmHubModal() {
 
         {/* Footer with Safe Backup Export/Import */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--panel-2)] px-6 py-3.5">
-          <div className="flex flex-wrap items-center gap-2">
+          {asPage ? (
+            <div className="flex flex-wrap gap-4 text-xs font-medium text-[var(--accent)]">
+              <button type="button" onClick={() => setLlmModalOpen(true)}>更多模型与集成设置</button>
+              <Link href="/probes">前往监测题库</Link>
+            </div>
+          ) : (<div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleExportBackup}
@@ -645,20 +649,20 @@ export function LlmHubModal() {
                 备份自动剥离 API Key · 支持 <code className="font-mono text-[var(--ink-1)]">.env.local</code>
               </span>
             )}
-          </div>
-          <button
+          </div>)}
+          {!asPage && <button
             onClick={() => {
               setSavedFlash(true);
               setTimeout(() => {
                 setSavedFlash(false);
-                setLlmModalOpen(false);
-              }, 300);
+                if (!asPage) setLlmModalOpen(false);
+              }, asPage ? 1500 : 300);
             }}
             className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
           >
             {savedFlash ? <Check className="h-4 w-4" strokeWidth={1.75} /> : null}
             <span>{savedFlash ? "已保存" : "保存并生效"}</span>
-          </button>
+          </button>}
         </div>
       </div>
     </div>

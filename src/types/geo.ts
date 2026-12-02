@@ -1,3 +1,4 @@
+export type DomesticPlatformId = "doubao" | "glm" | "hunyuan" | "qwen" | "ernie" | "kimi" | "deepseek";
 export type MarketScope = "domestic" | "global";
 export type BrandIdentity = "brand_owner" | "dealer" | "service_provider";
 export type PromptIntent = "品类推荐" | "场景痛点" | "对比评测" | "口碑避坑";
@@ -118,6 +119,7 @@ export interface TextEngineConfig {
   baseUrl: string;
   model: string;
   availableModels: string[];
+  additionalProbeModels?: string[];
   apiKey: string;
   enabledForProbe: boolean;
   supportsCitations?: boolean;
@@ -174,7 +176,24 @@ export interface BrandProfile {
   updatedAt: string;
 }
 
+export type VoiceChannel = "客服咨询" | "销售沟通" | "用户访谈" | "站内搜索" | "公开社区";
+export interface UserQuestionSource {
+  id: string;
+  brandId: string;
+  text: string;
+  core: string;
+  longTail?: string;
+  channel: VoiceChannel;
+  reference: string;
+  observedOn: string;
+}
+
 export interface MonitorPrompt {
+  origin?: "manual" | "import" | "ai" | "template" | "voice";
+  originalSources?: string[];
+  expansionSources?: string[];
+  coreKeyword?: string;
+  longTailKeyword?: string;
   id: string;
   brandId: string;
   text: string;
@@ -191,9 +210,18 @@ export interface ProbeResult {
   promptId: string;
   promptText: string;
   engineId: string;
+  connectionId?: string;
+  observationChannel?: "api" | "official_web";
+  observationDevice?: "desktop" | "mobile";
+  observationUrl?: string;
+  domesticPlatform?: DomesticPlatformId;
   engineName: string;
   model: string;
   retrievalMode?: RetrievalMode;
+  searchEvidence?: "confirmed" | "not_observed" | "unverified";
+  providerCitations?: string[];
+  brandedPrompt?: boolean;
+  productPrompt?: boolean;
   roundId?: string;
   protocolHash?: string;
   sampleIndex?: number;

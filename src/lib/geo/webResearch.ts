@@ -225,7 +225,7 @@ export async function runBrandWebResearch(params: {
       label: `「${hint}」· ${registryHits.length} 条公开登记与企业信息`,
       domain: top.domain,
       url: top.url,
-      verified: true,
+      verified: false,
       summary: registryHits.map((h) => `[${h.domain}] ${h.title}: ${h.snippet}`).join(" | ").slice(0, 400),
     });
     contextParts.push(
@@ -241,7 +241,7 @@ export async function runBrandWebResearch(params: {
       label: hit.domain ? `${hit.domain} · ${hit.title.slice(0, 26)}` : hit.title.slice(0, 36),
       domain: hit.domain,
       url: hit.url,
-      verified: true,
+      verified: false,
       summary: hit.snippet || hit.title,
     });
   }
@@ -269,7 +269,7 @@ export async function runBrandWebResearch(params: {
           label: dom || normalized,
           domain: dom,
           url: normalized,
-          verified: true,
+          verified: false,
           summary: pageContent.slice(0, 220),
         });
         contextParts.push(`【网页正文抓取 (${normalized})】\n${pageContent.slice(0, 1800)}`);

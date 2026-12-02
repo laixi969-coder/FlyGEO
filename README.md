@@ -30,10 +30,11 @@
 - **两步式品牌建档顾问（`/new-brand`）**：左侧深海蓝实时 `Brand profile` 预览 + 右侧「品牌资料顾问对话 / 表单直填」双模式，每项提供可核对依据。
 - **GEO 技能库（`/skills`）**：内置 16 套专业 GEO Skill（9 大分类），支持新增与管理自定义 Skill。
 
-## 15 家主流文字大模型与 AI 搜索引擎适配（含联网 / 不联网对照，同步 2026 模型）
+## 文字大模型与 AI 搜索引擎
 
-- **国内 9 大引擎**：DeepSeek（`deepseek-chat` / `deepseek-reasoner`）、豆包火山方舟·基础（`doubao-seed-2-0-pro`，支持自定义 `ep-xxxx`）、**豆包火山方舟·联网 Bot**（`/api/v3/bots` 联网检索对照侧）、通义千问百炼（`qwen3-max`）、Kimi（`kimi-k2.5`）、腾讯元宝/混元（`hunyuan-turbos-latest`）、智谱 GLM（`glm-4.7`）、文心一言千帆（`ernie-4.5-turbo-128k`）、Ollama 本地模型
-- **海外与聚合 6 大引擎**：ChatGPT（`gpt-5.4` / `gpt-5.4-mini` / `gpt-4o-search-preview`）、Google Gemini（`gemini-3.1-pro-preview` / `gemini-2.5-flash`）、Anthropic Claude（原生 `/v1/messages` · `claude-sonnet-4-6` / `claude-opus-4-6`）、Perplexity AI Search（`sonar-pro` 原生返回 `citations[]`）、xAI Grok（`grok-3`）、OpenRouter
+- 国内服务包括 DeepSeek、豆包火山方舟、通义千问百炼、Kimi、腾讯混元 TokenHub、智谱 GLM、百度千帆和 Ollama 本地模型。
+- 海外及聚合服务包括 OpenAI、Google Gemini、Anthropic Claude、Perplexity、xAI 和 OpenRouter。
+- 粘贴 API Key 后，FlyGEO 会读取服务商目录并自动选用文字模型。可在「当前模型」中更换，也可点击「同步模型」刷新目录。
 - 支持一键**导出 / 导入工作区 JSON 备份**（自动剥离所有 API Key，跨机迁移零泄漏）。
 
 ## 本地运行与接入 API
@@ -44,5 +45,13 @@ npm run dev
 ```
 
 访问 `http://localhost:3000`（默认本地 Demo 模式开箱即用）：
-1. **界面配置**：点击右上角「文字大模型配置」，填入任意一家或多家的 API Key 并点击「测试连通」，即自动切换为真实在线模式（Key 仅存于本机浏览器）。
+1. 打开右上角「API 设置」或本地站点的 `/settings/api`，在对应服务商下粘贴 API Key 即可。手工键入后按回车或离开输入框也会保存。首个接入的云服务商会成为主控并参与探测。可点击「测试连通」验证当前模型。自定义服务地址位于「更多模型与集成设置」。
 2. **环境变量配置**：复制 `.env.example` 为 `.env.local` 并填入对应 API Key，重启服务后界面会自动识别 `.env.local 已配置`。
+
+### 客户监测报表
+
+在「效果验证与月报 → 客户监测报表」创建品牌查看链接。持有链接的人可查看核心词、长尾词、场景问法、国内七家覆盖、回答原文和人工核验。筛选支持待测、已测和品牌提及。新实测和题库编辑会从工作台同步，也可点击「同步最新实测」。同一数据重复同步沿用原版本。客户页打开时定期检查更新。
+
+查看页从服务端读取报表，可在没有工作台数据的浏览器打开。部署时将 `FLYGEO_REPORT_DIR` 指向可持久写入的磁盘并随数据备份。读写服务需使用同一目录。本地默认目录为 `.flygeo-client-reports`。如客户使用独立公网域名，可配置 `FLYGEO_REPORT_PUBLIC_ORIGIN`，并将该域名的 `/client-report/*` 和 `/api/client-reports/*/evidence` 路径转发至此服务。管理权限绑定创建链接的浏览器，工作台使用的模型密钥不会写入客户报表。
+
+客户可按核心词和问法来源浏览，切换近 7 天或 30 天实测趋势，筛选模型 API、官网电脑端、移动端和设备未记录的回答。每条回答可打开固定版本快照。「实测与待办明细」支持导出当前筛选的 CSV。趋势累计历史实测，覆盖按平台和启用问法去重。

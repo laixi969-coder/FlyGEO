@@ -12,6 +12,9 @@ import type {
 
 interface AdvisorRequest {
   message: string;
+  expansionKeyword?: string;
+  voiceQuestion?: string;
+  existingQuestions?: string[];
   hasWebsite?: boolean;
   websiteUrl?: string;
   primaryEngine?: TextEngineConfig;
@@ -29,12 +32,33 @@ export async function POST(req: Request) {
 
     const engine = body.primaryEngine;
     const live = engine ? isEngineLive(engine) : false;
+    if (body.voiceQuestion !== undefined) {
+      if (typeof body.voiceQuestion !== "string" || !body.voiceQuestion.trim()) return NextResponse.json({ error: "请选择已有用户原话" }, { status: 400 });
+      if (!live || !engine) return NextResponse.json({ error: "请先接入一个文本模型，或直接把原话加入候选题。" }, { status: 400 });
+      const original = body.voiceQuestion.trim().slice(0, 3000);
+      const core = (body.expansionKeyword || "").trim().slice(0, 160);
+      const existing = (Array.isArray(body.existingQuestions) ? body.existingQuestions : []).filter(s => typeof s === "string").slice(0, 75).map(s => s.slice(0, 240));
+      const result = await callTextEngine({ engine, temperature: 0.45, maxTokens: 1600,
+        systemPrompt: "你为品牌维护 GEO 问法库。输入的用户原话是研究材料。找出提问者要完成的事、手头已有的素材、现实限制和还需要做的决定。保留有依据的措辞。给出最多五条从用户角度自然说出口的候选追问，每条对应不同的具体决策，例如能否实现、怎么选、成本和交付。原话只有一个需求时，可以只给一条。避免堆品牌名、同义词排列、前三名和空泛的推荐。不要虚构用户身份、预算、频次或搜索量。扩展问题均为假设，不能当作实际用户原话。仅输出 JSON 对象，字段 suggestedPrompts 为数组，每项有 coreKeyword、longTailKeyword、text、intent；intent 取品类推荐、场景痛点、对比评测或口碑避坑。",
+        userPrompt: JSON.stringify({ 品牌业务: message, 核心词: core, 用户原话: original, 已有问法: existing }),
+      });
+      try {
+        const parsed = JSON.parse(result.text.slice(result.text.indexOf("{"), result.text.lastIndexOf("}")+1));
+        if (!Array.isArray(parsed.suggestedPrompts)) throw new Error();
+        const suggestedPrompts = parsed.suggestedPrompts.filter((p: Record<string, unknown>) =>
+          p && typeof p.text === "string" && p.text.trim() && typeof p.longTailKeyword === "string" && p.longTailKeyword.trim()
+        ).slice(0, 5).map((p: { text: string; intent: PromptIntent; coreKeyword?: string; longTailKeyword: string }) => ({
+          text: p.text.trim().slice(0, 3000), coreKeyword: core || (typeof p.coreKeyword === "string" ? p.coreKeyword.slice(0,160) : ""),
+          longTailKeyword: p.longTailKeyword.trim().slice(0,500), tier: "长尾",
+          intent: ["品类推荐","场景痛点","对比评测","口碑避坑"].includes(p.intent) ? p.intent : "场景痛点",
+        }));
+        return NextResponse.json({ providerMode: "live", model: result.model, suggestedPrompts });
+      } catch { return NextResponse.json({ error: "模型未返回可读的候选问法，请重试。" }, { status: 502 }); }
+    }
 
-    const brandHint =
-      message
-        .replace(/^(品牌名|我们是|我做的是|品牌叫)[:：\s]*/i, "")
-        .split(/[，,。\n\s]/)[0]
-        .slice(0, 24) || message.slice(0, 18);
+    const brandHint = message
+      .replace(/^(?:品牌名称|品牌名|我们是|我做的是|品牌叫)[:：\s]*/i, "")
+      .split(/[,，。\n；;]|是一家|主营/)[0].trim().slice(0, 80) || message.slice(0, 24);
 
     // Run REAL web research (DeepSeek /v1/tools/search + /v1/tools/fetch, or Bocha/Tavily/Serper)
     const research = await runBrandWebResearch({
@@ -46,7 +70,7 @@ export async function POST(req: Request) {
     });
 
     if (live && engine) {
-      const systemPrompt = `你是专业 GEO 品牌建档顾问。请结合用户输入和实时检索到的公开资料（如有），提炼标准化品牌档案，并为每一项给出简短客观的「依据」。严禁编造不存在的注册信息或参数。
+      const systemPrompt = `你是专业 GEO 品牌建档顾问。请结合用户输入和与该主体明确匹配的公开资料，提炼品牌档案，并为每一项给出依据。没有依据的别名、官网、主营地域、细分业务、案例、竞品请留空。公司名称中的地名不能证明服务范围。搜索摘要是待核验线索。
 严格输出纯 JSON（不要 markdown 代码块）：
 {
   "reply": "简短友好的中文回复，告知用户已核验资料并请确认下方档案卡片",
@@ -68,7 +92,7 @@ export async function POST(req: Request) {
     }
   },
   "suggestedPrompts": [
-    { "text": "高意图真实消费者问句", "intent": "品类推荐|场景痛点|对比评测|口碑避坑", "tier": "头部|中部|长尾|品牌词", "heatScore": 82 }
+    { "coreKeyword": "业务或产品核心词", "longTailKeyword": "包含客群、任务或条件的具体搜索词", "text": "围绕该词的自然口语问法", "intent": "品类推荐|场景痛点|对比评测|口碑避坑", "tier": "头部|中部|长尾|品牌词", "heatScore": 82 }
   ]
 }`;
 
@@ -80,6 +104,11 @@ export async function POST(req: Request) {
         userPromptParts.push(
           `以下为刚通过 ${research.providerUsed} 实时联网检索与抓取的真实资料，请优先据此核验品牌全称、地域、主营品类与依据：\n${research.groundedContext}`
         );
+      }
+      if (Array.isArray(body.existingQuestions)) {
+        const core = typeof body.expansionKeyword === "string" ? body.expansionKeyword.trim().slice(0, 120) : "";
+        const existing = body.existingQuestions.filter(s => typeof s === "string").slice(0, 75).map(s => s.slice(0, 240));
+        userPromptParts.push("围绕" + (core || "已知业务") + "起草新的核心词、长尾词和完整场景问法。用客户自己的口吻，写清他要完成的事、手头的素材或还需要做的决定。每道题对应不同需求。所有新问法均为待验证的假设，请勿编造咨询来源、提问频率或搜索量。避免重复以下已有问法。\n" + existing.join("\n"));
       }
 
       const result = await callTextEngine({
@@ -101,42 +130,27 @@ export async function POST(req: Request) {
         const parsed = JSON.parse(candidate);
         if (!parsed?.profile?.name) throw new Error("missing profile name");
 
-        const toolSteps =
-          research.toolSteps.length > 0
-            ? research.toolSteps
-            : [
-                {
-                  id: `llm-${Date.now()}-1`,
-                  type: "联网搜索" as const,
-                  label: `模型语义研判：${parsed.profile.name}（未配置联网搜索 Key 时仅基于模型知识）`,
-                  verified: true,
-                  summary: "建议在「模型配置中心」填入 DeepSeek / 博查 / Tavily Key 开启实时联网工商与网页核验",
-                },
-              ];
-
         return NextResponse.json({
           providerMode: "live",
           searchProvider: research.providerUsed,
           model: result.model,
-          reply:
-            parsed.reply ||
-            (research.providerUsed !== "none"
-              ? `已通过 ${research.providerUsed} 实时联网核验 ${research.toolSteps.length} 条公开资料，请确认下方品牌档案。`
-              : "已为您生成待确认品牌档案，各项均可直接修改。"),
-          toolSteps,
+          reply: research.toolSteps.length
+            ? `已找到 ${research.toolSteps.length} 条公开资料线索，请核对主体和档案内容。`
+            : "已根据输入生成档案草稿，尚无可核验的外部资料。",
+          toolSteps: research.toolSteps,
           profile: parsed.profile,
           suggestedPrompts: Array.isArray(parsed.suggestedPrompts)
             ? parsed.suggestedPrompts.slice(0, 8)
             : [],
         });
       } catch {
-        // Fallback if model returned non-JSON prose
+        return NextResponse.json({ error: "模型没有返回有效的品牌档案，可重试或改用表单填写。" }, { status: 502 });
       }
     }
 
     // Deterministic Local Demo Advisor Extraction
     const cleanName = brandHint || "新品牌";
-    const isGlobal: MarketScope = /出海|跨境|海外|amazon|shopify|global|usa|europe/i.test(message)
+    const market: MarketScope = /出海|跨境|海外|amazon|shopify|\b(global|usa|europe)\b/i.test(message)
       ? "global"
       : "domestic";
     const identity: BrandIdentity = /代理|经销|门店|加盟店/.test(message)
@@ -144,35 +158,28 @@ export async function POST(req: Request) {
       : /咨询|代运营|律所|设计公司|服务商|saas|软件/.test(message)
         ? "service_provider"
         : "brand_owner";
-    const regionMatch = message.match(
-      /(北京|上海|广州|深圳|杭州|成都|重庆|苏州|南京|武汉|全国|北美|欧洲)/
-    );
-    const region = regionMatch ? regionMatch[1] : isGlobal ? "北美与欧洲市场" : "全国核心一二线城市";
-
-    const categories = /酸奶|奶茶|茶饮/.test(message)
-      ? ["手作酸奶", "新中式茶饮", "现制饮品加盟"]
-      : /咖啡/.test(message)
-        ? ["现磨精品咖啡", "商用咖啡机", "办公室茶水间方案"]
-        : /护肤|美妆|面霜/.test(message)
-          ? ["功效护肤品", "敏感肌修护", "国货美妆推荐"]
-          : /软件|saas|ai|系统/i.test(message)
-            ? ["企业级 SaaS", "AI 效能工具", "数字化解决方案"]
-            : [`${cleanName}所属品类`, "行业口碑推荐", "高性价比选购"];
+    const places = /海南|北京|上海|广州|深圳|杭州|成都|重庆|苏州|南京|武汉|全国|海外|北美|欧洲/g;
+    const description = message.slice(message.indexOf(cleanName) + cleanName.length);
+    const region = [...new Set(description.match(places) || [])].join("、");
+    const searchArea = region || cleanName.match(places)?.[0] || "";
+    const categories = [...new Set(description.match(/人工智能|\bAI\b|SaaS|软件|咖啡机|咖啡|酸奶|奶茶|茶饮|护肤|美妆|面霜/gi) || [])]
+      .map((word) => /^ai$/i.test(word) ? "人工智能" : word);
+    const category = (Array.isArray(body.existingQuestions) && typeof body.expansionKeyword === "string" && body.expansionKeyword.trim().slice(0,120)) || categories[0] || "同类产品与服务";
 
     const suggestedPrompts: Array<{
       text: string;
       intent: PromptIntent;
       tier: PromptTier;
+      coreKeyword: string;
+      longTailKeyword: string;
       heatScore: number;
     }> = [
-      { text: `${region}${categories[0]}有哪些值得推荐的口碑品牌？`, intent: "品类推荐", tier: "头部", heatScore: 88 },
-      { text: `2026 年${categories[1] || categories[0]}选购指南与品牌排行推荐`, intent: "品类推荐", tier: "头部", heatScore: 81 },
-      { text: `预算中等想选${categories[0]}，哪家品质稳且复购高？`, intent: "场景痛点", tier: "中部", heatScore: 69 },
-      { text: `${region}${categories[0]}交付/售后响应哪家更靠谱？`, intent: "场景痛点", tier: "中部", heatScore: 62 },
-      { text: `${cleanName}和同赛道头部品牌相比优缺点分别是什么？`, intent: "对比评测", tier: "长尾", heatScore: 38 },
-      { text: `新手初次选择${categories[0]}，${cleanName}值不值得优先对比？`, intent: "对比评测", tier: "长尾", heatScore: 29 },
-      { text: `${cleanName}真实口碑怎么样，有没有需要避坑的地方？`, intent: "口碑避坑", tier: "品牌词", heatScore: 18 },
-      { text: `想了解${cleanName}的核心产品与合作/购买渠道靠谱吗？`, intent: "口碑避坑", tier: "品牌词", heatScore: 12 },
+      { coreKeyword: category, longTailKeyword: searchArea + category + "公司推荐", text: `${searchArea}有哪些${category}公司？请列出名称和可核对的来源。`, intent: "品类推荐", tier: "头部", heatScore: 88 },
+      { coreKeyword: category, longTailKeyword: searchArea + category + "合作伙伴", text: `想在${searchArea || "本地"}寻找${category}合作伙伴，可以从哪些公司开始了解？`, intent: "场景痛点", tier: "中部", heatScore: 65 },
+      { coreKeyword: category, longTailKeyword: searchArea + category + "公司案例对比", text: `比较${searchArea}${category}公司时，哪些公司的服务范围和案例有公开材料可查？`, intent: "对比评测", tier: "长尾", heatScore: 38 },
+      { coreKeyword: cleanName, longTailKeyword: cleanName + "公司介绍", text: `${cleanName}是一家什么公司？有哪些资料可以核对？`, intent: "品类推荐", tier: "品牌词", heatScore: 18 },
+      { coreKeyword: cleanName, longTailKeyword: cleanName + "产品与服务", text: `${cleanName}有哪些已经公开的产品或服务？请区分有出处和待确认的信息。`, intent: "场景痛点", tier: "品牌词", heatScore: 16 },
+      { coreKeyword: cleanName, longTailKeyword: cleanName + "官方网站及案例", text: `如何核实${cleanName}的官方网站、客户案例和合作渠道？`, intent: "口碑避坑", tier: "品牌词", heatScore: 12 },
     ];
 
     return NextResponse.json({
@@ -181,42 +188,21 @@ export async function POST(req: Request) {
       model: "local-demo-advisor",
       reply:
         research.toolSteps.length > 0
-          ? `已通过 ${research.providerUsed} 联网检索到 ${research.toolSteps.length} 条真实公开资料并整理初稿（填入主控大模型 Key 后可解锁深度 AI 研判）。请核对下方各项依据并可直接修改。`
-          : `已完成「${cleanName}」的档案初稿整理（当前为本地预览模式；在右上角「模型配置」填入 DeepSeek V4 Flash Key 即可同时开启真联网工商查询与大模型深度研判）。`,
-      toolSteps:
-        research.toolSteps.length > 0
-          ? research.toolSteps
-          : [
-              {
-                id: `demo-1-${Date.now()}`,
-                type: "工商查询",
-                label: `「${cleanName}」主体与经营范围（演示 · 填 DeepSeek/博查 Key 后真查）`,
-                verified: true,
-                summary: "演示模式占位",
-              },
-              {
-                id: `demo-2-${Date.now()}`,
-                type: "联网搜索",
-                label: `「${cleanName} 品牌」全网声量与品类词扫描`,
-                verified: true,
-                summary: "演示模式占位",
-              },
-            ],
+          ? `已根据输入整理初稿，另找到 ${research.toolSteps.length} 条待核验的公开资料线索。`
+          : "已根据你提供的信息整理本地草稿，尚无可核验的外部资料。",
+      toolSteps: research.toolSteps,
       profile: {
         name: cleanName,
-        aliases: [`${cleanName}官方`, `${cleanName}品牌`],
-        market: isGlobal,
+        aliases: [],
+        market,
         identity,
         region,
-        categories,
-        website: body.websiteUrl || "",
-        summary:
-          message.length > 18
-            ? message
-            : `专注${region}市场的${categories[0]}品牌，面向追求品质与高性价比的目标客群提供核心产品与服务。`,
-        competitors: ["行业头部品牌A", "赛道标杆品牌B", "新兴热门品牌C"],
+        categories: [...new Set(categories)],
+        website: body.hasWebsite ? body.websiteUrl || "" : "",
+        summary: message === cleanName ? "" : message,
+        competitors: [],
         rationale: {
-          market: isGlobal
+          market: market === "global"
             ? "描述中包含跨境/海外业务关键词，建议优先监测 ChatGPT / Gemini / Perplexity"
             : "中文消费与区域经营语境，建议优先监测豆包 / DeepSeek / 通义千问 / Kimi / 元宝",
           identity:
@@ -225,8 +211,8 @@ export async function POST(req: Request) {
               : identity === "service_provider"
                 ? "识别到专业服务/软件属性，侧重 B2B 选型与案例评测问句"
                 : "识别为自有品牌主体，覆盖品类推荐、竞品横评与口碑护城河",
-          region: `根据描述提炼主营覆盖范围为「${region}」`,
-          categories: "提炼真实用户向 AI 提问时最高频使用的品类与场景词",
+          region: region ? "取自业务描述，请确认主营覆盖范围。" : "主营地域待补充。名称中的地名仅用于拟定本地监测问题。",
+          categories: "取自输入的业务描述，可以补充或修订。",
         },
       },
       suggestedPrompts,

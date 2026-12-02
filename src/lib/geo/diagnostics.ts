@@ -1,3 +1,4 @@
+import { stripAnswerUrls } from "./sourceLinks";
 import type {
   BrandProfile,
   ClaimSignal,
@@ -57,9 +58,8 @@ export function visibleAnswerText(text: string): string {
       refs.has(String(id || label).toLowerCase()) ? label : match
     )
     .replace(/\]\((?:[^()\n]|\([^()\n]*\))*\)/g, "]")
-    .replace(/<!--[\s\S]*?-->|<\/?[a-z][a-z0-9-]*(?:\s[^>\n]*)?\/?>/gi, " ")
-    .replace(/https?:\/\/[^\s)）\]>,"']+/g, " ");
-  return labels.normalize("NFKC");
+    .replace(/<!--[\s\S]*?-->|<\/?[a-z][a-z0-9-]*(?:\s[^>\n]*)?\/?>/gi, " ");
+  return stripAnswerUrls(labels).normalize("NFKC");
 }
 
 const POSITIVE_CUES =
@@ -211,7 +211,7 @@ export function computeProtocolHash(params: {
   samplesPerPrompt: number;
 }): string {
   const payload = JSON.stringify({
-    v: 2,
+    v: 5,
     brand: params.brand.name.trim(),
     aliases: [...(params.brand.aliases || [])].sort(),
     prompts: params.prompts.map((p) => p.text.trim()).sort(),
@@ -304,7 +304,7 @@ export const HUMAN_VERDICT_META: Record<
 const KEYWORD_HEADER_RE =
   /^(关键词|关键字|搜索词|搜索关键词|站内搜索词|查询词|热门查询|长尾词|长尾关键词|流量词|移动流量词|相关词|下拉词|问题|客户提问|问句|keywords?|search keywords?|top queries|query|question|text|word)$/i;
 
-function splitCsvLine(line: string): string[] {
+export function splitCsvLine(line: string): string[] {
   const out: string[] = [];
   let cur = "";
   let inQuotes = false;
@@ -361,7 +361,7 @@ function inferIntentAndTier(
 export function parseKeywordImport(
   rawText: string,
   brandName: string
-): Array<{ text: string; intent: PromptIntent; tier: PromptTier; heatScore: number }> {
+): Array<Pick<MonitorPrompt, "text" | "intent" | "tier" | "heatScore" | "coreKeyword" | "longTailKeyword"> & { updateIntent: boolean; updateTier: boolean }> {
   const cleaned = String(rawText || "").replace(/^\uFEFF/, "").trim();
   if (!cleaned) return [];
 
@@ -374,27 +374,38 @@ export function parseKeywordImport(
   if (lines.length === 0) return [];
 
   const firstCells = splitCsvLine(lines[0]);
-  const kwCol = firstCells.findIndex((c) => KEYWORD_HEADER_RE.test(c.trim()));
+  const questionCol = firstCells.findIndex((c) => /^(场景问法|场景问句|监测问句|问题|问句|客户提问|question)$/i.test(c));
+  const coreCol = firstCells.findIndex((c) => /^(核心词|核心关键词|关键词)$/.test(c));
+  const tailCol = firstCells.findIndex((c) => /^(长尾词|长尾关键词)$/.test(c));
+  const intentCol = firstCells.indexOf("意图");
+  const tierCol = firstCells.indexOf("词层");
+  const kwCol = questionCol >= 0 ? questionCol : firstCells.findIndex((c) => KEYWORD_HEADER_RE.test(c) || c === "核心词");
   const hasHeader = kwCol >= 0;
   const startRow = hasHeader ? 1 : 0;
 
   const seen = new Set<string>();
-  const results: Array<{ text: string; intent: PromptIntent; tier: PromptTier; heatScore: number }> = [];
+  const results: ReturnType<typeof parseKeywordImport> = [];
 
   for (let i = startRow; i < lines.length; i++) {
     const cells = splitCsvLine(lines[i]);
     const rawTerm = (hasHeader ? cells[kwCol] : cells[0]) || "";
     const term = rawTerm
-      .normalize("NFKC")
-      .replace(/^(?:Q|问|问题|\d+[\.\、\)])\s*[:：]?\s*/i, "")
+      .replace(/^(?:(?:Q|问题|问)\s*[:：]|\d+[.、)])\s*/i, "")
       .trim();
     if (term.length < 3 || term.length > 120) continue;
-    const key = term.toLowerCase();
+    const key = term.normalize("NFKC").toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
 
     const inferred = inferIntentAndTier(term, brandName);
-    results.push({ text: term, ...inferred });
+    const intent = cells[intentCol] as PromptIntent;
+    const tier = cells[tierCol] as PromptTier;
+    const updateIntent = ["品类推荐", "场景痛点", "对比评测", "口碑避坑"].includes(intent);
+    const updateTier = ["头部", "中部", "长尾", "品牌词"].includes(tier);
+    results.push({ text: term, ...inferred, updateIntent, updateTier,
+      intent: updateIntent ? intent : inferred.intent,
+      tier: updateTier ? tier : inferred.tier,
+      coreKeyword: cells[coreCol] || undefined, longTailKeyword: cells[tailCol] || undefined });
     if (results.length >= 80) break;
   }
 

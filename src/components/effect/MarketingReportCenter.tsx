@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ChevronDown,
@@ -13,8 +13,11 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-react";
+import { keywordReport } from "@/lib/geo/keywordReport";
+import { domesticCoverage } from "@/lib/geo/domesticCoverage";
+import { latestModelBatches, summarizeProbeEvidence } from "@/lib/geo/measurements";
 import { useGeoStore } from "@/store/useGeoStore";
-import type { MarketingReportRecord } from "@/types/geo";
+import type { BrandProfile, MarketingReportRecord, ProbeResult } from "@/types/geo";
 
 function extractDomain(rawUrl: string): string {
   try {
@@ -40,16 +43,153 @@ function escapeCsv(val: string | number | null | undefined): string {
   return s;
 }
 
+function collectEngineRankings(brandProbes: ProbeResult[]) {
+  const map = new Map<
+    string,
+    { engineName: string; samples: number; hits: number; ranks: number[]; domains: Map<string, number> }
+  >();
+  for (const p of brandProbes) {
+    const entry = map.get(p.engineName) || {
+      engineName: p.engineName,
+      samples: 0,
+      hits: 0,
+      ranks: [],
+      domains: new Map<string, number>(),
+    };
+    entry.samples += 1;
+    if (p.mentioned) entry.hits += 1;
+    if (p.rank !== null) entry.ranks.push(p.rank);
+    for (const c of p.citations) {
+      const d = extractDomain(c);
+      if (d) entry.domains.set(d, (entry.domains.get(d) || 0) + 1);
+    }
+    map.set(p.engineName, entry);
+  }
+  return [...map.values()]
+    .map((e) => {
+      const topDom = [...e.domains.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "—";
+      const avgRank =
+        e.ranks.length > 0
+          ? Number((e.ranks.reduce((a, b) => a + b, 0) / e.ranks.length).toFixed(1))
+          : null;
+      return {
+        engineName: e.engineName,
+        samples: e.samples,
+        mentionRate: e.samples > 0 ? Math.round((e.hits / e.samples) * 100) : 0,
+        avgRank,
+        topCitationDomain: topDom,
+      };
+    })
+    .sort((a, b) => b.mentionRate - a.mentionRate);
+}
+
+function collectCompetitors(brand: BrandProfile | undefined, brandProbes: ProbeResult[]) {
+  if (!brand) return [];
+  const selfMentions = brandProbes.filter((p) => p.mentioned).length;
+  const selfRanks = brandProbes
+    .map((p) => p.rank)
+    .filter((r): r is number => r !== null);
+  const selfAvgRank =
+    selfRanks.length > 0
+      ? Number((selfRanks.reduce((a, b) => a + b, 0) / selfRanks.length).toFixed(1))
+      : null;
+
+  const compCounts = new Map<string, number>();
+  for (const c of brand.competitors) {
+    compCounts.set(c, 0);
+  }
+  for (const p of brandProbes) {
+    for (const c of p.competitorsMentioned) {
+      compCounts.set(c, (compCounts.get(c) || 0) + 1);
+    }
+  }
+
+  const totalMentions =
+    selfMentions + [...compCounts.values()].reduce((acc, v) => acc + v, 0);
+
+  const rows = [
+    {
+      name: brand.name,
+      isSelf: true,
+      mentions: selfMentions,
+      sharePct: totalMentions > 0 ? Math.round((selfMentions / totalMentions) * 100) : 0,
+      avgRank: selfAvgRank,
+    },
+    ...[...compCounts.entries()].map(([name, mentions]) => ({
+      name,
+      isSelf: false,
+      mentions,
+      sharePct: totalMentions > 0 ? Math.round((mentions / totalMentions) * 100) : 0,
+      avgRank: null as number | null,
+    })),
+  ];
+
+  return rows.sort((a, b) => b.mentions - a.mentions);
+}
+
+function collectSources(brandProbes: ProbeResult[]) {
+  const map = new Map<string, number>();
+  for (const p of brandProbes) {
+    for (const c of p.citations) {
+      const d = extractDomain(c);
+      if (d) map.set(d, (map.get(d) || 0) + 1);
+    }
+  }
+  return [...map.entries()]
+    .map(([domain, hits]) => ({ domain, hits }))
+    .sort((a, b) => b.hits - a.hits)
+    .slice(0, 15);
+}
+
+
+function localDate(date: Date) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join("-");
+}
+
+function reportDocument(rep: MarketingReportRecord) {
+  const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const inline = (value: string) => escape(value).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+    '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>').replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  const blocks: string[] = [];
+  let inTable = false;
+  for (const line of rep.markdownContent.split("\n")) {
+    if (line.startsWith("|")) {
+      if (/^\|[\s:|-]+\|$/.test(line)) continue;
+      const tag = inTable ? "td" : "th";
+      const cells = line.slice(1, -1).split("|").map((cell) => `<${tag}>${inline(cell.trim())}</${tag}>`).join("");
+      if (inTable) blocks.push("<tr>" + cells + "</tr>");
+      else blocks.push("<table><thead><tr>" + cells + "</tr></thead><tbody>");
+      inTable = true;
+      continue;
+    }
+    if (inTable) { blocks.push("</tbody></table>"); inTable = false; }
+    if (!line.trim()) continue;
+    const heading = line.match(/^(#{1,3}) (.+)/);
+    if (heading) {
+      const level = heading[1].length;
+      blocks.push(`<h${level}>${inline(heading[2])}</h${level}>`);
+    } else {
+      blocks.push(`<p>${inline(line.replace(/^- /, "• "))}</p>`);
+    }
+  }
+  if (inTable) blocks.push("</tbody></table>");
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(rep.title)}</title><style>
+    @page{size:A4;margin:16mm}body{max-width:1080px;margin:24px auto;padding:0 clamp(10px,3vw,42px);overflow-wrap:anywhere;font:10.5pt/1.65 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#182f36}a{color:#146b64}h1{font-size:19pt;color:#124b49}h2{font-size:14pt;break-after:avoid}p{margin:.3em 0}table{width:100%;border-collapse:collapse;margin:.7em 0}th,td{padding:5px;border:1px solid #aabfc0;text-align:left;font-size:9pt;overflow-wrap:anywhere}th{background:#edf4f2}tr{break-inside:avoid}
+    </style></head><body>${blocks.join("")}</body></html>`;
+}
+
 export function MarketingReportCenter() {
   const {
     brands,
     activeBrandId,
+    setActiveBrandId,
     probes,
+    prompts,
     articles,
     reputations,
     aiReferralEvents,
-    engines,
-    primaryEngineId,
+    actionItems,
     pricingPlans,
     currentPlanId,
     marketingReports,
@@ -65,10 +205,10 @@ export function MarketingReportCenter() {
   const instantRemaining = Math.max(0, instantQuota - instantReportUsedCount);
   const monthlyIncluded = currentPlan?.monthlyReportIncluded ?? true;
 
-  const brandProbes = useMemo(
-    () => probes.filter((p) => p.brandId === brand?.id),
-    [probes, brand?.id]
+  const measured = useMemo(
+    () => probes.filter((p) => p.brandId === brand?.id && p.providerMode === "live"), [probes, brand?.id]
   );
+  const brandProbes = useMemo(() => latestModelBatches(measured), [measured]);
   const brandArticles = useMemo(
     () => articles.filter((a) => a.brandId === brand?.id),
     [articles, brand?.id]
@@ -86,119 +226,51 @@ export function MarketingReportCenter() {
     [marketingReports, brand?.id]
   );
 
-  const [monthValue, setMonthValue] = useState(() => new Date().toISOString().slice(0, 7));
+  const [monthValue, setMonthValue] = useState(() => localDate(new Date()).slice(0, 7));
   const [generatingType, setGeneratingType] = useState<"instant" | "monthly" | null>(null);
   const [expandedReportId, setExpandedReportId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const openedReportHash = useRef("");
 
-  // 1. Full Engine Ranking Table
-  const engineRankings = useMemo(() => {
-    const map = new Map<
-      string,
-      { engineName: string; samples: number; hits: number; ranks: number[]; domains: Map<string, number> }
-    >();
-    for (const p of brandProbes) {
-      const entry = map.get(p.engineName) || {
-        engineName: p.engineName,
-        samples: 0,
-        hits: 0,
-        ranks: [],
-        domains: new Map<string, number>(),
-      };
-      entry.samples += 1;
-      if (p.mentioned) entry.hits += 1;
-      if (p.rank !== null) entry.ranks.push(p.rank);
-      for (const c of p.citations) {
-        const d = extractDomain(c);
-        if (d) entry.domains.set(d, (entry.domains.get(d) || 0) + 1);
-      }
-      map.set(p.engineName, entry);
-    }
-    return [...map.values()]
-      .map((e) => {
-        const topDom = [...e.domains.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "—";
-        const avgRank =
-          e.ranks.length > 0
-            ? Number((e.ranks.reduce((a, b) => a + b, 0) / e.ranks.length).toFixed(1))
-            : null;
-        return {
-          engineName: e.engineName,
-          samples: e.samples,
-          mentionRate: e.samples > 0 ? Math.round((e.hits / e.samples) * 100) : 0,
-          avgRank,
-          topCitationDomain: topDom,
-        };
-      })
-      .sort((a, b) => b.mentionRate - a.mentionRate);
-  }, [brandProbes]);
+  useEffect(() => {
+    const open = () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith("#report-")) { openedReportHash.current = ""; return; }
+      if (openedReportHash.current === hash) return;
+      const id = hash.slice("#report-".length);
+      const record = marketingReports.find((r) => r.id === id);
+      if (!record) return;
+      openedReportHash.current = hash;
+      setActiveBrandId(record.brandId);
+      setExpandedReportId(id);
+      requestAnimationFrame(() => document.getElementById("report-" + id)?.scrollIntoView());
+    };
+    open();
+    window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  }, [marketingReports, setActiveBrandId]);
 
-  // 2. Full Competitor Leaderboard (Self + All Competitors)
-  const competitorLeaderboard = useMemo(() => {
-    if (!brand) return [];
-    const selfMentions = brandProbes.filter((p) => p.mentioned).length;
-    const selfRanks = brandProbes
-      .map((p) => p.rank)
-      .filter((r): r is number => r !== null);
-    const selfAvgRank =
-      selfRanks.length > 0
-        ? Number((selfRanks.reduce((a, b) => a + b, 0) / selfRanks.length).toFixed(1))
-        : null;
-
-    const compCounts = new Map<string, number>();
-    for (const c of brand.competitors) {
-      compCounts.set(c, 0);
-    }
-    for (const p of brandProbes) {
-      for (const c of p.competitorsMentioned) {
-        compCounts.set(c, (compCounts.get(c) || 0) + 1);
-      }
-    }
-
-    const totalMentions =
-      selfMentions + [...compCounts.values()].reduce((acc, v) => acc + v, 0);
-
-    const rows = [
-      {
-        name: brand.name,
-        isSelf: true,
-        mentions: selfMentions,
-        sharePct: totalMentions > 0 ? Math.round((selfMentions / totalMentions) * 100) : 0,
-        avgRank: selfAvgRank,
-      },
-      ...[...compCounts.entries()].map(([name, mentions]) => ({
-        name,
-        isSelf: false,
-        mentions,
-        sharePct: totalMentions > 0 ? Math.round((mentions / totalMentions) * 100) : 0,
-        avgRank: null as number | null,
-      })),
-    ];
-
-    return rows.sort((a, b) => b.mentions - a.mentions);
-  }, [brand, brandProbes]);
-
-  // 3. Top Cited Source Domains
-  const topSourceDomains = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const p of brandProbes) {
-      for (const c of p.citations) {
-        const d = extractDomain(c);
-        if (d) map.set(d, (map.get(d) || 0) + 1);
-      }
-    }
-    return [...map.entries()]
-      .map(([domain, hits]) => ({ domain, hits }))
-      .sort((a, b) => b.hits - a.hits)
-      .slice(0, 15);
-  }, [brandProbes]);
+  const engineRankings = useMemo(() => collectEngineRankings(brandProbes), [brandProbes]);
+  const competitorLeaderboard = useMemo(() => collectCompetitors(brand, brandProbes), [brand, brandProbes]);
+  const topSourceDomains = useMemo(() => collectSources(brandProbes), [brandProbes]);
+  const hasPeers = competitorLeaderboard.some((item) => !item.isSelf);
 
   const handleExportCsv = () => {
     if (!brand) return;
+    const coverage = brand.market === "domestic"
+      ? domesticCoverage(brand.id, prompts.filter((p) => p.brandId === brand.id), measured) : [];
     const rows: string[] = [
       `# ${brand.name} - FlyGEO 完整排名与竞对名单导出 (${new Date().toLocaleString("zh-CN", { hour12: false })})`,
       "",
+      ...(coverage.length ? [
+        "【国内七家实测覆盖】",
+        ["平台", "完成题数", "要求题数", "API 题数", "官网题数", "状态"].join(","),
+        ...coverage.map((p) => [escapeCsv(p.name), p.answeredQuestions, p.requiredQuestions, p.apiQuestions, p.webQuestions,
+          p.full ? "已完成" : p.answeredQuestions ? "待补齐" : "未测"].join(",")),
+        "",
+      ] : []),
       "【一、各 AI 引擎完整排名表】",
-      ["AI引擎", "探测样本数", "品牌提及率(%)", "平均推荐位次", "最高频引用信源域名"].join(","),
+      ["AI引擎", "探测样本数", "品牌提及率(%)", "平均推荐位次", "最高频回答链接域名"].join(","),
       ...engineRankings.map((e) =>
         [
           escapeCsv(e.engineName),
@@ -213,11 +285,11 @@ export function MarketingReportCenter() {
       ["排名", "品牌名称", "类型", "提及次数", "声量占比(%)", "平均推荐位次"].join(","),
       ...competitorLeaderboard.map((c, idx) =>
         [
-          idx + 1,
+          hasPeers ? idx + 1 : "—",
           escapeCsv(c.name),
           c.isSelf ? "本品" : "竞品",
           c.mentions,
-          c.sharePct,
+          hasPeers ? c.sharePct : "—",
           c.avgRank !== null ? `#${c.avgRank}` : "—",
         ].join(",")
       ),
@@ -227,10 +299,15 @@ export function MarketingReportCenter() {
       ...topSourceDomains.map((d, idx) => [idx + 1, escapeCsv(d.domain), d.hits].join(",")),
     ];
 
+    const plan = keywordReport(brand.id, prompts, brandProbes);
+    rows.push("", "【关键词与场景问法】", "核心词,长尾词,场景问法,意图,词层,取样状态,平台提及/回答");
+    for (const q of plan) rows.push([q.core, q.longTail, q.text, q.intent, q.tier, q.samples.length ? "已取样" : "待测",
+      q.platforms.map((p) => p.name + " " + p.mentions + "/" + p.total).join("、")].map(escapeCsv).join(","));
+
     // UTF-8 BOM for clean Excel Chinese display
     downloadBlob(
       `\uFEFF${rows.join("\n")}`,
-      `FlyGEO-完整排名与竞对名单-${brand.name}-${new Date().toISOString().slice(0, 10)}.csv`,
+      `FlyGEO-完整排名与竞对名单-${brand.name}-${localDate(new Date())}.csv`,
       "text/csv;charset=utf-8"
     );
     setFeedback("已导出完整排名与竞对名单 CSV（Excel 可直接打开不乱码）");
@@ -238,6 +315,12 @@ export function MarketingReportCenter() {
 
   const handleGenerateReport = async (reportType: "instant" | "monthly") => {
     if (!brand || generatingType) return;
+    const inPeriod = (at: string) => reportType === "instant" || localDate(new Date(at)).slice(0, 7) === monthValue;
+    const scopedProbes = reportType === "instant" ? brandProbes : measured.filter((p) => inPeriod(p.createdAt));
+    if (!scopedProbes.length) {
+      setFeedback("所选期间没有实测回答。请选择已有实测的月份，或先完成探测。");
+      return;
+    }
     if (reportType === "instant" && instantRemaining <= 0) {
       setFeedback(`当前套餐「${currentPlan?.name}」的即时营销报告赠送次数（${instantQuota} 次）已用完，请前往价格页升级或由超管在后台调整配额`);
       return;
@@ -246,13 +329,19 @@ export function MarketingReportCenter() {
     setGeneratingType(reportType);
     setFeedback(null);
     try {
-      const totalProbes = brandProbes.length;
-      const hits = brandProbes.filter((p) => p.mentioned).length;
+      const coverage = brand.market === "domestic" ? domesticCoverage(brand.id, prompts.filter((p) => p.brandId === brand.id), scopedProbes) : undefined;
+      const engineRankings = collectEngineRankings(scopedProbes);
+      const competitorLeaderboard = collectCompetitors(brand, scopedProbes);
+      const topSourceDomains = collectSources(scopedProbes);
+      const scopedArticles = brandArticles.filter((a) => inPeriod(a.createdAt));
+      const scopedReferrals = brandReferrals.filter((e) => inPeriod(e.createdAt));
+      const totalProbes = scopedProbes.length;
+      const hits = scopedProbes.filter((p) => p.mentioned).length;
       const mentionRate = totalProbes > 0 ? Math.round((hits / totalProbes) * 100) : 0;
 
       const byEngine = new Map<string, number>();
       const byLanding = new Map<string, number>();
-      for (const r of brandReferrals) {
+      for (const r of scopedReferrals) {
         byEngine.set(r.sourceEngine, (byEngine.get(r.sourceEngine) || 0) + 1);
         byLanding.set(r.landingPath, (byLanding.get(r.landingPath) || 0) + 1);
       }
@@ -262,11 +351,7 @@ export function MarketingReportCenter() {
       const periodLabel =
         reportType === "monthly"
           ? `${monthValue} 月度复盘`
-          : `${new Date().toISOString().slice(0, 10)} 即时诊断`;
-
-      const primaryEngine =
-        engines.find((e) => e.id === primaryEngineId && e.apiKey?.trim()) ||
-        engines.find((e) => e.apiKey?.trim());
+          : `${localDate(new Date())} 即时诊断`;
 
       const res = await fetch("/api/geo/marketing-report", {
         method: "POST",
@@ -275,18 +360,25 @@ export function MarketingReportCenter() {
           brand,
           reportType,
           periodLabel,
+          coverage,
+          workspaceOrigin: window.location.origin,
+          keywords: keywordReport(brand.id, prompts, scopedProbes),
+          evidence: summarizeProbeEvidence(brand, scopedProbes),
+          plannedActions: actionItems.filter((a) => a.brandId === brand.id && (a.status === "todo" || a.status === "writing"))
+            .map((a) => ({ question: a.promptText, reason: a.reason, status: a.status === "todo" ? "待办" : "撰写中" })),
+          openActions: actionItems.filter((a) => a.brandId === brand.id && (a.status === "todo" || a.status === "writing")).map((a) => a.promptText),
           totalProbes,
           mentionRate,
           engineRankings,
           competitorLeaderboard,
           topSourceDomains,
           articleSummary: {
-            total: brandArticles.length,
-            published: brandArticles.filter((a) => Boolean(a.publishedUrl)).length,
-            indexed: brandArticles.filter(
+            total: scopedArticles.length,
+            published: scopedArticles.filter((a) => Boolean(a.publishedUrl)).length,
+            indexed: scopedArticles.filter(
               (a) => a.status === "indexed" || a.verification?.verdict === "cited"
             ).length,
-            items: brandArticles.map((a) => ({
+            items: scopedArticles.map((a) => ({
               title: a.title,
               platform: a.platform,
               status: a.status,
@@ -294,12 +386,11 @@ export function MarketingReportCenter() {
             })),
           },
           referralSummary: {
-            totalVisits: brandReferrals.length,
+            totalVisits: scopedReferrals.length,
             topEngine: topRefEngine,
             topLandingPath,
           },
-          negativeReputationCount: brandReputations.filter((r) => r.sentiment === "negative").length,
-          engine: primaryEngine,
+          negativeReputationCount: brandReputations.filter((r) => r.sentiment === "negative" && inPeriod(r.publishedAt)).length,
         }),
       });
       const data = await res.json();
@@ -311,7 +402,7 @@ export function MarketingReportCenter() {
         brandId: brand.id,
         reportType,
         periodLabel,
-        title: `${brand.name} · ${reportType === "monthly" ? "月度营销报告" : "即时营销报告"}（${periodLabel}）`,
+        title: `${brand.name} · ${coverage ? "国内 " + coverage.filter((r) => r.full).length + "/7 · " : ""}${reportType === "monthly" ? "月度营销报告" : "即时营销报告"}（${periodLabel}）`,
         executiveSummary: data.executiveSummary,
         markdownContent: data.markdownContent,
         engineRankings,
@@ -338,11 +429,24 @@ export function MarketingReportCenter() {
   };
 
   const handleExportWord = (rep: MarketingReportRecord) => {
-    const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>${rep.title}</title><style>body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.7;color:#1f2937;padding:24px;}h1,h2,h3{color:#0f172a;}table{border-collapse:collapse;width:100%;margin:12px 0;}th,td{border:1px solid #cbd5e1;padding:6px 10px;text-align:left;font-size:13px;}th{background:#f1f5f9;}pre{white-space:pre-wrap;font-family:inherit;}</style></head><body><pre>${rep.markdownContent
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")}</pre></body></html>`;
-    downloadBlob(html, `${rep.title}.doc`, "application/msword;charset=utf-8");
+    downloadBlob(reportDocument(rep), `${rep.title}.doc`, "application/msword;charset=utf-8");
+  };
+
+  const handlePrint = () => {
+    const rep = brandReports.find((r) => r.id === expandedReportId) || brandReports[0];
+    if (!rep) return;
+    const frame = document.createElement("iframe");
+    frame.setAttribute("title", "打印 GEO 报告");
+    frame.style.cssText = "position:fixed;width:0;height:0;border:0";
+    frame.onload = () => {
+      const printWindow = frame.contentWindow;
+      if (!printWindow) { frame.remove(); return; }
+      printWindow.addEventListener("afterprint", () => frame.remove(), { once: true });
+      printWindow.focus();
+      printWindow.print();
+    };
+    frame.srcdoc = reportDocument(rep);
+    document.body.appendChild(frame);
   };
 
   if (!brand) return null;
@@ -356,7 +460,7 @@ export function MarketingReportCenter() {
             完整排名与竞对名单 · 月度 / 即时营销报告中心
           </h2>
           <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-            汇总全引擎排名表、完整竞对名单、高权引用信源、发稿复测与 AI 引流访客，支持一键导出 CSV / Markdown / Word / PDF
+            即时报告按模型和问句选取最近一批实测，月报按所选月份汇总。分别统计自然发现、点名提及、来源链接及服务商检索回执。
           </p>
         </div>
 
@@ -422,7 +526,8 @@ export function MarketingReportCenter() {
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            disabled={brandReports.length === 0}
+            onClick={handlePrint}
             className="fg-btn-secondary inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium"
           >
             <Printer className="h-3.5 w-3.5" />
@@ -444,7 +549,7 @@ export function MarketingReportCenter() {
             <span className="font-semibold text-[var(--ink-1)]">
               各 AI 引擎完整排名表（{engineRankings.length} 引擎）
             </span>
-            <span className="text-[11px] text-[var(--ink-3)]">随导出报告同步打包</span>
+            <span className="text-[11px] text-[var(--ink-3)]">每个模型、问句的最近一批</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -454,7 +559,7 @@ export function MarketingReportCenter() {
                   <th className="px-2 py-2 text-right font-medium">样本</th>
                   <th className="px-2 py-2 text-right font-medium">提及率</th>
                   <th className="px-2 py-2 text-right font-medium">均排</th>
-                  <th className="px-3 py-2 font-medium">主信源</th>
+                  <th className="px-3 py-2 font-medium">回答链接域名</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
@@ -514,7 +619,7 @@ export function MarketingReportCenter() {
                     className={c.isSelf ? "bg-[var(--accent-soft)]/50" : undefined}
                   >
                     <td className="px-3 py-2 font-mono tabular-nums text-[var(--ink-3)]">
-                      #{idx + 1}
+                      {hasPeers ? `#${idx + 1}` : "—"}
                     </td>
                     <td className="px-2 py-2 font-medium text-[var(--ink-1)]">
                       {c.name}
@@ -528,7 +633,7 @@ export function MarketingReportCenter() {
                       {c.mentions}
                     </td>
                     <td className="px-3 py-2 text-right font-mono tabular-nums text-[var(--ink-1)]">
-                      {c.sharePct}%
+                      {hasPeers ? `${c.sharePct}%` : "名单待确认"}
                     </td>
                   </tr>
                 ))}
@@ -555,7 +660,7 @@ export function MarketingReportCenter() {
             {brandReports.map((rep) => {
               const isOpen = expandedReportId === rep.id;
               return (
-                <div key={rep.id} className="p-4 text-xs">
+                <div key={rep.id} id={"report-" + rep.id} className="p-4 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -601,6 +706,8 @@ export function MarketingReportCenter() {
                         <Download className="h-3 w-3" />
                         <span>Markdown</span>
                       </button>
+                      <a className="fg-btn-secondary inline-flex h-7 items-center px-2.5 text-[11px]" href={"#report-" + rep.id} onClick={() => setExpandedReportId(rep.id)}>工作台链接</a>
+                      <button type="button" className="fg-btn-secondary h-7 px-2.5 text-[11px]" onClick={() => downloadBlob(reportDocument(rep), rep.title + ".html", "text/html;charset=utf-8")}>下载网页版</button>
                       <button
                         type="button"
                         onClick={() => handleExportWord(rep)}
@@ -621,9 +728,7 @@ export function MarketingReportCenter() {
                   </div>
 
                   {isOpen && (
-                    <pre className="mt-3 max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 font-sans text-xs leading-6 text-[var(--ink-1)]">
-                      {rep.markdownContent}
-                    </pre>
+                    <iframe title={rep.title} className="mt-3 h-[420px] w-full rounded-xl border border-[var(--border)] bg-white" sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={reportDocument(rep)} />
                   )}
                 </div>
               );

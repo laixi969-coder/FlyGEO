@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ExternalLink } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { getBrandMeasurements } from "@/lib/geo/measurements";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { GeoContentPlatform } from "@/types/geo";
 
@@ -34,7 +35,7 @@ export default function SourcesPage() {
   const router = useRouter();
   const { brands, activeBrandId, probes } = useGeoStore();
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
-  const brandProbes = probes.filter((p) => p.brandId === brand?.id);
+  const brandProbes = getBrandMeasurements(probes, brand?.id);
 
   const domainStats = useMemo(() => {
     const map = new Map<

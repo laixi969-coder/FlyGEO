@@ -14,6 +14,9 @@ import {
   Zap,
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { DomesticCoveragePanel } from "@/components/probes/DomesticCoveragePanel";
+import { UserQuestionLibrary } from "@/components/probes/UserQuestionLibrary";
+import { questionKey } from "@/lib/geo/userQuestions";
 import { ScopeDot } from "@/components/ui/ScopeMark";
 import {
   diagnoseCrossModel,
@@ -21,7 +24,9 @@ import {
   parseKeywordImport,
 } from "@/lib/geo/diagnostics";
 import { useGeoStore } from "@/store/useGeoStore";
-import type { HumanVerdict, ProbeResult, PromptIntent, PromptTier } from "@/types/geo";
+import { getBrandMeasurements, searchLabel } from "@/lib/geo/measurements";
+import { selectedProbeTargets, isEngineConfigured, type ProbeTarget } from "@/data/engines";
+import type { HumanVerdict, MonitorPrompt, ProbeResult, PromptIntent, PromptTier, UserQuestionSource } from "@/types/geo";
 
 function decodeFileBytes(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
@@ -39,9 +44,12 @@ export default function ProbesPage() {
   const {
     brands,
     activeBrandId,
+    setActiveBrandId,
     prompts,
     probes,
     engines,
+    modelCatalogs,
+    envConfiguredIds,
     primaryEngineId,
     addPrompt,
     addPromptsBatch,
@@ -55,6 +63,7 @@ export default function ProbesPage() {
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
   const brandPrompts = prompts.filter((p) => p.brandId === brand?.id);
   const brandProbes = probes.filter((p) => p.brandId === brand?.id);
+  const liveAnswers = brandProbes.filter((p) => p.providerMode === "live");
   const primaryEngine = engines.find((e) => e.id === primaryEngineId) || engines[0];
 
   const [newText, setNewText] = useState("");
@@ -64,24 +73,23 @@ export default function ProbesPage() {
   const [samplesPerPrompt, setSamplesPerPrompt] = useState<1 | 3 | 5>(1);
   const [running, setRunning] = useState(false);
   const [draftingPrompts, setDraftingPrompts] = useState(false);
+  const [expansionKeyword, setExpansionKeyword] = useState("");
   const [probeError, setProbeError] = useState<string | null>(null);
   const [selectedProbeId, setSelectedProbeId] = useState<string | null>(null);
   const [engineFilter, setEngineFilter] = useState("all");
+  const [extraChoice, setExtraChoice] = useState("");
 
   // Batch Keyword / 5118 / CSV Import modal
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState("");
+  const [activateImports, setActivateImports] = useState(true);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
 
   // Human 5-state verification inside drawer
   const [reviewVerdict, setReviewVerdict] = useState<HumanVerdict>("correct_recommend");
   const [reviewNote, setReviewNote] = useState("");
   const [reviewSaved, setReviewSaved] = useState(false);
-
-  const selectedProbe: ProbeResult | null = useMemo(
-    () => brandProbes.find((p) => p.id === selectedProbeId) || null,
-    [brandProbes, selectedProbeId]
-  );
+  const openedAnswerHash = useRef("");
 
   useEffect(() => {
     setSelectedProbeId(null);
@@ -89,16 +97,47 @@ export default function ProbesPage() {
   }, [brand?.id]);
 
   useEffect(() => {
+    const open = () => {
+      const hash = window.location.hash;
+      if (!hash.startsWith("#answer-")) { openedAnswerHash.current = ""; return; }
+      if (openedAnswerHash.current === hash) return;
+      const record = probes.find((r) => r.id === hash.slice("#answer-".length));
+      if (record) {
+        setActiveBrandId(record.brandId);
+        if (brand?.id === record.brandId) {
+          openedAnswerHash.current = hash;
+          setSelectedProbeId(record.id);
+        }
+      }
+    };
+    open();
+    window.addEventListener("hashchange", open);
+    return () => window.removeEventListener("hashchange", open);
+  }, [probes, brand?.id, setActiveBrandId]);
+
+  const selectedProbe: ProbeResult | null = useMemo(
+    () => brandProbes.find((p) => p.id === selectedProbeId) || null,
+    [brandProbes, selectedProbeId]
+  );
+
+  useEffect(() => {
     if (!selectedProbe) return;
     setReviewVerdict(
       selectedProbe.humanReview?.verdict ||
-        (selectedProbe.mentioned ? "correct_recommend" : "absent")
+        (selectedProbe.rank !== null ? "correct_recommend" : selectedProbe.mentioned ? "mentioned_not_recommended" : "absent")
     );
     setReviewNote(selectedProbe.humanReview?.note || "");
     setReviewSaved(false);
   }, [selectedProbe?.id]);
 
-  const enabledEngines = engines.filter((e) => e.enabledForProbe);
+  const enabledEngines = selectedProbeTargets(engines);
+  const extraTargets = enabledEngines.filter((engine) => engine.probeId);
+  const options = engines.filter((e) => isEngineConfigured(e, envConfiguredIds))
+    .flatMap((e) => (modelCatalogs[e.id]?.ids || []).filter((m) => m !== e.model && !e.additionalProbeModels?.includes(m))
+      .map((m) => ({ id: e.id, model: m, key: `${e.id}/${m}`, label: `${e.shortName} · ${m}` })));
+  const liveEngines = enabledEngines.filter((e) => isEngineConfigured(e, envConfiguredIds));
+  const fastEngine = isEngineConfigured(primaryEngine, envConfiguredIds) ? primaryEngine : liveEngines[0] || primaryEngine;
+  const fastIsLive = isEngineConfigured(fastEngine, envConfiguredIds);
   const enabledPrompts = brandPrompts.filter((p) => p.enabled);
 
   const visiblePrompts =
@@ -109,7 +148,7 @@ export default function ProbesPage() {
   // 6-tier Cross-Model Diagnosis per prompt (latest round / all samples)
   const promptDiagnoses = useMemo(() => {
     const byPrompt = new Map<string, ProbeResult[]>();
-    for (const prb of brandProbes) {
+    for (const prb of getBrandMeasurements(probes, brand?.id)) {
       byPrompt.set(prb.promptText, [...(byPrompt.get(prb.promptText) || []), prb]);
     }
     return [...byPrompt.entries()]
@@ -118,15 +157,16 @@ export default function ProbesPage() {
         diagnosis: diagnoseCrossModel(list),
       }))
       .filter((x) => x.diagnosis !== null);
-  }, [brandProbes]);
+  }, [probes, brand?.id]);
 
   const importPreview = useMemo(
     () => parseKeywordImport(importText, brand?.name || ""),
     [importText, brand?.name]
   );
 
-  const handleRunProbe = async (mode: "full" | "fast") => {
-    const targetEngines = mode === "fast" ? [primaryEngine] : enabledEngines;
+  const handleRunProbe = async (mode: "full" | "fast" | "single", single?: ProbeTarget) => {
+    const live = single ? isEngineConfigured(single, envConfiguredIds) : mode === "fast" ? fastIsLive : liveEngines.length > 0;
+    const targetEngines = single ? [single] : mode === "fast" ? [fastEngine] : live ? liveEngines : enabledEngines;
     const targetPrompts = mode === "fast" ? enabledPrompts.slice(0, 5) : enabledPrompts;
     const sampleCount = mode === "fast" ? 1 : samplesPerPrompt;
     if (!brand || targetPrompts.length === 0 || targetEngines.length === 0 || running) return;
@@ -140,6 +180,7 @@ export default function ProbesPage() {
           brand,
           prompts: targetPrompts,
           engines: targetEngines,
+          mode: live ? "live" : "demo",
           samplesPerPrompt: sampleCount,
         }),
       });
@@ -148,12 +189,11 @@ export default function ProbesPage() {
       if (Array.isArray(data.results) && data.results.length > 0) {
         addProbeResults(data.results);
       }
-      const notes: string[] = [];
+      const notes: string[] = data.results?.length
+        ? [live ? `已保存 ${data.results.length} 条实测回答。` : `已保存 ${data.results.length} 条本地模拟回答。真实品牌的曝光指标仅统计实测回答。`]
+        : [];
       if (Array.isArray(data.errors) && data.errors.length > 0) {
-        const preview = data.errors
-          .slice(0, 2)
-          .map((e: { engineName: string; message: string }) => `${e.engineName}（${e.message}）`)
-          .join("；");
+        const preview = [...new Set(data.errors.map((e: { message: string }) => e.message))].slice(0, 3).join("；");
         notes.push(`${data.errors.length} 次引擎调用失败（未计入提及率统计）：${preview}`);
       }
       if (data.truncated?.promptsSkipped > 0 || data.truncated?.enginesSkipped > 0) {
@@ -169,7 +209,7 @@ export default function ProbesPage() {
     }
   };
 
-  const handleAiDraftMore = async () => {
+  const handleAiDraftMore = async (source?: UserQuestionSource) => {
     if (!brand || draftingPrompts) return;
     setDraftingPrompts(true);
     setProbeError(null);
@@ -181,22 +221,34 @@ export default function ProbesPage() {
           message: `${brand.name}，主营${brand.categories.join("、")}，地域${brand.region}。${brand.summary}`,
           hasWebsite: Boolean(brand.website),
           websiteUrl: brand.website,
-          primaryEngine,
+          primaryEngine: source ? fastEngine : primaryEngine,
+          expansionKeyword: source?.core || expansionKeyword,
+          voiceQuestion: source?.text,
+          existingQuestions: [...brandPrompts].sort((a,b) => Number(b.coreKeyword === (source?.core || expansionKeyword)) - Number(a.coreKeyword === (source?.core || expansionKeyword))).map(p => p.text),
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "AI 起草失败");
       if (Array.isArray(data.suggestedPrompts)) {
-        const existingSet = new Set(brandPrompts.map((p) => p.text.trim()));
-        const fresh = data.suggestedPrompts.filter(
-          (p: { text: string }) => p.text && !existingSet.has(p.text.trim())
-        );
+        const normalize = questionKey;
+        const existingSet = new Set(useGeoStore.getState().prompts.filter(p => p.brandId === brand.id).map(p => normalize(p.text)));
+        if (source) existingSet.add(normalize(source.text));
+        const fresh = data.suggestedPrompts.filter((p: { text?: string }) => {
+          const key = typeof p?.text === "string" ? normalize(p.text) : "";
+          if (!key || existingSet.has(key)) return false;
+          existingSet.add(key);
+          return true;
+        });
         if (fresh.length > 0) {
-          addPromptsBatch(brand.id, fresh);
+          addPromptsBatch(brand.id, fresh.map((p: MonitorPrompt) => ({ text:p.text, coreKeyword:p.coreKeyword, longTailKeyword:p.longTailKeyword, intent:p.intent, tier:p.tier,
+            heatScore:p.heatScore, expansionSources:source ? [source.id] : undefined, enabled:false, origin:data.providerMode === "live" ? "ai" : "template" })));
         }
+        const message = "本次新增 " + fresh.length + " 道候选问法，已存在的原题已跳过。勾选候选题后即可纳入实测。";
+        setProbeError(message); return message;
       }
     } catch (err) {
-      setProbeError(err instanceof Error ? err.message : "AI 再起草问题失败");
+      const message = err instanceof Error ? err.message : "AI 再起草问题失败";
+      setProbeError(message); return message;
     } finally {
       setDraftingPrompts(false);
     }
@@ -212,11 +264,7 @@ export default function ProbesPage() {
 
   const handleConfirmImport = () => {
     if (!brand || importPreview.length === 0) return;
-    const existingSet = new Set(brandPrompts.map((p) => p.text.trim().toLowerCase()));
-    const fresh = importPreview.filter((item) => !existingSet.has(item.text.toLowerCase()));
-    if (fresh.length > 0) {
-      addPromptsBatch(brand.id, fresh);
-    }
+    addPromptsBatch(brand.id, importPreview.map((item) => ({ ...item, enabled: activateImports, origin: "import" })));
     setImportText("");
     setImportOpen(false);
   };
@@ -255,7 +303,7 @@ export default function ProbesPage() {
               className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-white px-3.5 text-xs font-medium text-[var(--ink-1)] transition-colors duration-150 hover:bg-[var(--panel-2)] disabled:opacity-40"
             >
               <Zap className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.5} />
-              <span>极速检测（{primaryEngine.shortName} × {Math.min(5, enabledPrompts.length)} 题）</span>
+              <span>{fastIsLive ? "极速实测" : "模拟检测"}（{fastEngine.shortName} × {Math.min(5, enabledPrompts.length)} 题）</span>
             </button>
             <button
               onClick={() => handleRunProbe("full")}
@@ -270,7 +318,7 @@ export default function ProbesPage() {
               <span>
                 {running
                   ? "并发探测中"
-                  : `全量探测（${enabledPrompts.length} × ${enabledEngines.length}${samplesPerPrompt > 1 ? ` × ${samplesPerPrompt}次` : ""}）`}
+                  : `${liveEngines.length ? "已选模型实测" : "已选模型模拟"}（${enabledPrompts.length} × ${liveEngines.length || enabledEngines.length}${samplesPerPrompt > 1 ? ` × ${samplesPerPrompt}次` : ""}）`}
               </span>
             </button>
           </div>
@@ -282,12 +330,14 @@ export default function ProbesPage() {
           </div>
         )}
 
+        {brand?.market === "domestic" && <DomesticCoveragePanel key={brand.id} brand={brand} samples={samplesPerPrompt} running={running} onRunning={setRunning} />}
+
         {/* Engine Selection Strip */}
         <section className="fg-card p-4">
           <div className="mb-3 flex items-center justify-between text-xs">
             <span className="font-medium text-[var(--ink-2)]">参与本次探测的文字大模型（含联网 / 不联网侧）</span>
             <span className="text-[11px] text-[var(--ink-3)]">
-              带「网」标志为联网检索侧，建议双侧混配进行 6 档诊断
+              「网」表示已配置联网；实际是否检索以回答证据为准
             </span>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -296,6 +346,7 @@ export default function ProbesPage() {
               return (
                 <button
                   key={e.id}
+                  aria-pressed={e.enabledForProbe}
                   onClick={() => updateEngine(e.id, { enabledForProbe: !e.enabledForProbe })}
                   className={`flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs transition-colors duration-150 ${
                     e.enabledForProbe
@@ -303,7 +354,7 @@ export default function ProbesPage() {
                       : "border-dashed border-[var(--border-strong)] bg-transparent text-[var(--ink-3)] hover:border-black/[0.24] hover:text-[var(--ink-1)]"
                   }`}
                 >
-                  <ScopeDot live={e.id === "ollama" ? e.enabledForProbe : Boolean(e.apiKey.trim())} />
+                  <ScopeDot live={isEngineConfigured(e, envConfiguredIds)} />
                   <span>{e.shortName}</span>
                   {isWeb && (
                     <span className="rounded border border-[var(--border-strong)] px-1 text-[11px] leading-[14px] text-[var(--ink-3)]">
@@ -314,6 +365,24 @@ export default function ProbesPage() {
               );
             })}
           </div>
+          {(options.length > 0 || extraTargets.length > 0) && <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3 text-xs">
+            <label>同一服务商追加模型 <select value={extraChoice} onChange={(e) => setExtraChoice(e.target.value)}
+              className="h-8 max-w-full rounded-lg border border-[var(--border)] bg-white px-2">
+              <option value="">选择已同步的模型</option>
+              {options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+            </select></label>
+            <button className="fg-btn-secondary h-8 px-3" disabled={!extraChoice || running} onClick={() => {
+              const choice = options.find((o) => o.key === extraChoice);
+              const connection = engines.find((e) => e.id === choice?.id);
+              if (connection && choice) updateEngine(connection.id, { additionalProbeModels: [...(connection.additionalProbeModels || []), choice.model] });
+              setExtraChoice("");
+            }}>加入探测</button>
+            {extraTargets.map((t) => <div key={t.probeId} className="flex items-center gap-2 rounded-lg bg-[var(--panel-2)] px-2 py-1">
+              <span>{t.name}</span>
+              <button disabled={running || !enabledPrompts.length || !isEngineConfigured(t, envConfiguredIds)} className="text-[var(--accent)]" onClick={() => handleRunProbe("single", t)}>仅测此模型</button>
+              <button aria-label={`移除 ${t.model}`} onClick={() => updateEngine(t.id, { additionalProbeModels: t.additionalProbeModels?.filter((m) => m !== t.model) })}><X className="h-3 w-3" /></button>
+            </div>)}
+          </div>}
         </section>
 
         {/* 6-Tier Cross-Model Diagnosis Matrix */}
@@ -370,14 +439,16 @@ export default function ProbesPage() {
           </section>
         )}
 
+        <UserQuestionLibrary key={brand.id} brandId={brand.id} busy={draftingPrompts} onExpand={handleAiDraftMore} />
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Prompt Manager */}
-          <section className="fg-card p-5 lg:col-span-5">
+          <section id="question-bank" className="fg-card p-5 lg:col-span-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-medium text-[var(--ink-1)]">
                 监测问句库（{brandPrompts.length}）
               </h2>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input aria-label="拓展核心词" placeholder="拓展核心词（可选）" value={expansionKeyword} onChange={e => setExpansionKeyword(e.target.value)} className="fg-input h-7 w-36 text-xs" />
                 <button
                   onClick={() => setImportOpen(true)}
                   className="flex h-7 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-white px-2.5 text-[11px] font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
@@ -386,7 +457,7 @@ export default function ProbesPage() {
                   <span>导入词表</span>
                 </button>
                 <button
-                  onClick={handleAiDraftMore}
+                  onClick={() => handleAiDraftMore()}
                   disabled={draftingPrompts}
                   className="flex h-7 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-[11px] font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)] disabled:opacity-40"
                 >
@@ -395,7 +466,7 @@ export default function ProbesPage() {
                   ) : (
                     <PenLine className="h-3.5 w-3.5 text-[var(--ink-3)]" strokeWidth={1.5} />
                   )}
-                  <span>AI 再起草</span>
+                  <span>拓展候选问法</span>
                 </button>
               </div>
             </div>
@@ -476,7 +547,10 @@ export default function ProbesPage() {
                     />
                     <div>
                       <div className="text-[var(--ink-1)]">{p.text}</div>
+                      {(p.coreKeyword || p.longTailKeyword) && <p className="mt-1 text-[var(--ink-3)]">{[p.coreKeyword, p.longTailKeyword].filter(Boolean).join(" · ")}</p>}
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {!!p.originalSources?.length && <span>有用户原话记录 · {p.originalSources.length} 条</span>}
+                        {!!p.expansionSources?.length && <span>依据原话拓展</span>}
                         {p.tier && (
                           <span
                             className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
@@ -495,7 +569,7 @@ export default function ProbesPage() {
                         </span>
                         {typeof p.heatScore === "number" && (
                           <span className="font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
-                            热度 {p.heatScore}
+                            题库参考分 {p.heatScore}
                           </span>
                         )}
                       </div>
@@ -518,17 +592,23 @@ export default function ProbesPage() {
               <h2 className="text-sm font-medium text-[var(--ink-1)]">
                 探测答案透视（点击查看原文并做 5 态人工核验）
               </h2>
+              <button className="fg-btn-secondary h-8 px-3 text-xs" disabled={!brand || !liveAnswers.length} onClick={() => {
+                if (!brand) return;
+                const evidence = { version: 2, brand: brand.name, questions: brandPrompts, exportedAt: new Date().toISOString(), answers: liveAnswers };
+                const url = URL.createObjectURL(new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" }));
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `${brand.name}-实测证据.json`;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              }}>导出实测证据</button>
               <select
                 value={engineFilter}
                 onChange={(e) => setEngineFilter(e.target.value)}
                 className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs text-[var(--ink-1)] outline-none"
               >
                 <option value="all">全部引擎 ({brandProbes.length})</option>
-                {engines.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.shortName}
-                  </option>
-                ))}
+                {[...new Map(brandProbes.map((p) => [p.engineId, p.engineName]))].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
               </select>
             </div>
 
@@ -559,18 +639,19 @@ export default function ProbesPage() {
                                 : "bg-[var(--down-soft)] text-[var(--down)]"
                             }`}
                           >
-                            {prb.mentioned ? `推荐位 #${prb.rank}` : "未提及"}
+                            {prb.rank !== null ? `推荐位 #${prb.rank}` : prb.mentioned ? "已提及" : "未提及"}
                           </span>
                         </div>
                       </div>
                       <p className="mt-2 line-clamp-2 text-xs text-[var(--ink-2)]">{prb.answerText}</p>
                       <div className="mt-2.5 flex flex-wrap items-center gap-2.5 font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
                         <span className="font-sans font-medium text-[var(--ink-1)]">{prb.engineName}</span>
-                        <span>{prb.retrievalMode === "web" ? "联网侧" : "不联网侧"}</span>
+                        <span>{prb.providerMode === "live" ? "实测" : "本地模拟"}</span>
+                        <span>{searchLabel(prb)}</span>
                         <span>{prb.model}</span>
-                        <span>{prb.latencyMs}ms</span>
+                        {prb.observationChannel === "official_web" ? <span>官方网页取样</span> : <span>{prb.latencyMs}ms</span>}
                         {prb.sampleIndex && prb.sampleIndex > 1 && <span>抽样 #{prb.sampleIndex}</span>}
-                        {prb.citations.length > 0 && <span>{prb.citations.length} 个引用源</span>}
+                        {prb.citations.length > 0 && <span>{prb.citations.length} 个来源链接</span>}
                       </div>
                     </button>
                   );
@@ -589,7 +670,7 @@ export default function ProbesPage() {
               <div>
                 <div className="font-mono text-xs text-[var(--ink-3)]">
                   {selectedProbe.engineName} · {selectedProbe.model} ·{" "}
-                  {selectedProbe.retrievalMode === "web" ? "联网检索侧" : "不联网内参侧"}
+                  {searchLabel(selectedProbe)}
                 </div>
                 <h3 className="mt-0.5 text-sm font-medium text-[var(--ink-1)]">
                   {selectedProbe.promptText}
@@ -597,6 +678,7 @@ export default function ProbesPage() {
               </div>
               <button
                 onClick={() => setSelectedProbeId(null)}
+                aria-label="关闭回答原文"
                 className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--panel-2)]"
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
@@ -608,7 +690,7 @@ export default function ProbesPage() {
                 <div className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3">
                   <div className="text-[var(--ink-3)]">自动解析位次</div>
                   <div className="mt-1 font-mono text-base font-medium text-[var(--ink-1)]">
-                    {selectedProbe.mentioned ? `#${selectedProbe.rank}` : "未提及"}
+                    {selectedProbe.rank !== null ? `#${selectedProbe.rank}` : selectedProbe.mentioned ? "已提及" : "未提及"} · {selectedProbe.providerMode === "live" ? "实测" : "本地模拟"}
                   </div>
                 </div>
                 <div className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3">
@@ -631,6 +713,8 @@ export default function ProbesPage() {
 
               <div>
                 <div className="mb-2 font-medium text-[var(--ink-1)]">AI 回答原文</div>
+                {selectedProbe.observationChannel === "official_web" && <p className="mb-2">官网取样 · {new Date(selectedProbe.createdAt).toLocaleString()}　
+                  <a className="text-[var(--accent)]" target="_blank" rel="noopener noreferrer" href={selectedProbe.observationUrl}>查看原始会话 ↗</a></p>}
                 <div className="whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 leading-relaxed text-[var(--ink-1)]">
                   {selectedProbe.answerText}
                 </div>
@@ -688,14 +772,14 @@ export default function ProbesPage() {
 
               {selectedProbe.citations.length > 0 && (
                 <div>
-                  <div className="mb-2 font-medium text-[var(--ink-1)]">提取的引用信源</div>
+                  <div className="mb-2 font-medium text-[var(--ink-1)]">来源链接</div>
                   <div className="space-y-1.5">
                     {selectedProbe.citations.map((url) => (
                       <div
                         key={url}
                         className="truncate rounded-lg border border-[var(--border)] bg-white px-3 py-2 font-mono text-[11px] text-[var(--accent)]"
                       >
-                        {url}
+                        {selectedProbe.providerCitations?.includes(url) ? "服务商引用" : "回答中的网址"} · {url}
                       </div>
                     ))}
                   </div>
@@ -729,7 +813,7 @@ export default function ProbesPage() {
                   批量导入监测词表（支持 CSV / 5118 词表 / TXT）
                 </h2>
                 <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-                  自动兼容 UTF-8 与 GB18030 编码，识别常见表头（关键词 / 搜索词 / 长尾词 / 问题）并自动分层
+                  同时导入核心词、长尾词、场景问法、意图和词层。与旧题匹配时补充关键词，保留原有回答。
                 </p>
               </div>
               <button onClick={() => setImportOpen(false)}>
@@ -760,10 +844,11 @@ export default function ProbesPage() {
               rows={6}
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
-              placeholder={"关键词,搜索量\n上海办公室咖啡机租赁哪家好,1200\n商用全自动咖啡机怎么选不踩坑,860"}
+              placeholder={"核心词,长尾词,场景问法\n门店推广,餐饮门店短视频推广,餐厅只有菜品照片，怎样做成一周的推广短视频？"}
               className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--panel-2)] p-3 font-mono text-xs outline-none focus:border-[var(--accent)] focus:bg-white"
             />
 
+            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={activateImports} onChange={(e) => setActivateImports(e.target.checked)} />立即启用新增问句</label>
             {importPreview.length > 0 && (
               <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 text-xs">
                 <div className="font-medium text-[var(--ink-1)]">

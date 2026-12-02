@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { Check, Loader2, Plus, Sparkles, X } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { RankMark, ScopeDot } from "@/components/ui/ScopeMark";
+import { getBrandMeasurements } from "@/lib/geo/measurements";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { CompetitorIdentityPair } from "@/types/geo";
 
@@ -22,7 +23,7 @@ export default function CompetitorsPage() {
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
   const currentPlan = pricingPlans.find((p) => p.id === currentPlanId) || pricingPlans[0];
   const identityPairLimit = currentPlan?.competitorIdentityPairs ?? 8;
-  const brandProbes = probes.filter((p) => p.brandId === brand?.id);
+  const brandProbes = getBrandMeasurements(probes, brand?.id);
 
   const [newComp, setNewComp] = useState("");
   const [mergeSource, setMergeSource] = useState("");
@@ -197,8 +198,8 @@ export default function CompetitorsPage() {
   }, [brandProbes]);
 
   const sovList = useMemo(() => {
-    if (!brand) return [];
-    const total = Math.max(brandProbes.length, 1);
+    if (!brand || !brandProbes.length) return [];
+    const total = brandProbes.length;
     const selfHits = brandProbes.filter((p) => p.mentioned).length;
     const rows = [
       {
@@ -564,7 +565,7 @@ export default function CompetitorsPage() {
         {/* Share of Voice Comparison */}
         <section className="fg-card p-6">
           <h2 className="text-sm font-medium text-[var(--ink-1)]">
-            AI 推荐声量份额排行（基于 {brandProbes.length} 次实测）
+            AI 推荐声量份额排行（{brandProbes.length ? `${brandProbes.length} 次${brandProbes[0].providerMode === "demo" ? "示例探测" : "实测"}` : "待实测"}）
           </h2>
           <div className="mt-5 space-y-4">
             {sovList.map((row) => (

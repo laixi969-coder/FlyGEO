@@ -13,6 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { getBrandMeasurements } from "@/lib/geo/measurements";
 import { useGeoStore } from "@/store/useGeoStore";
 import {
   getActiveMediaGateways,
@@ -44,7 +45,7 @@ export default function MediaDistributionPage() {
   const totalReadyGateways = activeMediaGateways.length + (activeMediaGateways.length === 0 && hasLegacyWebhook ? 1 : 0);
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
-  const brandProbes = probes.filter((p) => p.brandId === brand?.id);
+  const brandProbes = getBrandMeasurements(probes, brand?.id);
   const brandArticles = articles.filter((a) => a.brandId === brand?.id);
   const brandOrders = mediaOrders.filter((o) => o.brandId === brand?.id);
 

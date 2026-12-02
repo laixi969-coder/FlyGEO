@@ -13,6 +13,8 @@ import {
   Target,
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { DEMO_BRAND_ID, getBrandMeasurements } from "@/lib/geo/measurements";
+import { isEngineConfigured, selectedProbeTargets } from "@/data/engines";
 import { useGeoStore } from "@/store/useGeoStore";
 import { EngineScope } from "@/components/charts/EngineScope";
 import { RankMark } from "@/components/ui/ScopeMark";
@@ -26,6 +28,7 @@ export default function GeoDashboardPage() {
     probes,
     reputations,
     engines,
+    envConfiguredIds,
     addProbeResults,
     updateBrand,
   } = useGeoStore();
@@ -36,8 +39,11 @@ export default function GeoDashboardPage() {
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
   const brandPrompts = prompts.filter((p) => p.brandId === brand?.id && p.enabled);
-  const brandProbes = probes.filter((p) => p.brandId === brand?.id);
+  const brandProbes = getBrandMeasurements(probes, brand?.id);
   const brandReps = reputations.filter((r) => r.brandId === brand?.id);
+  const activeEngines = selectedProbeTargets(engines);
+  const liveEngines = activeEngines.filter((e) => isEngineConfigured(e, envConfiguredIds));
+  const needsConfig = !liveEngines.length && brand?.id !== DEMO_BRAND_ID;
 
   // Compute Core GEO KPIs (4-dimension visibility score + #1 rate + SOV)
   const metrics = useMemo(() => {
@@ -150,8 +156,9 @@ export default function GeoDashboardPage() {
 
   const handleQuickProbeAll = async () => {
     if (!brand || probing) return;
-    const activeEngines = engines.filter((e) => e.enabledForProbe);
-    if (brandPrompts.length === 0 || activeEngines.length === 0) return;
+    if (brand?.market === "domestic" && brand.id !== DEMO_BRAND_ID) return router.push("/probes#domestic-coverage");
+    if (needsConfig || !activeEngines.length) return router.push("/settings/api");
+    if (brandPrompts.length === 0) return router.push("/probes");
 
     setProbing(true);
     setProbeBanner(null);
@@ -162,7 +169,8 @@ export default function GeoDashboardPage() {
         body: JSON.stringify({
           brand,
           prompts: brandPrompts.slice(0, 3),
-          engines: activeEngines.slice(0, 5),
+          engines: (liveEngines.length ? liveEngines : activeEngines).slice(0, 5),
+          mode: liveEngines.length ? "live" : "demo",
         }),
       });
       const data = await res.json();
@@ -236,7 +244,7 @@ export default function GeoDashboardPage() {
               ) : (
                 <Radar className="h-4 w-4" strokeWidth={1.6} />
               )}
-              <span>{probing ? "多引擎探测中..." : "执行一轮多引擎探测"}</span>
+              <span>{probing ? "探测中…" : brand?.market === "domestic" && brand.id !== DEMO_BRAND_ID ? "国内七家实测" : needsConfig ? "配置实测引擎" : liveEngines.length ? "执行一轮多引擎探测" : "运行示例探测"}</span>
             </button>
           </div>
         </div>
@@ -276,8 +284,14 @@ export default function GeoDashboardPage() {
           </div>
         )}
 
-        {/* Asymmetric KPI Row: Hero 4-Dim Composite Score + 4 Core Metrics */}
-        <div
+        {brandProbes.length === 0 ? (
+          <section className="fg-card p-5">
+            <h2 className="text-sm font-semibold text-[var(--ink-1)]">尚未建立实测基线</h2>
+            <p className="mt-1 text-sm text-[var(--ink-3)]">
+              已启用 {brandPrompts.length} 道监测问题。首次取得模型实测回答后，这里会显示提及率、推荐位次和引用来源。
+            </p>
+          </section>
+        ) : (<div
           className="fg-enter grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[1.45fr_1fr_1fr_1fr_1fr]"
           style={{ ["--stagger" as string]: 0 }}
         >
@@ -348,7 +362,7 @@ export default function GeoDashboardPage() {
               </div>
             </div>
             <div className="mt-3 text-[11px] text-[var(--ink-3)]">
-              基于 {brandProbes.length} 次实测
+              基于 {brandProbes.length} 次{brandProbes[0].providerMode === "demo" ? "示例探测" : "实测"}
             </div>
           </div>
 
@@ -423,7 +437,7 @@ export default function GeoDashboardPage() {
               社媒累计 {brandReps.length} 条声量
             </div>
           </div>
-        </div>
+        </div>)}
 
         {/* Main moment: radar scope (2/3) + actionable gap list (1/3) */}
         <div
@@ -449,7 +463,7 @@ export default function GeoDashboardPage() {
 
             {engineStats.length === 0 ? (
               <div className="py-16 text-center text-xs text-[var(--ink-3)]">
-                暂无探测记录，点击右上角「执行一轮多引擎探测」生成数据
+                首轮实测完成后将显示引擎对比。
               </div>
             ) : (
               <div className="mt-4 grid grid-cols-1 items-center gap-6 md:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]">
@@ -550,7 +564,7 @@ export default function GeoDashboardPage() {
             <div className="mt-5 flex-1 divide-y divide-[var(--border)]">
               {exposureGaps.length === 0 ? (
                 <div className="py-12 text-center text-xs text-[var(--ink-3)]">
-                  当前暂无明显曝光缺口
+                  {brandProbes.length ? "当前暂无明显曝光缺口" : "等待首轮实测后分析曝光缺口。"}
                 </div>
               ) : (
                 exposureGaps.map((gap) => (

@@ -11,6 +11,7 @@ import type {
   ArticleVerification,
   BrandFactCard,
   BrandProfile,
+  BrandSourceEvidence,
   CreatorInquiry,
   CreditCostConfig,
   CreditPack,
@@ -25,6 +26,7 @@ import type {
   MediaChannel,
   MediaOrder,
   MonitorPrompt,
+  UserQuestionSource,
   PricingPlan,
   ProbeResult,
   PromptTier,
@@ -33,7 +35,10 @@ import type {
   SiteAuditReport,
   TextEngineConfig,
 } from "@/types/geo";
-import { DEFAULT_TEXT_ENGINES } from "@/data/engines";
+import { restoreProbeLinks } from "@/lib/geo/sourceLinks";
+import { collectSources, questionKey, type SourceInput } from "@/lib/geo/userQuestions";
+import { DEFAULT_TEXT_ENGINES, LEGACY_ARK_BOT, hasModelId, isEngineConfigured, usesArkBotId, usesProviderOrigin } from "@/data/engines";
+import { DEMO_BRAND_ID } from "@/lib/geo/measurements";
 import { OFFICIAL_GEO_SKILLS } from "@/data/skills";
 import { CURATED_MEDIA_CHANNELS } from "@/data/mediaChannels";
 import { DEFAULT_DISTRIBUTION_GATEWAYS } from "@/data/gatewayTemplates";
@@ -50,7 +55,17 @@ function uid(prefix: string) {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-const DEMO_BRAND_ID = "brand-demo-starcrest";
+function restoreSources(sources: BrandSourceEvidence[] = []) {
+  return sources.filter((s) => s && typeof s.label === "string").map((s) => {
+    if (s.summary === "演示模式占位" || s.label.startsWith("模型语义研判：")) {
+      return { ...s, verified: false };
+    }
+    if (s.type === "手动录入" && s.summary === "由品牌负责人确认") {
+      return { ...s, summary: "由建档人录入。", verified: false };
+    }
+    return s;
+  });
+}
 
 const DEMO_BRAND: BrandProfile = {
   id: DEMO_BRAND_ID,
@@ -499,17 +514,29 @@ const DEMO_REFERRAL_EVENTS: AiReferralEvent[] = [
   },
 ];
 
+interface ModelCatalog {
+  ids: string[];
+  syncedAt: number;
+}
+
+const modelRequests = new Map<string, { controller: AbortController; promise: Promise<void> }>();
+
 export interface GeoState {
   uiTheme: UiTheme;
   sidebarCollapsed: boolean;
   llmModalOpen: boolean;
   primaryEngineId: string;
   engines: TextEngineConfig[];
+  modelCatalogs: Partial<Record<string, ModelCatalog>>;
+  modelSyncStatus: Partial<Record<string, { loading: boolean; error?: string }>>;
+  envConfiguredIds: string[];
   integrations: ExternalIntegrationsConfig;
 
   activeBrandId: string;
   brands: BrandProfile[];
   prompts: MonitorPrompt[];
+  questionSources: UserQuestionSource[];
+  captureQuestionSources: (brandId: string, input: SourceInput[]) => number;
   probes: ProbeResult[];
   reputations: ReputationItem[];
   articles: GeoArticle[];
@@ -543,6 +570,8 @@ export interface GeoState {
   setLlmModalOpen: (v: boolean) => void;
   setPrimaryEngineId: (id: string) => void;
   updateEngine: (id: string, patch: Partial<TextEngineConfig>) => void;
+  syncEngineModels: (id: string) => Promise<void>;
+  setEnvConfiguredIds: (ids: string[]) => void;
   updateIntegrations: (patch: Partial<ExternalIntegrationsConfig>) => void;
 
   addMediaAccount: (acc: Omit<MediaAccount, "id" | "createdAt">) => void;
@@ -612,12 +641,7 @@ export interface GeoState {
   ) => MonitorPrompt;
   addPromptsBatch: (
     brandId: string,
-    items: Array<{
-      text: string;
-      intent: MonitorPrompt["intent"];
-      tier?: PromptTier;
-      heatScore?: number;
-    }>
+    items: Array<Pick<MonitorPrompt, "text" | "intent" | "tier" | "heatScore" | "coreKeyword" | "longTailKeyword" | "origin" | "originalSources" | "expansionSources"> & { enabled?: boolean; updateIntent?: boolean; updateTier?: boolean }>
   ) => void;
   togglePrompt: (id: string) => void;
   deletePrompt: (id: string) => void;
@@ -655,11 +679,28 @@ export const useGeoStore = create<GeoState>()(
       llmModalOpen: false,
       primaryEngineId: "deepseek",
       engines: DEFAULT_TEXT_ENGINES,
+      modelCatalogs: {},
+      modelSyncStatus: {},
+      envConfiguredIds: [],
+      setEnvConfiguredIds: (ids) => {
+        const current = get().envConfiguredIds;
+        if (ids.length !== current.length || ids.some((id, index) => id !== current[index])) {
+          set({ envConfiguredIds: ids });
+        }
+      },
       integrations: DEFAULT_INTEGRATIONS,
 
       activeBrandId: DEMO_BRAND_ID,
       brands: [DEMO_BRAND],
       prompts: DEMO_PROMPTS,
+      questionSources: [],
+      captureQuestionSources: (brandId, input) => {
+        const state = get();
+        if (!state.brands.some(b => b.id === brandId)) throw new Error("找不到当前品牌");
+        const fresh = collectSources(brandId, state.questionSources, input, () => uid("voice"));
+        if (fresh.length) set({ questionSources: [...fresh, ...state.questionSources] });
+        return fresh.length;
+      },
       probes: DEMO_PROBES,
       reputations: DEMO_REPUTATION,
       articles: DEMO_ARTICLES,
@@ -707,10 +748,80 @@ export const useGeoStore = create<GeoState>()(
       setLlmModalOpen: (v) => set({ llmModalOpen: v }),
       setPrimaryEngineId: (id) => set({ primaryEngineId: id }),
 
-      updateEngine: (id, patch) =>
-        set((s) => ({
-          engines: s.engines.map((e) => (e.id === id ? { ...e, ...patch } : e)),
-        })),
+      updateEngine: (id, patch) => {
+        const previous = get().engines.find((e) => e.id === id);
+        if (!previous) return;
+        const next = { ...previous, ...patch };
+        const { envConfiguredIds } = get();
+        const addedKey = id !== "ollama" && !previous.apiKey.trim() && Boolean(patch.apiKey?.trim()) &&
+          !(envConfiguredIds.includes(id) && usesProviderOrigin(previous));
+        const firstKey = addedKey && !get().engines.some((e) => isEngineConfigured(e, envConfiguredIds));
+        if (addedKey) next.enabledForProbe = true;
+        if (id === "hunyuan" && patch.apiKey?.trim() && patch.apiKey !== previous.apiKey &&
+            previous.baseUrl.replace(/\/+$/, "") === "https://api.hunyuan.cloud.tencent.com/v1") {
+          const preset = DEFAULT_TEXT_ENGINES.find((e) => e.id === id)!;
+          next.baseUrl = preset.baseUrl;
+          next.model = preset.model;
+        }
+        const engines = get().engines.map((e) => e.id === id ? next : e);
+        if (next.baseUrl === previous.baseUrl && next.apiKey === previous.apiKey) {
+          set({ engines });
+          return;
+        }
+        modelRequests.get(id)?.controller.abort();
+        modelRequests.delete(id);
+        const modelCatalogs = { ...get().modelCatalogs };
+        const modelSyncStatus = { ...get().modelSyncStatus };
+        delete modelCatalogs[id];
+        delete modelSyncStatus[id];
+        set({ engines, modelCatalogs, modelSyncStatus, ...(firstKey ? { primaryEngineId: id } : {}) });
+      },
+
+      syncEngineModels: (id) => {
+        const pending = modelRequests.get(id);
+        if (pending) return pending.promise;
+        const engine = get().engines.find((e) => e.id === id);
+        if (!engine || usesArkBotId(engine)) return Promise.resolve();
+        const controller = new AbortController();
+        const promise = Promise.resolve().then(async () => {
+          try {
+            if (controller.signal.aborted) return;
+            const response = await fetch("/api/geo/models", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ engine: { id, baseUrl: engine.baseUrl, apiKey: engine.apiKey } }),
+              signal: controller.signal,
+            });
+            const data = await response.json();
+            if (!response.ok || !Array.isArray(data.models)) {
+              throw new Error(typeof data.error === "string" ? data.error : "读取模型目录失败，请重试。");
+            }
+            if (controller.signal.aborted) return;
+            const ids: string[] = data.models.filter((value: unknown) => typeof value === "string" && value.trim());
+            set((s) => {
+              const engines = s.engines.map((current) => {
+                if (current.id !== id || ids.includes(current.model)) return current;
+                const model = current.availableModels.find((value) => ids.includes(value)) ?? ids[0] ?? "";
+                return current.model === model ? current : { ...current, model };
+              });
+              return {
+                engines,
+                modelCatalogs: { ...s.modelCatalogs, [id]: { ids, syncedAt: Date.now() } },
+                modelSyncStatus: { ...s.modelSyncStatus, [id]: { loading: false } },
+              };
+            });
+          } catch (error) {
+            if (controller.signal.aborted) return;
+            const message = error instanceof Error ? error.message : "读取模型目录失败，请重试。";
+            set((s) => ({ modelSyncStatus: { ...s.modelSyncStatus, [id]: { loading: false, error: message } } }));
+          } finally {
+            if (modelRequests.get(id)?.controller === controller) modelRequests.delete(id);
+          }
+        });
+        modelRequests.set(id, { controller, promise });
+        set((s) => ({ modelSyncStatus: { ...s.modelSyncStatus, [id]: { loading: true } } }));
+        return promise;
+      },
 
       updateIntegrations: (patch) =>
         set((s) => ({
@@ -997,7 +1108,9 @@ export const useGeoStore = create<GeoState>()(
           ].slice(0, 100),
         })),
 
-      setActiveBrandId: (id) => set({ activeBrandId: id }),
+      setActiveBrandId: (id) => {
+        if (get().activeBrandId !== id) set({ activeBrandId: id });
+      },
 
       addBrand: (brand) => {
         const now = new Date().toISOString();
@@ -1044,6 +1157,7 @@ export const useGeoStore = create<GeoState>()(
             activeBrandId:
               s.activeBrandId === id ? remaining[0]?.id || "" : s.activeBrandId,
             prompts: s.prompts.filter((p) => p.brandId !== id),
+            questionSources: s.questionSources.filter(q => q.brandId !== id),
             probes: s.probes.filter((p) => p.brandId !== id),
             reputations: s.reputations.filter((r) => r.brandId !== id),
             articles: s.articles.filter((a) => a.brandId !== id),
@@ -1057,6 +1171,7 @@ export const useGeoStore = create<GeoState>()(
           id: uid("pmt"),
           brandId,
           text: text.trim(),
+          origin: "manual",
           intent,
           tier,
           heatScore,
@@ -1069,19 +1184,39 @@ export const useGeoStore = create<GeoState>()(
 
       addPromptsBatch: (brandId, items) => {
         const now = new Date().toISOString();
-        const created = items
-          .filter((i) => i.text.trim())
-          .map((i) => ({
-            id: uid("pmt"),
-            brandId,
-            text: i.text.trim(),
-            intent: i.intent,
-            tier: i.tier || ("中部" as PromptTier),
-            heatScore: typeof i.heatScore === "number" ? i.heatScore : 60,
-            enabled: true,
-            createdAt: now,
+        const normalize = questionKey;
+        set((s) => {
+          const drafts = new Map(items.filter((i) => i.text.trim()).map((i) => [normalize(i.text), i]));
+          const sources = new Map(s.questionSources.filter(q => q.brandId === brandId).map(q => [q.id, q]));
+          const evidence = (item: typeof items[number], previous?: MonitorPrompt) => {
+            const originals = (item.originalSources || []).filter(id => {
+              const source = sources.get(id);
+              return source && normalize(source.text) === normalize(item.text);
+            });
+            const seeds = (item.expansionSources || []).filter(id => sources.has(id));
+            return {
+              ...(originals.length ? { originalSources: [...new Set([...(previous?.originalSources || []), ...originals])] } : {}),
+              ...(seeds.length ? { expansionSources: [...new Set([...(previous?.expansionSources || []), ...seeds])] } : {}),
+            };
+          };
+          const previous = s.prompts.map((p) => {
+            if (p.brandId !== brandId) return p;
+            const key = normalize(p.text);
+            const draft = drafts.get(key);
+            if (!draft) return p;
+            drafts.delete(key);
+            return { ...p, ...evidence(draft,p), intent: draft.updateIntent ? draft.intent : p.intent, tier: draft.updateTier ? draft.tier : p.tier,
+              coreKeyword: draft.coreKeyword?.trim() || p.coreKeyword,
+              longTailKeyword: draft.longTailKeyword?.trim() || p.longTailKeyword };
+          });
+          const created = [...drafts.values()].map((i) => ({
+            id: uid("pmt"), brandId, text: i.text.trim(), intent: i.intent, origin: i.origin, ...evidence(i),
+            tier: i.tier || ("中部" as PromptTier), heatScore: i.heatScore ?? 60,
+            coreKeyword: i.coreKeyword?.trim(), longTailKeyword: i.longTailKeyword?.trim(),
+            enabled: i.enabled ?? true, createdAt: now,
           }));
-        set((s) => ({ prompts: [...created, ...s.prompts] }));
+          return { prompts: [...created, ...previous] };
+        });
       },
 
       togglePrompt: (id) =>
@@ -1113,6 +1248,7 @@ export const useGeoStore = create<GeoState>()(
             activeBrandId: s.activeBrandId,
             brands: s.brands,
             prompts: s.prompts,
+            questionSources: s.questionSources,
             probes: s.probes,
             reputations: s.reputations,
             articles: s.articles,
@@ -1145,7 +1281,7 @@ export const useGeoStore = create<GeoState>()(
               aliases: Array.isArray(b.aliases) ? b.aliases.filter((x): x is string => typeof x === "string") : [],
               categories: Array.isArray(b.categories) ? b.categories.filter((x): x is string => typeof x === "string") : [],
               competitors: Array.isArray(b.competitors) ? b.competitors.filter((x): x is string => typeof x === "string") : [],
-              sources: Array.isArray(b.sources) ? b.sources : [],
+              sources: restoreSources(Array.isArray(b.sources) ? b.sources : []),
               summary: typeof b.summary === "string" ? b.summary : "",
               region: typeof b.region === "string" ? b.region : "",
               market: b.market === "global" ? "global" : "domestic",
@@ -1174,7 +1310,9 @@ export const useGeoStore = create<GeoState>()(
             activeBrandId: resolvedActiveId,
             brands: validBrands,
             prompts: Array.isArray(parsed.prompts) ? parsed.prompts : s.prompts,
-            probes: Array.isArray(parsed.probes) ? parsed.probes : s.probes,
+            questionSources: (Array.isArray(parsed.questionSources) ? parsed.questionSources : s.questionSources)
+              .filter((q: UserQuestionSource) => q && typeof q.id === "string" && typeof q.text === "string" && typeof q.core === "string" && typeof q.reference === "string" && typeof q.observedOn === "string" && validBrands.some(b => b.id === q.brandId)),
+            probes: Array.isArray(parsed.probes) ? parsed.probes.map(restoreProbeLinks) : s.probes,
             reputations: Array.isArray(parsed.reputations) ? parsed.reputations : s.reputations,
             articles: Array.isArray(parsed.articles) ? parsed.articles : s.articles,
             actionItems: Array.isArray(parsed.actionItems) ? parsed.actionItems : s.actionItems,
@@ -1295,21 +1433,36 @@ export const useGeoStore = create<GeoState>()(
       version: 2,
       merge: (persistedState, currentState) => {
         const persisted = (persistedState || {}) as Partial<GeoState>;
-        // Merge persisted API keys onto the latest DEFAULT_TEXT_ENGINES list so new 2026 models always appear
         const persistedEngines = persisted.engines || [];
         const mergedEngines = DEFAULT_TEXT_ENGINES.map((def) => {
           const found = persistedEngines.find((e) => e.id === def.id);
-          return found
-            ? {
-                ...def,
-                baseUrl: found.baseUrl || def.baseUrl,
-                model: found.model || def.model,
-                apiKey: found.apiKey || "",
-                retrievalMode: found.retrievalMode || def.retrievalMode,
-                enabledForProbe: found.enabledForProbe,
-              }
-            : def;
+          if (!found) return { ...def };
+          const oldTencentDefault = def.id === "hunyuan" && !found.apiKey?.trim() &&
+            found.baseUrl === "https://api.hunyuan.cloud.tencent.com/v1" && found.model === "hunyuan-turbos-latest";
+          return {
+            ...def,
+            baseUrl: oldTencentDefault ? def.baseUrl : found.baseUrl ?? def.baseUrl,
+            model: oldTencentDefault ? def.model : found.model ?? def.model,
+            apiKey: found.apiKey || "",
+            retrievalMode: found.retrievalMode || def.retrievalMode,
+            enabledForProbe: found.enabledForProbe ?? def.enabledForProbe,
+            additionalProbeModels: Array.isArray(found.additionalProbeModels)
+              ? [...new Set(found.additionalProbeModels.filter((m) => typeof m === "string" && m.trim()))] : [],
+          };
         });
+        const legacy = persistedEngines.find((e) => e.id === LEGACY_ARK_BOT.id);
+        const doubao = mergedEngines.find((e) => e.id === "doubao")!;
+        if (legacy) {
+          const legacyKey = legacy.apiKey?.trim();
+          if (!hasModelId(legacy) && legacyKey && usesArkBotId(legacy) && usesProviderOrigin(legacy) &&
+              usesProviderOrigin(doubao) && (!doubao.apiKey || doubao.apiKey === legacyKey)) {
+            doubao.apiKey = legacyKey;
+          } else if (hasModelId(legacy) || legacyKey) {
+            mergedEngines.push({ ...LEGACY_ARK_BOT, baseUrl: legacy.baseUrl || LEGACY_ARK_BOT.baseUrl,
+              model: hasModelId(legacy) ? legacy.model : "", apiKey: legacyKey || "",
+              enabledForProbe: legacy.enabledForProbe, retrievalMode: legacy.retrievalMode || "web" });
+          }
+        }
         // Ensure demo brand receives default factCard & archive when upgrading from earlier localStorage
         const mergedBrands = (persisted.brands || currentState.brands).map((b) =>
           b.id === DEMO_BRAND_ID
@@ -1318,7 +1471,7 @@ export const useGeoStore = create<GeoState>()(
                 factCard: b.factCard || DEMO_BRAND.factCard,
                 archive: b.archive || DEMO_BRAND.archive,
               }
-            : b
+            : { ...b, sources: restoreSources(b.sources) }
         );
         // Upgrade persisted distributionGateways: replace unconfigured legacy combined slot
         // and ensure all 6 individually listed domestic PR platforms are present.
@@ -1351,7 +1504,12 @@ export const useGeoStore = create<GeoState>()(
           ...currentState,
           ...persisted,
           engines: mergedEngines,
+          primaryEngineId: mergedEngines.some((e) => e.id === persisted.primaryEngineId)
+            ? persisted.primaryEngineId! : persisted.primaryEngineId === LEGACY_ARK_BOT.id ? "doubao" : currentState.primaryEngineId,
+          modelCatalogs: persisted.modelCatalogs ?? {},
+          modelSyncStatus: currentState.modelSyncStatus,
           brands: mergedBrands,
+          probes: (persisted.probes ?? currentState.probes).map(restoreProbeLinks),
           integrations: { ...DEFAULT_INTEGRATIONS, ...(persisted.integrations || {}) },
           actionItems: persisted.actionItems ?? currentState.actionItems,
           siteAudits: persisted.siteAudits ?? currentState.siteAudits,
@@ -1400,10 +1558,12 @@ export const useGeoStore = create<GeoState>()(
         uiTheme: state.uiTheme,
         primaryEngineId: state.primaryEngineId,
         engines: state.engines,
+        modelCatalogs: state.modelCatalogs,
         integrations: state.integrations,
         activeBrandId: state.activeBrandId,
         brands: state.brands,
         prompts: state.prompts,
+        questionSources: state.questionSources,
         probes: state.probes,
         reputations: state.reputations,
         articles: state.articles,

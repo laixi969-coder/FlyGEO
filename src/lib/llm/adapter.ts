@@ -1,9 +1,8 @@
-import type { BrandProfile, SentimentType, TextEngineConfig } from "@/types/geo";
-import {
-  analyzeSentimentScoped,
-  buildEntityMatcher,
-  visibleAnswerText,
-} from "@/lib/geo/diagnostics";
+import { extractUrlsFromText } from "@/lib/geo/sourceLinks";
+export { extractUrlsFromText } from "@/lib/geo/sourceLinks";
+import type { TextEngineConfig } from "@/types/geo";
+import { hasModelId, usesPerplexityAgent, usesProviderOrigin } from "@/data/engines";
+export { analyzeProbeAnswer } from "@/lib/geo/analyzeAnswer";
 
 const BLOCKED_HOSTS = new Set([
   "169.254.169.254",
@@ -35,13 +34,17 @@ export function assertSafeLlmUrl(rawUrl: string): URL {
   return parsed;
 }
 
+export function llmBasePath(url: URL): string {
+  return url.pathname.replace(/\/+$/, "").replace(/\/(?:chat\/completions|messages|responses|models(?:\/user)?)$/, "");
+}
+
 const ENV_KEY_MAP: Record<string, string> = {
   deepseek: "DEEPSEEK_API_KEY",
   doubao: "DOUBAO_ARK_API_KEY",
   "doubao-web": "DOUBAO_ARK_API_KEY",
   qwen: "QWEN_DASHSCOPE_API_KEY",
   kimi: "KIMI_MOONSHOT_API_KEY",
-  hunyuan: "HUNYUAN_API_KEY",
+  hunyuan: "HUNYUAN_TOKENHUB_API_KEY",
   glm: "GLM_ZHIPU_API_KEY",
   ernie: "ERNIE_QIANFAN_API_KEY",
   openai: "OPENAI_API_KEY",
@@ -61,7 +64,7 @@ export function getEnvConfiguredEngineIds(): string[] {
 export function resolveEngineApiKey(engine: TextEngineConfig): string {
   if (engine.apiKey?.trim()) return engine.apiKey.trim();
   const envName = ENV_KEY_MAP[engine.id];
-  if (envName && process.env[envName]?.trim()) {
+  if (envName && usesProviderOrigin(engine) && process.env[envName]?.trim()) {
     return process.env[envName]!.trim();
   }
   if (engine.id === "ollama") return "ollama-local";
@@ -69,6 +72,7 @@ export function resolveEngineApiKey(engine: TextEngineConfig): string {
 }
 
 export function isEngineLive(engine: TextEngineConfig): boolean {
+  if (!hasModelId(engine) || !engine.baseUrl?.trim()) return false;
   if (engine.id === "ollama") {
     return Boolean(engine.enabledForProbe && engine.baseUrl?.trim());
   }
@@ -80,6 +84,8 @@ export interface LlmCallResult {
   citations: string[];
   model: string;
   latencyMs: number;
+  searchEvidence?: "confirmed" | "not_observed" | "unverified";
+  providerCitations?: string[];
 }
 
 /**
@@ -95,6 +101,7 @@ export async function callTextEngine(params: {
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
+  probeSearch?: boolean;
 }): Promise<LlmCallResult> {
   const { engine, systemPrompt, userPrompt, temperature = 0.5, maxTokens = 1600, timeoutMs = 45000 } = params;
   const apiKey = resolveEngineApiKey(engine);
@@ -102,17 +109,15 @@ export async function callTextEngine(params: {
     throw new Error(`${engine.name} 未配置 API Key`);
   }
 
-  const base = engine.baseUrl.trim().replace(/\/+$/, "");
-  assertSafeLlmUrl(base);
+  if (!hasModelId(engine)) throw new Error("尚未匹配到文字模型，请检查服务商权限并重新同步。");
+  const model = engine.model.trim();
+  const address = assertSafeLlmUrl(engine.baseUrl.trim());
+  const basePath = llmBasePath(address);
   const start = Date.now();
 
   if (engine.protocol === "anthropic") {
-    const anthropicEndpoint = base.endsWith("/v1/messages")
-      ? base
-      : base.endsWith("/v1")
-        ? `${base}/messages`
-        : `${base}/v1/messages`;
-    const res = await fetch(anthropicEndpoint, {
+    address.pathname = (basePath.endsWith("/v1") ? basePath : basePath + "/v1") + "/messages";
+    const res = await fetch(address, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -120,9 +125,9 @@ export async function callTextEngine(params: {
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: engine.model,
+        model,
         max_tokens: maxTokens,
-        temperature,
+        ...(/^claude-(?:sonnet|opus|haiku)-(?:4-[789]|[5-9])/.test(model) ? {} : { temperature }),
         ...(systemPrompt ? { system: systemPrompt } : {}),
         messages: [{ role: "user", content: userPrompt }],
       }),
@@ -144,7 +149,7 @@ export async function callTextEngine(params: {
     return {
       text,
       citations: extractUrlsFromText(text),
-      model: engine.model,
+      model,
       latencyMs: Date.now() - start,
     };
   }
@@ -154,22 +159,47 @@ export async function callTextEngine(params: {
   if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
   messages.push({ role: "user", content: userPrompt });
 
-  const endpoint = base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
-  const modelLower = engine.model.toLowerCase();
-  const omitTemp =
-    modelLower.includes("deepseek-reasoner") ||
-    modelLower.startsWith("o1") ||
-    modelLower.startsWith("o3");
-  const payload: Record<string, unknown> = {
-    model: engine.model,
-    max_tokens: maxTokens,
-    messages,
-  };
-  if (!omitTemp) {
-    payload.temperature = modelLower.includes("kimi-k2.5") ? 1 : temperature;
+  const perplexity = usesPerplexityAgent(engine);
+  const agent = perplexity && !/^sonar(?:-|$)/.test(model);
+  let payload: Record<string, unknown>;
+  if (agent) {
+    address.pathname = "/v1/agent";
+    payload = { model, input: messages.map((message) => ({ type: "message", ...message })), max_output_tokens: maxTokens };
+    if (engine.retrievalMode === "web") payload.tools = [{ type: "web_search" }];
+  } else {
+    let chatBase = basePath;
+    if (engine.id === "ollama" && (!basePath || basePath.endsWith("/api"))) {
+      chatBase = basePath.replace(/\/api$/, "") + "/v1";
+    }
+    address.pathname = perplexity ? "/v1/sonar" : chatBase + "/chat/completions";
+    const modelLower = model.toLowerCase();
+    const modernOpenAI = engine.id === "openai" && /^(?:gpt-(?:[5-9]|\d{2,})|o\d)/.test(modelLower);
+    payload = { model, messages, [modernOpenAI ? "max_completion_tokens" : "max_tokens"]: maxTokens };
+    if (params.probeSearch && engine.id === "qwen" && usesProviderOrigin(engine)
+      && /^(?:(?:zhipu\/)?glm-5\.3(?:-|$)|kimi-k3(?:\.1-pro)?$)/.test(modelLower)) {
+      payload.reasoning_effort = "low";
+      payload.max_tokens = Math.max(maxTokens, 6000);
+    }
+    if (engine.id === "deepseek" && usesProviderOrigin(engine) && /^deepseek-(?:v4-)?flash$/.test(modelLower)) {
+      payload.thinking = { type: "disabled" };
+      if (params.probeSearch && engine.retrievalMode === "web" && modelLower === "deepseek-flash") {
+        payload.tools = [{ type: "deepseek_web_search" }];
+      }
+    }
+    if (engine.id === "qwen" && usesProviderOrigin(engine) && /^(?:qwen3\.8-flash|deepseek-v4-flash)(?:-|$)/.test(modelLower)) {
+      payload.enable_thinking = false;
+      if (params.probeSearch && engine.retrievalMode === "web") {
+        payload.enable_search = true;
+        payload.include_tool_usage = true;
+        payload.search_options = { enable_source: true, enable_citation: true, citation_format: "[ref_<number>]" };
+      }
+    }
+    if (!modernOpenAI && !/deepseek-reasoner|^o[134]|^kimi-k3/.test(modelLower)) {
+      payload.temperature = modelLower.includes("kimi-k2.5") ? 1 : temperature;
+    }
   }
 
-  const res = await fetch(endpoint, {
+  const res = await fetch(address, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -181,112 +211,57 @@ export async function callTextEngine(params: {
   });
 
   if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(`${engine.name} 鉴权失败（HTTP ${res.status}）。请核对密钥所属服务商及模型权限。`);
+    }
     const errText = await res.text();
     throw new Error(`${engine.name} 请求失败 (${res.status}): ${errText.slice(0, 220)}`);
   }
 
   const data = await res.json();
+  if (agent) {
+    type Output = { type: string; content?: { type: string; text?: string }[]; results?: { id?: number | string; url?: string }[] };
+    const output: Output[] = Array.isArray(data.output) ? data.output : [];
+    const text: string = data.output_text || output.filter((item) => item.type === "message")
+      .flatMap((item) => item.content || []).filter((part) => part.type === "output_text").map((part) => part.text).join("\n");
+    const cited = new Set(Array.from(text.matchAll(/\[(\d+)\]/g), (match) => match[1]));
+    const urls = output.filter((item) => item.type === "search_results").flatMap((item) => item.results || [])
+      .filter((hit) => cited.has(String(hit.id))).map((hit) => hit.url).filter((url): url is string => typeof url === "string");
+    return { text, model: data.model || model, citations: [...new Set([...urls, ...extractUrlsFromText(text)])], latencyMs: Date.now() - start };
+  }
   const msg = data?.choices?.[0]?.message;
-  const text: string = msg?.content || msg?.reasoning_content || "";
+  const text: string = typeof msg?.content === "string" ? msg.content.trim() : "";
+  if (!text) throw new Error(`${engine.name} 未返回可见的最终回答，请重试。`);
+  if (params.probeSearch && data.choices[0].finish_reason === "length") {
+    throw new Error(`${engine.name} 回答超出长度限制，本条未计入统计。`);
+  }
   const apiCitations: string[] = Array.isArray(data?.citations)
     ? data.citations.filter((x: unknown): x is string => typeof x === "string")
     : [];
-  const mergedCitations = [...new Set([...apiCitations, ...extractUrlsFromText(text)])];
+  type Annotation = { type?: string; url_citation?: { url?: string }; url?: string };
+  const annotations: Annotation[] = Array.isArray(msg?.annotations) ? msg.annotations : [];
+  const citedIndices = new Set(Array.from(text.matchAll(/\[ref_(\d+)\]/g), (match) => match[1]));
+  type SearchHit = { index?: number | string; url?: string };
+  const hits = data?.search_info?.search_results ?? msg?.search_info?.search_results;
+  const citedHits = Array.isArray(hits) ? (hits as SearchHit[]).filter((hit) => citedIndices.has(String(hit.index)))
+    .map((hit) => hit.url).filter((url): url is string => typeof url === "string" && /^https?:\/\//i.test(url)) : [];
+  const providerCitations = [...new Set([...apiCitations, ...citedHits, ...annotations.filter((a) => a.type === "url_citation")
+    .map((a) => a.url_citation?.url || a.url).filter((url): url is string => typeof url === "string" && /^https?:\/\//i.test(url))])];
+  type SearchStep = { calls?: { type?: string; status?: string }[] };
+  const steps: SearchStep[] = Array.isArray(msg?.server_tool_calls) ? msg.server_tool_calls : [];
+  const searched = steps.some((step) => step.calls?.some((call) => call.type === "deepseek_web_search" && call.status === "completed"))
+    || Number(data?.usage?.x_tools?.search?.count) > 0 || Boolean(Array.isArray(hits) && hits.length);
+  const nativeSearch = Boolean(payload.enable_search || payload.tools || perplexity);
+  const searchEvidence = !params.probeSearch ? undefined : searched || (nativeSearch && providerCitations.length > 0)
+    ? "confirmed" : engine.retrievalMode !== "web" || nativeSearch || engine.id === "deepseek" ? "not_observed" : "unverified";
+  const mergedCitations = [...new Set([...providerCitations, ...extractUrlsFromText(text)])];
 
   return {
     text,
     citations: mergedCitations,
-    model: data?.model || engine.model,
+    providerCitations,
+    searchEvidence,
+    model: data?.model || model,
     latencyMs: Date.now() - start,
-  };
-}
-
-export function extractUrlsFromText(text: string): string[] {
-  const matches = text.match(/https?:\/\/[^\s)）\]>,"']+/g) || [];
-  return [...new Set(matches.map((u) => u.replace(/[.,;。，；]+$/, "")))];
-}
-
-/**
- * Deterministic GEO answer analyzer:
- * Extracts brand mention, recommendation rank (1st/2nd/3rd...), competitor mentions,
- * sentiment polarity, and citation domains from any LLM answer.
- */
-export function analyzeProbeAnswer(
-  answerText: string,
-  brand: BrandProfile,
-  explicitCitations: string[] = []
-): {
-  mentioned: boolean;
-  rank: number | null;
-  sentiment: SentimentType;
-  competitorsMentioned: string[];
-  citations: string[];
-} {
-  // Inspect only visible prose (excluding Markdown link URLs & raw URLs) to prevent slug false-positives
-  const prose = visibleAnswerText(answerText);
-  const brandMatcher = buildEntityMatcher([brand.name, ...(brand.aliases || [])]);
-  const brandMatch = brandMatcher ? brandMatcher.exec(prose) : null;
-  const mentioned = Boolean(brandMatch);
-  const firstProsePos = brandMatch ? brandMatch.index : -1;
-
-  // Detect competitors mentioned with word-boundary-safe entity matchers
-  const compPositions: Array<{ name: string; pos: number }> = [];
-  for (const comp of brand.competitors || []) {
-    const clean = comp.trim();
-    if (!clean) continue;
-    const cm = buildEntityMatcher([clean]);
-    const hit = cm ? cm.exec(prose) : null;
-    if (hit) {
-      compPositions.push({ name: clean, pos: hit.index });
-    }
-  }
-
-  let rank: number | null = null;
-  if (mentioned && firstProsePos !== -1) {
-    // Inspect line rank on `prose` (preserves newlines, excludes URL slugs so URLs never hijack rank)
-    const lineStart = prose.lastIndexOf("\n", firstProsePos) + 1;
-    const lineEndIdx = prose.indexOf("\n", firstProsePos);
-    const currentLine = prose.slice(
-      lineStart,
-      lineEndIdx === -1 ? undefined : lineEndIdx
-    );
-    const directMatch = currentLine.match(/^\s*(?:#{1,4}\s*)?(?:\*\*)?(\d{1,2})\s*[\.\、\)\]]/);
-
-    if (directMatch) {
-      const parsed = Number(directMatch[1]);
-      if (parsed >= 1 && parsed <= 20) rank = parsed;
-    }
-
-    if (rank === null) {
-      const lookback = prose.slice(Math.max(0, lineStart - 240), lineStart);
-      const headingMatches = [
-        ...lookback.matchAll(/(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*\*)?(\d{1,2})\s*[\.\、\)\]]/g),
-      ];
-      if (headingMatches.length > 0) {
-        const lastNum = Number(headingMatches[headingMatches.length - 1][1]);
-        if (lastNum >= 1 && lastNum <= 20) rank = lastNum;
-      }
-    }
-
-    if (rank === null) {
-      const ahead = compPositions.filter((c) => c.pos < firstProsePos).length;
-      rank = ahead + 1;
-    }
-  }
-
-  // Sentence-scoped sentiment (strips "不推荐" / "不建议" before positive cue counting)
-  const sentiment: SentimentType =
-    mentioned && brandMatcher ? analyzeSentimentScoped(prose, brandMatcher) : "neutral";
-
-  const citations = [
-    ...new Set([...explicitCitations, ...extractUrlsFromText(answerText)]),
-  ];
-
-  return {
-    mentioned,
-    rank,
-    sentiment,
-    competitorsMentioned: compPositions.map((c) => c.name),
-    citations,
   };
 }
