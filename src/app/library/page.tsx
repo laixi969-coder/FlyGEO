@@ -2,9 +2,12 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Check, Copy, FileSpreadsheet, Loader2, PenLine, Plus, Trash2, X } from "lucide-react";
+import { Check, Copy, FileSpreadsheet, FileText, Loader2, PenLine, Plus, Trash2, X } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { BrandIntakeTemplatePanel } from "@/components/brands/BrandIntakeTemplatePanel";
 import { KeywordZoneImporter, SCOPE_TYPE_META } from "@/components/keywords/KeywordZoneImporter";
+import type { ParsedBrandIntake } from "@/lib/geo/brandIntakeTemplate";
+import { decomposeKeywordsRuleBased } from "@/lib/geo/keywordDecomposer";
 import { getBrandMeasurements } from "@/lib/geo/measurements";
 import { questionKey } from "@/lib/geo/userQuestions";
 import { useGeoStore } from "@/store/useGeoStore";
@@ -44,6 +47,9 @@ export default function LibraryPage() {
     keywordAssets,
     updateBrand,
     updateFactCard,
+    addPromptsBatch,
+    addKeywordAssetsBatch,
+    syncKeywordAssetsToFlyGeo,
   } = useGeoStore();
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
@@ -75,6 +81,7 @@ export default function LibraryPage() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [draftNotice, setDraftNotice] = useState("");
+  const [intakeModalOpen, setIntakeModalOpen] = useState(false);
   const [kwImportTarget, setKwImportTarget] = useState<{
     scopeType: KeywordScopeType;
     scopeName: string;
@@ -276,7 +283,15 @@ export default function LibraryPage() {
               品牌口径的唯一来源——所有 GEO 稿件均从此事实卡派生，核对台自动校验口径命中与禁用词拦截
             </p>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setIntakeModalOpen(true)}
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-white px-3.5 text-xs font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
+            >
+              <FileText className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />
+              <span>客户资料模板 / 导入更新</span>
+            </button>
             <button
               type="button"
               onClick={() =>
@@ -1105,6 +1120,156 @@ export default function LibraryPage() {
         </div>
         )}
       </div>
+
+      {intakeModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink-1)]/45 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="客户资料核对模板与合并更新"
+        >
+          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg)] shadow-[var(--shadow-lg)]">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
+              <div>
+                <h2 className="text-base font-semibold text-[var(--ink-1)]">
+                  品牌资料核对模板（预填导出给客户 · 回传一键合并）
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--ink-3)]">
+                  下载已预填「{brand.name}」现有资料的模板发给客户补全，收到回传文件后自动合并更新事实卡、产品、FAQ、案例与题库。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIntakeModalOpen(false)}
+                aria-label="关闭窗口"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--panel-2)] hover:text-[var(--ink-1)]"
+              >
+                <X className="h-4 w-4" strokeWidth={1.6} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-6">
+              <BrandIntakeTemplatePanel
+                mode="merge"
+                brand={brand}
+                onClose={() => setIntakeModalOpen(false)}
+                onMergeIntoBrand={(intake: ParsedBrandIntake, fileName: string) => {
+                  const dedupStrings = (a: string[], b: string[]) => [
+                    ...new Set([...a, ...b].map((s) => s.trim()).filter(Boolean)),
+                  ];
+                  const nextCard: BrandFactCard = {
+                    definition: intake.factCard.definition || card.definition,
+                    advantages: intake.factCard.advantages || card.advantages,
+                    suitableFor: intake.factCard.suitableFor || card.suitableFor,
+                    notSuitableFor: intake.factCard.notSuitableFor || card.notSuitableFor,
+                    keyNumbers: [
+                      ...card.keyNumbers,
+                      ...intake.factCard.keyNumbers.filter(
+                        (n) => !card.keyNumbers.some((e) => e.label === n.label && e.value === n.value)
+                      ),
+                    ],
+                    forbiddenWords: dedupStrings(card.forbiddenWords, intake.factCard.forbiddenWords),
+                    updatedAt: new Date().toISOString(),
+                  };
+                  const nextArchive: BrandArchive = {
+                    legalEntity: intake.archive.legalEntity || archive.legalEntity,
+                    products: [
+                      ...archive.products,
+                      ...intake.archive.products.filter(
+                        (p) => !archive.products.some((e) => e.name === p.name)
+                      ),
+                    ],
+                    faqs: [
+                      ...archive.faqs,
+                      ...intake.archive.faqs.filter(
+                        (f) => !archive.faqs.some((e) => e.question === f.question)
+                      ),
+                    ],
+                    people: [
+                      ...archive.people,
+                      ...intake.archive.people.filter(
+                        (p) => !archive.people.some((e) => e.name === p.name)
+                      ),
+                    ],
+                    credentials: [
+                      ...archive.credentials,
+                      ...intake.archive.credentials.filter(
+                        (c) => !archive.credentials.some((e) => e.title === c.title)
+                      ),
+                    ],
+                    cases: [
+                      ...archive.cases,
+                      ...intake.archive.cases.filter(
+                        (c) => !archive.cases.some((e) => e.client === c.client)
+                      ),
+                    ],
+                  };
+
+                  setCard(nextCard);
+                  setArchive(nextArchive);
+                  updateFactCard(brand.id, nextCard);
+                  updateBrand(brand.id, {
+                    aliases: dedupStrings(brand.aliases, intake.profile.aliases),
+                    categories: dedupStrings(brand.categories, intake.profile.categories),
+                    competitors: dedupStrings(brand.competitors, intake.profile.competitors),
+                    region: intake.profile.region || brand.region,
+                    website: intake.profile.website || brand.website,
+                    summary: intake.profile.summary || brand.summary,
+                    archive: nextArchive,
+                    sources: [
+                      ...brand.sources,
+                      {
+                        id: `intake-${Date.now()}`,
+                        type: "手动录入",
+                        label: `客户回传资料表：${fileName}`,
+                        verified: false,
+                        summary: `合并更新 ${intake.matchedFieldCount} 项字段（含 ${intake.archive.products.length} 产品、${intake.archive.faqs.length} FAQ、${intake.archive.cases.length} 案例）。`,
+                      },
+                    ],
+                  });
+
+                  if (intake.prompts.length > 0) {
+                    addPromptsBatch(
+                      brand.id,
+                      intake.prompts.map((p) => ({ ...p, origin: "import" as const, enabled: true }))
+                    );
+                  }
+                  if (intake.keywords.length > 0) {
+                    const scopeName = intake.profile.categories[0] || brand.categories[0] || brand.name;
+                    const decomposed = decomposeKeywordsRuleBased({
+                      entries: intake.keywords.map((kw) => ({ rawTerm: kw })),
+                      brand,
+                      scopeType: brand.categories[0] ? "category" : "brand",
+                      scopeName,
+                      sourceKind: "import_document",
+                      defaultSourceLabel: fileName,
+                    });
+                    if (decomposed.items.length > 0) {
+                      const batchRes = addKeywordAssetsBatch(brand.id, decomposed.items, {
+                        scopeType: brand.categories[0] ? "category" : "brand",
+                        scopeName,
+                        sourceKind: "import_document",
+                        fileName,
+                        totalRawCount: intake.keywords.length,
+                        decomposedCount: decomposed.items.length,
+                        processorMode: "rule",
+                      });
+                      syncKeywordAssetsToFlyGeo(brand.id, batchRes.addedIds, {
+                        toPrompts: intake.prompts.length === 0,
+                        toPools: true,
+                      });
+                    }
+                  }
+
+                  setIntakeModalOpen(false);
+                  setDraftNotice(
+                    `已从「${fileName}」智能合并更新品牌事实卡、7 块档案${intake.prompts.length ? `及 ${intake.prompts.length} 道监测问法` : ""}。`
+                  );
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       {kwImportTarget && (
         <div

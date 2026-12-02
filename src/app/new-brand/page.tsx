@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   FileSearch,
+  FileSpreadsheet,
   Globe,
   Loader2,
   Plus,
@@ -16,9 +17,14 @@ import {
   X,
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { BrandIntakeTemplatePanel } from "@/components/brands/BrandIntakeTemplatePanel";
+import { decomposeKeywordsRuleBased } from "@/lib/geo/keywordDecomposer";
+import type { ParsedBrandIntake } from "@/lib/geo/brandIntakeTemplate";
 import { useGeoStore } from "@/store/useGeoStore";
 import { isEngineConfigured } from "@/data/engines";
 import type {
+  BrandArchive,
+  BrandFactCard,
   BrandIdentity,
   BrandSourceEvidence,
   MarketScope,
@@ -61,10 +67,23 @@ const EMPTY_DRAFT: DraftProfile = {
 
 export default function NewBrandPage() {
   const router = useRouter();
-  const { engines, envConfiguredIds, primaryEngineId, integrations, addBrand, addPromptsBatch } = useGeoStore();
+  const {
+    engines,
+    envConfiguredIds,
+    primaryEngineId,
+    integrations,
+    addBrand,
+    addPromptsBatch,
+    addKeywordAssetsBatch,
+    syncKeywordAssetsToFlyGeo,
+  } = useGeoStore();
 
   const [step, setStep] = useState<1 | 2>(1);
   const [formOnly, setFormOnly] = useState(false);
+  const [intakeOpen, setIntakeOpen] = useState(false);
+  const [importedFactCard, setImportedFactCard] = useState<BrandFactCard | undefined>(undefined);
+  const [importedArchive, setImportedArchive] = useState<BrandArchive | undefined>(undefined);
+  const [importedKeywords, setImportedKeywords] = useState<string[]>([]);
   const [hasWebsite, setHasWebsite] = useState(false);
   const [websiteInput, setWebsiteInput] = useState("");
   const [chatInput, setChatInput] = useState("");
@@ -192,6 +211,129 @@ export default function NewBrandPage() {
     setSuggestedPrompts([]);
     setNewCatInput("");
     setNewCompInput("");
+    setImportedFactCard(undefined);
+    setImportedArchive(undefined);
+    setImportedKeywords([]);
+  };
+
+  const handleApplyIntakeDraft = (intake: ParsedBrandIntake, fileName: string) => {
+    setDraft({
+      name: intake.profile.name,
+      aliases: intake.profile.aliases,
+      market: intake.profile.market,
+      identity: intake.profile.identity,
+      region: intake.profile.region,
+      categories: intake.profile.categories,
+      website: intake.profile.website,
+      summary: intake.profile.summary,
+      competitors: intake.profile.competitors,
+      rationale: {
+        market: "由企业建档模板读取",
+        identity: "由企业建档模板读取",
+        region: intake.profile.region ? "由企业建档模板读取" : undefined,
+        categories: intake.profile.categories.length ? "由企业建档模板读取" : undefined,
+      },
+    });
+    setImportedFactCard(intake.factCard);
+    setImportedArchive(intake.archive);
+    setImportedKeywords(intake.keywords);
+    setToolSteps([
+      {
+        id: `intake-${Date.now()}`,
+        type: "手动录入",
+        label: `企业建档资料表：${fileName}`,
+        verified: false,
+        summary: `从「${fileName}」自动读取 ${intake.matchedFieldCount} 项企业资料（含事实卡、${intake.archive.products.length} 个产品、${intake.archive.faqs.length} 条 FAQ、${intake.archive.cases.length} 个案例）。`,
+      },
+    ]);
+    if (intake.prompts.length > 0) {
+      setSuggestedPrompts(
+        intake.prompts.map((p) => ({
+          ...p,
+          origin: "import" as const,
+          selected: true,
+        }))
+      );
+    }
+    setFormOnly(true);
+    setHasDraftCard(true);
+    setIntakeOpen(false);
+    setAdvisorReply(`已从「${fileName}」自动读取品牌基础档案、权威事实卡及品牌档案 7 块，请在下方复核后确认建档。`);
+  };
+
+  const handleDirectCreateFromIntake = (intake: ParsedBrandIntake, fileName: string) => {
+    const brandName = intake.profile.name.trim();
+    if (!brandName) return;
+    const created = addBrand({
+      name: brandName,
+      aliases: intake.profile.aliases,
+      market: intake.profile.market,
+      identity: intake.profile.identity,
+      region: intake.profile.region,
+      categories: intake.profile.categories,
+      website: intake.profile.website,
+      summary: intake.profile.summary,
+      competitors: intake.profile.competitors,
+      factCard: intake.factCard,
+      archive: intake.archive,
+      sources: [
+        {
+          id: `intake-${Date.now()}`,
+          type: "手动录入",
+          label: `企业建档资料表：${fileName}`,
+          verified: false,
+          summary: `从「${fileName}」一键导入建档（含事实卡、${intake.archive.products.length} 产品、${intake.archive.faqs.length} FAQ、${intake.archive.cases.length} 案例）。`,
+        },
+      ],
+      rationale: {
+        market: "由企业建档模板读取",
+        identity: "由企业建档模板读取",
+        region: intake.profile.region ? "由企业建档模板读取" : undefined,
+        categories: intake.profile.categories.length ? "由企业建档模板读取" : undefined,
+      },
+    });
+
+    if (intake.prompts.length > 0) {
+      addPromptsBatch(
+        created.id,
+        intake.prompts.map((p) => ({
+          ...p,
+          origin: "import" as const,
+          enabled: true,
+        }))
+      );
+    }
+
+    if (intake.keywords.length > 0) {
+      const scopeName = intake.profile.categories[0] || brandName;
+      const decomposed = decomposeKeywordsRuleBased({
+        entries: intake.keywords.map((kw) => ({ rawTerm: kw })),
+        brand: created,
+        scopeType: intake.profile.categories[0] ? "category" : "brand",
+        scopeName,
+        sourceKind: "import_document",
+        defaultSourceLabel: fileName,
+      });
+      if (decomposed.items.length > 0) {
+        const batchRes = addKeywordAssetsBatch(created.id, decomposed.items, {
+          scopeType: intake.profile.categories[0] ? "category" : "brand",
+          scopeName,
+          sourceKind: "import_document",
+          fileName,
+          totalRawCount: intake.keywords.length,
+          decomposedCount: decomposed.items.length,
+          processorMode: "rule",
+        });
+        syncKeywordAssetsToFlyGeo(created.id, batchRes.addedIds, {
+          toPrompts: intake.prompts.length === 0,
+          toPools: true,
+          enablePrompts: true,
+        });
+      }
+    }
+
+    setIntakeOpen(false);
+    router.push("/library");
   };
 
   const handleConfirmProfileToStep2 = () => {
@@ -220,6 +362,8 @@ export default function NewBrandPage() {
       website: draft.website.trim(),
       summary: draft.summary.trim(),
       competitors: draft.competitors,
+      factCard: importedFactCard,
+      archive: importedArchive,
       sources:
         toolSteps.length > 0
           ? toolSteps
@@ -248,6 +392,32 @@ export default function NewBrandPage() {
       }));
     if (selected.length > 0) {
       addPromptsBatch(created.id, selected);
+    }
+    if (importedKeywords.length > 0) {
+      const scopeName = created.categories[0] || created.name;
+      const decomposed = decomposeKeywordsRuleBased({
+        entries: importedKeywords.map((kw) => ({ rawTerm: kw })),
+        brand: created,
+        scopeType: created.categories[0] ? "category" : "brand",
+        scopeName,
+        sourceKind: "import_document",
+        defaultSourceLabel: "企业建档资料表",
+      });
+      if (decomposed.items.length > 0) {
+        const batchRes = addKeywordAssetsBatch(created.id, decomposed.items, {
+          scopeType: created.categories[0] ? "category" : "brand",
+          scopeName,
+          sourceKind: "import_document",
+          fileName: "企业建档资料表",
+          totalRawCount: importedKeywords.length,
+          decomposedCount: decomposed.items.length,
+          processorMode: "rule",
+        });
+        syncKeywordAssetsToFlyGeo(created.id, batchRes.addedIds, {
+          toPrompts: false,
+          toPools: true,
+        });
+      }
     }
     router.push("/library");
   };
@@ -300,7 +470,15 @@ export default function NewBrandPage() {
           </div>
 
           {step === 1 && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIntakeOpen(true)}
+                className="fg-btn-primary inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" strokeWidth={1.6} />
+                <span>下载企业填报模板 / 一键导入建档</span>
+              </button>
               <button
                 type="button"
                 onClick={handleResetOnboarding}
@@ -997,6 +1175,44 @@ export default function NewBrandPage() {
           </div>
         </div>
       </div>
+
+      {intakeOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink-1)]/45 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="企业资料填报模板与一键建档"
+        >
+          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg)] shadow-[var(--shadow-lg)]">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
+              <div>
+                <h2 className="text-base font-semibold text-[var(--ink-1)]">
+                  品牌 / 企业 GEO 建档资料模板（下载发客户 · 回传秒读）
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--ink-3)]">
+                  下载 Word / Excel / Markdown 标准模板发给品牌方填写，回传后一键读取基础档案、事实卡、产品/FAQ/案例与监测问法。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIntakeOpen(false)}
+                aria-label="关闭窗口"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--panel-2)] hover:text-[var(--ink-1)]"
+              >
+                <X className="h-4 w-4" strokeWidth={1.6} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-6">
+              <BrandIntakeTemplatePanel
+                mode="create"
+                onLoadDraft={handleApplyIntakeDraft}
+                onDirectCreate={handleDirectCreateFromIntake}
+                onClose={() => setIntakeOpen(false)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </GeoShell>
   );
 }
