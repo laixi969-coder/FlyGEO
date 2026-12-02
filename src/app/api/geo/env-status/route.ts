@@ -8,5 +8,6 @@ import { getEnvConfiguredEngineIds } from "@/lib/llm/adapter";
 export async function GET() {
   return NextResponse.json({
     envConfiguredIds: getEnvConfiguredEngineIds(),
+    api5118EnvConfigured: Boolean(process.env.API_5118_KEY?.trim()),
   });
 }

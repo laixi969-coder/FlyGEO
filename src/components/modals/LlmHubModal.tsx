@@ -8,6 +8,7 @@ import { getActiveCreatorGateways, getActiveMediaGateways } from "@/data/gateway
 import type { MediaAccount, RetrievalMode, TextEngineConfig, WebSearchProvider } from "@/types/geo";
 import { hasModelId, isEngineConfigured, usesArkBotId, usesProviderOrigin } from "@/data/engines";
 import { EngineModelPicker } from "./EngineModelPicker";
+import { Api5118ConfigCard } from "@/components/admin/Api5118ConfigCard";
 import { ScopeDot } from "@/components/ui/ScopeMark";
 
 function ApiKeyField({ engine, onCommit }: { engine: TextEngineConfig; onCommit: () => void }) {
@@ -309,6 +310,11 @@ export function LlmHubModal({ asPage = false, initialProvider = "" }: { asPage?:
                     />
                   </label>
                 </div>
+
+                {/* 5118 Official API Integration */}
+                <div className="mt-3 border-t border-[var(--border)] pt-3">
+                  <Api5118ConfigCard compact />
+                </div>
               </div>
 
               {/* 2. Multi-Gateway Media Publishing & Creator Fulfillment Hub */}
@@ -607,6 +613,11 @@ export function LlmHubModal({ asPage = false, initialProvider = "" }: { asPage?:
               </div>
             );
           })}
+            {asPage && (
+              <div className="pt-2">
+                <Api5118ConfigCard />
+              </div>
+            )}
             </>
           )}
         </div>

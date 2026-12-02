@@ -325,9 +325,56 @@ export interface ExternalIntegrationsConfig {
   bochaApiKey: string;
   tavilyApiKey: string;
   serperApiKey: string;
+  api5118Key?: string;
+  api5118Endpoint?: string;
   mediaPublishWebhookUrl: string;
   mediaPublishToken: string;
   mediaPublishProviderName: string;
+}
+
+export type KeywordScopeType = "brand" | "category" | "product" | "industry";
+
+export type KeywordSourceKind =
+  | "import_spreadsheet"
+  | "import_document"
+  | "import_paste"
+  | "5118_api"
+  | "open_suggest";
+
+export interface KeywordAssetItem {
+  id: string;
+  brandId: string;
+  scopeType: KeywordScopeType;
+  scopeName: string;
+  rawTerm: string;
+  coreKeyword: string;
+  longTailKeyword: string;
+  suggestedPrompt: string;
+  intent: PromptIntent;
+  tier: PromptTier;
+  pool: "neutral" | "negative" | "event";
+  heatScore: number;
+  searchVolume?: number;
+  sourceKind: KeywordSourceKind;
+  sourceLabel: string;
+  batchId?: string;
+  syncedToPrompts?: boolean;
+  syncedToPool?: boolean;
+  createdAt: string;
+}
+
+export interface KeywordImportBatch {
+  id: string;
+  brandId: string;
+  scopeType: KeywordScopeType;
+  scopeName: string;
+  sourceKind: KeywordSourceKind;
+  fileName: string;
+  totalRawCount: number;
+  decomposedCount: number;
+  processorMode: "ai" | "rule";
+  modelUsed?: string;
+  createdAt: string;
 }
 
 export interface MediaAccount {

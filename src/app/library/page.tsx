@@ -2,11 +2,13 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Check, Copy, Loader2, PenLine, Plus, Trash2 } from "lucide-react";
+import { Check, Copy, FileSpreadsheet, Loader2, PenLine, Plus, Trash2, X } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { KeywordZoneImporter, SCOPE_TYPE_META } from "@/components/keywords/KeywordZoneImporter";
 import { getBrandMeasurements } from "@/lib/geo/measurements";
+import { questionKey } from "@/lib/geo/userQuestions";
 import { useGeoStore } from "@/store/useGeoStore";
-import type { BrandArchive, BrandFactCard, FactCardNumber } from "@/types/geo";
+import type { BrandArchive, BrandFactCard, FactCardNumber, KeywordScopeType } from "@/types/geo";
 
 function emptyArchive(): BrandArchive {
   return {
@@ -39,6 +41,7 @@ export default function LibraryPage() {
     articles,
     engines,
     primaryEngineId,
+    keywordAssets,
     updateBrand,
     updateFactCard,
   } = useGeoStore();
@@ -72,6 +75,24 @@ export default function LibraryPage() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [draftNotice, setDraftNotice] = useState("");
+  const [kwImportTarget, setKwImportTarget] = useState<{
+    scopeType: KeywordScopeType;
+    scopeName: string;
+  } | null>(null);
+
+  const keywordCountByScope = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!brand) return map;
+    for (const a of keywordAssets) {
+      if (a.brandId !== brand.id) continue;
+      const k = `${a.scopeType}::${questionKey(a.scopeName)}`;
+      map.set(k, (map.get(k) || 0) + 1);
+    }
+    return map;
+  }, [keywordAssets, brand]);
+
+  const countForScope = (scopeType: KeywordScopeType, scopeName: string) =>
+    keywordCountByScope.get(`${scopeType}::${questionKey(scopeName)}`) || 0;
 
   useEffect(() => {
     setCard(brand?.factCard || emptyFactCard());
@@ -257,6 +278,19 @@ export default function LibraryPage() {
           </div>
           <div className="flex items-center gap-2.5">
             <button
+              type="button"
+              onClick={() =>
+                setKwImportTarget({
+                  scopeType: brand.categories.length > 0 ? "category" : "brand",
+                  scopeName: brand.categories[0] || brand.name,
+                })
+              }
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-white px-3.5 text-xs font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />
+              <span>导入关键词文档/表格</span>
+            </button>
+            <button
               onClick={handleAdvisorDraft}
               disabled={drafting}
               className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-white px-3.5 text-xs font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)] disabled:opacity-40"
@@ -369,6 +403,41 @@ export default function LibraryPage() {
               <label className="block space-y-1">业务品类
                 <input className="fg-input w-full" value={categoryText} onChange={(e) => setCategoryText(e.target.value)} placeholder="多个品类用顿号分隔" />
               </label>
+              <div className="border-t border-[var(--border)] pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-[var(--ink-1)]">按品牌 / 品类所属区导入关键词文档与表格</span>
+                  <Link href="/keywords" className="text-[11px] font-medium text-[var(--accent)] hover:underline">
+                    查看全部词库 →
+                  </Link>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setKwImportTarget({ scopeType: "brand", scopeName: brand.name })}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--panel-2)] px-2 py-1 text-[11px] text-[var(--ink-1)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                  >
+                    <FileSpreadsheet className="h-3 w-3 text-[var(--accent)]" />
+                    <span>品牌区：{brand.name}</span>
+                    <span className="font-mono text-[10.5px] text-[var(--ink-3)]">
+                      ({countForScope("brand", brand.name)})
+                    </span>
+                  </button>
+                  {brand.categories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setKwImportTarget({ scopeType: "category", scopeName: cat })}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--panel-2)] px-2 py-1 text-[11px] text-[var(--ink-1)] hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                    >
+                      <FileSpreadsheet className="h-3 w-3 text-[var(--accent)]" />
+                      <span>品类：{cat}</span>
+                      <span className="font-mono text-[10.5px] text-[var(--ink-3)]">
+                        ({countForScope("category", cat)})
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </section>
 
             {/* 2. Products & Services */}
@@ -387,19 +456,31 @@ export default function LibraryPage() {
                       <div className="text-[11px] text-[var(--accent)]">客群：{p.targetCustomer}</div>
                       <div className="mt-0.5 text-[var(--ink-2)]">{p.description}</div>
                     </div>
-                    <button
-                      onClick={() => {
-                        const next = {
-                          ...archive,
-                          products: archive.products.filter((x) => x.id !== p.id),
-                        };
-                        setArchive(next);
-                        updateBrand(brand.id, { archive: next });
-                      }}
-                      className="text-[var(--ink-3)] hover:text-[var(--down)]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setKwImportTarget({ scopeType: "product", scopeName: p.name })
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 py-1 text-[11px] font-medium text-[var(--accent)] hover:border-[var(--accent)]"
+                      >
+                        <FileSpreadsheet className="h-3 w-3" />
+                        <span>导入词表 ({countForScope("product", p.name)})</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          const next = {
+                            ...archive,
+                            products: archive.products.filter((x) => x.id !== p.id),
+                          };
+                          setArchive(next);
+                          updateBrand(brand.id, { archive: next });
+                        }}
+                        className="text-[var(--ink-3)] hover:text-[var(--down)]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1024,6 +1105,49 @@ export default function LibraryPage() {
         </div>
         )}
       </div>
+
+      {kwImportTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink-1)]/45 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="导入所属区关键词文档与表格"
+        >
+          <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg)] shadow-[var(--shadow-lg)]">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
+              <div>
+                <h2 className="text-base font-semibold text-[var(--ink-1)]">
+                  向「{SCOPE_TYPE_META[kwImportTarget.scopeType].short} · {kwImportTarget.scopeName}」导入关键词文档 / 表格
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--ink-3)]">
+                  自动解析 5118 表格、Excel (.xlsx)、Word (.docx)、CSV、Markdown 文档，清洗分解为核心词、长尾词与 FlyGEO 场景问法。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setKwImportTarget(null)}
+                aria-label="关闭窗口"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--panel-2)] hover:text-[var(--ink-1)]"
+              >
+                <X className="h-4 w-4" strokeWidth={1.6} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-6">
+              <KeywordZoneImporter
+                brand={brand}
+                initialScopeType={kwImportTarget.scopeType}
+                initialScopeName={kwImportTarget.scopeName}
+                onClose={() => setKwImportTarget(null)}
+                onCommitted={(summary) => {
+                  setDraftNotice(
+                    `已向「${SCOPE_TYPE_META[summary.scopeType].short} · ${summary.scopeName}」入库 ${summary.addedCount} 条分解关键词，同步 ${summary.syncedPrompts} 道监测问法与 ${summary.syncedPoolWords} 个雷达词。`
+                  );
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </GeoShell>
   );
 }

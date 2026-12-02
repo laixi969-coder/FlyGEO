@@ -4,18 +4,31 @@ import React, { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  CheckCircle2,
+  Download,
   ExternalLink,
+  FileSpreadsheet,
   Flame,
+  FolderKanban,
+  Globe2,
   Loader2,
   Plus,
   Radar,
+  RefreshCw,
   Search,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import {
+  KeywordZoneImporter,
+  SCOPE_TYPE_META,
+} from "@/components/keywords/KeywordZoneImporter";
 import { getBrandMeasurements } from "@/lib/geo/measurements";
+import { questionKey } from "@/lib/geo/userQuestions";
 import { useGeoStore, type BrandKeywordPool } from "@/store/useGeoStore";
+import type { KeywordScopeType, PromptIntent } from "@/types/geo";
 
 type PoolKey = keyof BrandKeywordPool;
 
@@ -53,6 +66,18 @@ interface LiveScanHit {
   layer: string;
 }
 
+interface ZoneEntry {
+  key: string;
+  scopeType: KeywordScopeType;
+  scopeName: string;
+  count: number;
+}
+
+function escapeCsvCell(val: string | number | undefined): string {
+  const s = String(val ?? "");
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
 export default function KeywordRadarPage() {
   const router = useRouter();
   const {
@@ -64,7 +89,11 @@ export default function KeywordRadarPage() {
     engines,
     integrations,
     keywordPools,
+    keywordAssets,
+    keywordImportBatches,
     updateKeywordPool,
+    deleteKeywordAsset,
+    syncKeywordAssetsToFlyGeo,
     addPrompt,
   } = useGeoStore();
 
@@ -72,6 +101,14 @@ export default function KeywordRadarPage() {
   const brandProbes = getBrandMeasurements(probes, brand?.id);
   const brandReps = reputations.filter((r) => r.brandId === brand?.id);
   const brandPrompts = prompts.filter((p) => p.brandId === brand?.id);
+  const brandAssets = useMemo(
+    () => keywordAssets.filter((a) => a.brandId === brand?.id),
+    [keywordAssets, brand?.id]
+  );
+  const brandBatches = useMemo(
+    () => keywordImportBatches.filter((b) => b.brandId === brand?.id),
+    [keywordImportBatches, brand?.id]
+  );
 
   const pool: BrandKeywordPool = useMemo(() => {
     if (!brand) return { neutral: [], negative: [], event: [] };
@@ -83,6 +120,17 @@ export default function KeywordRadarPage() {
       }
     );
   }, [brand, keywordPools]);
+
+  // Scoped Zone Hub state
+  const [selectedZoneKey, setSelectedZoneKey] = useState<string>("all");
+  const [assetSearch, setAssetSearch] = useState("");
+  const [assetIntentFilter, setAssetIntentFilter] = useState<"all" | PromptIntent>("all");
+  const [importerOpen, setImporterOpen] = useState(false);
+  const [importerTab, setImporterTab] = useState<"import" | "mining">("import");
+  const [importerScope, setImporterScope] = useState<{
+    scopeType: KeywordScopeType;
+    scopeName: string;
+  } | null>(null);
 
   const [inputs, setInputs] = useState<Record<PoolKey, string>>({
     neutral: "",
@@ -99,6 +147,144 @@ export default function KeywordRadarPage() {
   const [addedToast, setAddedToast] = useState<string | null>(null);
 
   const deepseekEngine = engines.find((e) => e.id === "deepseek");
+
+  const showToast = (msg: string) => {
+    setAddedToast(msg);
+    setTimeout(() => setAddedToast(null), 4000);
+  };
+
+  // Build unified zone pills: Brand Zone + Category Zones + Product Zones + Any Custom Imported Zones
+  const zones: ZoneEntry[] = useMemo(() => {
+    if (!brand) return [];
+    const map = new Map<string, ZoneEntry>();
+    const addZone = (scopeType: KeywordScopeType, scopeName: string) => {
+      const clean = scopeName.trim();
+      if (!clean) return;
+      const key = `${scopeType}::${questionKey(clean)}`;
+      if (!map.has(key)) {
+        map.set(key, { key, scopeType, scopeName: clean, count: 0 });
+      }
+    };
+
+    addZone("brand", brand.name);
+    for (const cat of brand.categories) addZone("category", cat);
+    for (const prod of brand.archive?.products || []) addZone("product", prod.name);
+
+    for (const asset of brandAssets) {
+      const key = `${asset.scopeType}::${questionKey(asset.scopeName)}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        map.set(key, {
+          key,
+          scopeType: asset.scopeType,
+          scopeName: asset.scopeName,
+          count: 1,
+        });
+      }
+    }
+
+    return [...map.values()];
+  }, [brand, brandAssets]);
+
+  const activeZone = useMemo(
+    () => zones.find((z) => z.key === selectedZoneKey) || null,
+    [zones, selectedZoneKey]
+  );
+
+  const filteredAssets = useMemo(() => {
+    const q = assetSearch.trim().toLowerCase();
+    return brandAssets.filter((a) => {
+      if (activeZone) {
+        const key = `${a.scopeType}::${questionKey(a.scopeName)}`;
+        if (key !== activeZone.key) return false;
+      }
+      if (assetIntentFilter !== "all" && a.intent !== assetIntentFilter) return false;
+      if (q) {
+        const hay = `${a.coreKeyword} ${a.longTailKeyword} ${a.suggestedPrompt} ${a.scopeName} ${a.sourceLabel}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [brandAssets, activeZone, assetIntentFilter, assetSearch]);
+
+  const openImporterForCurrentZone = (tab: "import" | "mining") => {
+    if (!brand) return;
+    setImporterTab(tab);
+    if (activeZone) {
+      setImporterScope({
+        scopeType: activeZone.scopeType,
+        scopeName: activeZone.scopeName,
+      });
+    } else {
+      setImporterScope({
+        scopeType: brand.categories.length > 0 ? "category" : "brand",
+        scopeName: brand.categories[0] || brand.name,
+      });
+    }
+    setImporterOpen(true);
+  };
+
+  const handleExportAssetsCsv = () => {
+    if (!brand || filteredAssets.length === 0) return;
+    const header = [
+      "归属类型",
+      "归属区",
+      "核心词",
+      "长尾词",
+      "场景问法",
+      "意图",
+      "词层",
+      "词池",
+      "GEO热度",
+      "搜索量/指数",
+      "来源",
+    ];
+    const lines = [
+      header.join(","),
+      ...filteredAssets.map((a) =>
+        [
+          SCOPE_TYPE_META[a.scopeType].short,
+          a.scopeName,
+          a.coreKeyword,
+          a.longTailKeyword,
+          a.suggestedPrompt,
+          a.intent,
+          a.tier,
+          a.pool,
+          a.heatScore,
+          a.searchVolume ?? "",
+          a.sourceLabel,
+        ]
+          .map(escapeCsvCell)
+          .join(",")
+      ),
+    ];
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${brand.name}-${activeZone?.scopeName || "全部分区"}-FlyGEO关键词资产.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleBatchSyncVisible = () => {
+    if (!brand || filteredAssets.length === 0) return;
+    const ids = filteredAssets.map((a) => a.id);
+    const res = syncKeywordAssetsToFlyGeo(brand.id, ids, {
+      toPrompts: true,
+      toPools: true,
+      enablePrompts: true,
+      addCategoryIfMissing: true,
+    });
+    showToast(
+      `已同步 ${res.syncedPrompts} 条场景问法至监测题库，新增 ${res.syncedPoolWords} 个词至关键词雷达词池`
+    );
+  };
 
   const handleAddWord = (key: PoolKey) => {
     if (!brand) return;
@@ -212,27 +398,374 @@ export default function KeywordRadarPage() {
               关键词与场景问法
             </h1>
             <p className="mt-1 text-sm text-[var(--ink-3)]">
-              按业务整理核心词、长尾词和用户问法，跟踪生成式搜索中的品牌提及。
+              按领域 / 产品品类 / 品牌所属区导入关键词文档与表格（兼容 5118、Excel、Word），或用开源多源与 5118 API 实时拓词，自动梳理分解为 FlyGEO 可探测资产。
             </p>
           </div>
-          {addedToast && (
-            <div className="rounded-lg bg-[var(--up-soft)] px-3 py-1.5 text-xs font-medium text-[var(--up)]">
-              {addedToast}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openImporterForCurrentZone("mining")}
+              className="fg-btn-secondary inline-flex h-9 items-center gap-1.5 px-3.5 text-xs font-medium"
+            >
+              <Globe2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />
+              <span>开源 / 5118 实时拓词</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openImporterForCurrentZone("import")}
+              className="fg-btn-primary inline-flex h-9 items-center gap-1.5 px-4 text-xs font-medium"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" strokeWidth={1.6} />
+              <span>导入关键词文档 / 表格</span>
+            </button>
+          </div>
+        </div>
+
+        {addedToast && (
+          <div className="flex items-center justify-between rounded-xl border border-[var(--up)]/25 bg-[var(--up-soft)] px-4 py-2.5 text-xs font-medium text-[var(--up)]">
+            <span>{addedToast}</span>
+            <button type="button" onClick={() => setAddedToast(null)}>
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Scoped Domain / Product Category / Brand Keyword Asset Hub */}
+        <section className="fg-card overflow-hidden p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <FolderKanban className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.6} />
+                <h2 className="text-sm font-semibold text-[var(--ink-1)]">
+                  领域 / 产品品类 / 品牌所属区词库（{brandAssets.length} 条已分解资产）
+                </h2>
+              </div>
+              <p className="mt-0.5 text-xs text-[var(--ink-3)]">
+                点击任意所属区即可查看该领域/品类/品牌的关键词资产，或直接在该区导入 5118 表格、Excel、Word、Markdown 词库并自动拆解为 GEO 场景问法。
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {filteredAssets.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleBatchSyncVisible}
+                    className="fg-btn-secondary inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />
+                    <span>同步当前 {filteredAssets.length} 条至题库与词池</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportAssetsCsv}
+                    className="fg-btn-secondary inline-flex h-8 items-center gap-1 px-2.5 text-xs"
+                  >
+                    <Download className="h-3.5 w-3.5" strokeWidth={1.6} />
+                    <span>导出 CSV</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Zone Pills */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelectedZoneKey("all")}
+              className={`h-8 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                selectedZoneKey === "all"
+                  ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                  : "border-[var(--border-strong)] bg-[var(--panel-2)] text-[var(--ink-2)] hover:text-[var(--ink-1)]"
+              }`}
+            >
+              全部所属区 ({brandAssets.length})
+            </button>
+            {zones.map((z) => {
+              const active = selectedZoneKey === z.key;
+              return (
+                <button
+                  key={z.key}
+                  type="button"
+                  onClick={() => setSelectedZoneKey(z.key)}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                    active
+                      ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                      : "border-[var(--border-strong)] bg-[var(--bg)] text-[var(--ink-2)] hover:border-[var(--accent)]/50 hover:text-[var(--ink-1)]"
+                  }`}
+                >
+                  <span
+                    className={`rounded px-1 py-0.2 text-[10px] ${
+                      active
+                        ? "bg-white/20 text-white"
+                        : "bg-[var(--panel-2)] text-[var(--ink-3)]"
+                    }`}
+                  >
+                    {SCOPE_TYPE_META[z.scopeType].short}
+                  </span>
+                  <span>{z.scopeName}</span>
+                  <span className="font-mono text-[11px] opacity-80">({z.count})</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                setImporterTab("import");
+                setImporterScope({ scopeType: "category", scopeName: "" });
+                setImporterOpen(true);
+              }}
+              className="inline-flex h-8 items-center gap-1 rounded-lg border border-dashed border-[var(--accent)]/50 bg-[var(--accent-soft)]/50 px-2.5 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>新建品类区并导入</span>
+            </button>
+          </div>
+
+          {/* Active Zone Quick Action Strip & Search */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--panel-2)]/60 px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-[var(--ink-1)]">
+                当前视图：
+                {activeZone
+                  ? `${SCOPE_TYPE_META[activeZone.scopeType].label} · ${activeZone.scopeName}`
+                  : "全部所属区"}
+              </span>
+              <button
+                type="button"
+                onClick={() => openImporterForCurrentZone("import")}
+                className="font-medium text-[var(--accent)] hover:underline"
+              >
+                + 导入此区文档/表格
+              </button>
+              <span className="text-[var(--ink-3)]">·</span>
+              <button
+                type="button"
+                onClick={() => openImporterForCurrentZone("mining")}
+                className="font-medium text-[var(--accent)] hover:underline"
+              >
+                + 实时拓词（开源/5118）
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                value={assetSearch}
+                onChange={(e) => setAssetSearch(e.target.value)}
+                placeholder="筛选核心词、长尾词或问法..."
+                className="h-7 w-48 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-xs outline-none focus:border-[var(--accent)]"
+              />
+              <select
+                value={assetIntentFilter}
+                onChange={(e) => setAssetIntentFilter(e.target.value as "all" | PromptIntent)}
+                className="h-7 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2 text-xs outline-none"
+              >
+                <option value="all">全部意图</option>
+                <option value="品类推荐">品类推荐</option>
+                <option value="场景痛点">场景痛点</option>
+                <option value="对比评测">对比评测</option>
+                <option value="口碑避坑">口碑避坑</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Decomposed Assets Table */}
+          {filteredAssets.length > 0 ? (
+            <div className="max-h-[420px] overflow-auto rounded-lg border border-[var(--border)]">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 border-b border-[var(--border)] bg-[var(--panel-2)] text-[var(--ink-3)]">
+                  <tr>
+                    <th className="px-3 py-2 font-medium">所属区</th>
+                    <th className="px-3 py-2 font-medium">核心词 / 长尾词</th>
+                    <th className="px-3 py-2 font-medium">分解后的 FlyGEO 场景问法</th>
+                    <th className="px-3 py-2 font-medium">意图 · 词层</th>
+                    <th className="px-3 py-2 font-medium">热度 / 指数</th>
+                    <th className="px-3 py-2 font-medium">状态</th>
+                    <th className="px-3 py-2 text-right font-medium">操作</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {filteredAssets.map((a) => (
+                    <tr key={a.id} className="hover:bg-[var(--panel-2)]/50">
+                      <td className="whitespace-nowrap px-3 py-2.5 align-top">
+                        <span className="rounded bg-[var(--panel-2)] px-1.5 py-0.5 text-[10.5px] text-[var(--ink-2)]">
+                          {SCOPE_TYPE_META[a.scopeType].short} · {a.scopeName}
+                        </span>
+                        <div className="mt-0.5 max-w-[130px] truncate text-[10.5px] text-[var(--ink-3)]">
+                          {a.sourceLabel}
+                        </div>
+                      </td>
+                      <td className="max-w-[200px] px-3 py-2.5 align-top">
+                        <div className="font-medium text-[var(--ink-1)]">{a.coreKeyword}</div>
+                        <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">
+                          {a.longTailKeyword}
+                        </div>
+                      </td>
+                      <td className="max-w-[340px] px-3 py-2.5 align-top leading-5 text-[var(--ink-1)]">
+                        {a.suggestedPrompt}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 align-top">
+                        <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10.5px] text-[var(--accent)]">
+                          {a.intent}
+                        </span>
+                        <span className="ml-1 rounded bg-[var(--panel-2)] px-1.5 py-0.5 text-[10.5px] text-[var(--ink-2)]">
+                          {a.tier}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 align-top font-mono text-[11px] text-[var(--ink-2)] tabular-nums">
+                        <div>热度 {a.heatScore}</div>
+                        {a.searchVolume !== undefined && (
+                          <div className="text-[10.5px] text-[var(--ink-3)]">
+                            指数 {a.searchVolume}
+                          </div>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 align-top">
+                        {a.syncedToPrompts ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--up)]">
+                            <CheckCircle2 className="h-3 w-3" /> 已入题库
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              syncKeywordAssetsToFlyGeo(brand.id, [a.id], {
+                                toPrompts: true,
+                                toPools: true,
+                                enablePrompts: true,
+                              });
+                              showToast(`已将「${a.coreKeyword}」同步至监测题库与词池`);
+                            }}
+                            className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                          >
+                            同步入题库
+                          </button>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 text-right align-top">
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              router.push(`/content?prompt=${encodeURIComponent(a.suggestedPrompt)}`)
+                            }
+                            className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                          >
+                            写稿
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteKeywordAsset(a.id)}
+                            aria-label="删除关键词资产"
+                            className="text-[var(--ink-3)] hover:text-[var(--down)]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--panel-2)]/30 px-5 py-7 text-center">
+              <p className="text-xs font-medium text-[var(--ink-1)]">
+                {activeZone
+                  ? `「${activeZone.scopeName}」所属区暂未导入关键词资产`
+                  : "尚未导入任何领域 / 品类 / 品牌关键词文档"}
+              </p>
+              <p className="mt-1 text-xs text-[var(--ink-3)]">
+                支持直接上传 5118 导出的 .xlsx/.csv、行业 Word (.docx)/Markdown 文档，或点击「开源 / 5118 实时拓词」零成本拉取多平台下拉需求图谱并自动分解。
+              </p>
+              <div className="mt-3.5 flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openImporterForCurrentZone("import")}
+                  className="fg-btn-primary inline-flex h-8 items-center gap-1.5 px-3.5 text-xs font-medium"
+                >
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                  <span>导入文档 / 表格并分解</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openImporterForCurrentZone("mining")}
+                  className="fg-btn-secondary inline-flex h-8 items-center gap-1.5 px-3.5 text-xs font-medium"
+                >
+                  <Globe2 className="h-3.5 w-3.5 text-[var(--accent)]" />
+                  <span>免费开源多平台实时拓词</span>
+                </button>
+              </div>
             </div>
           )}
-        </div>
+
+          {brandBatches.length > 0 && (
+            <details className="text-xs text-[var(--ink-2)]">
+              <summary className="cursor-pointer font-medium text-[var(--ink-2)] hover:text-[var(--ink-1)]">
+                最近导入与拓词批次记录（{brandBatches.length} 批）
+              </summary>
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {brandBatches.slice(0, 6).map((b) => (
+                  <div
+                    key={b.id}
+                    className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)]/60 px-3 py-2 text-[11px]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-medium text-[var(--ink-1)]">
+                        {b.fileName}
+                      </span>
+                      <span className="shrink-0 font-mono text-[10.5px] text-[var(--accent)]">
+                        {b.decomposedCount} 词
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[var(--ink-3)]">
+                      {SCOPE_TYPE_META[b.scopeType].short} · {b.scopeName} ·{" "}
+                      {b.processorMode === "ai" ? `AI (${b.modelUsed || ""})` : "规则分解"}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+        </section>
 
         <section className="fg-card overflow-hidden p-5">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 className="font-semibold">场景问法与监测词表（{brandPrompts.length} 题）</h2>
-            <a href="/probes#question-bank" className="text-xs text-[var(--accent)]">管理问句与导入词表</a>
+            <a href="/probes#question-bank" className="text-xs text-[var(--accent)]">
+              前往探测题库管理 →
+            </a>
           </div>
-          {brandPrompts.length ? <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead><tr>
-            {["核心词", "长尾词", "用户问法", "意图", "监测状态"].map((k) => <th key={k} className="px-2 py-2">{k}</th>)}
-          </tr></thead><tbody>{brandPrompts.map((p) => <tr className="border-t border-[var(--border)]" key={p.id}>
-            <td className="px-2 py-2">{p.coreKeyword || "待补"}</td><td className="px-2 py-2">{p.longTailKeyword || "待补"}</td>
-            <td className="px-2 py-2">{p.text}</td><td className="px-2 py-2">{p.intent}</td><td className="whitespace-nowrap px-2 py-2">{p.enabled ? "已启用" : "候选"}</td>
-          </tr>)}</tbody></table></div> : <p className="text-xs">从题库导入首批问法后，可在这里查看词与题的对应关系。</p>}
+          {brandPrompts.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr>
+                    {["核心词", "长尾词", "用户问法", "意图", "监测状态"].map((k) => (
+                      <th key={k} className="px-2 py-2">
+                        {k}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {brandPrompts.map((p) => (
+                    <tr className="border-t border-[var(--border)]" key={p.id}>
+                      <td className="px-2 py-2">{p.coreKeyword || "待补"}</td>
+                      <td className="px-2 py-2">{p.longTailKeyword || "待补"}</td>
+                      <td className="px-2 py-2">{p.text}</td>
+                      <td className="px-2 py-2">{p.intent}</td>
+                      <td className="whitespace-nowrap px-2 py-2">
+                        {p.enabled ? "已启用" : "候选"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-xs">从上方导入词库或从题库导入首批问法后，可在这里查看词与题的对应关系。</p>
+          )}
         </section>
 
         {/* 3 Keyword Pools */}
@@ -319,7 +852,10 @@ export default function KeywordRadarPage() {
             </div>
             <div className="mt-4 divide-y divide-[var(--border)]">
               {scanResult.hits.map((h, i) => (
-                <div key={i} className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0">
+                <div
+                  key={i}
+                  className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0"
+                >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded bg-[var(--panel-2)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--ink-2)]">
@@ -327,7 +863,9 @@ export default function KeywordRadarPage() {
                       </span>
                       <span className="text-xs font-medium text-[var(--ink-1)]">{h.title}</span>
                       {h.domain && (
-                        <span className="font-mono text-[11px] text-[var(--ink-3)]">{h.domain}</span>
+                        <span className="font-mono text-[11px] text-[var(--ink-3)]">
+                          {h.domain}
+                        </span>
                       )}
                     </div>
                     <p className="mt-1 text-xs leading-5 text-[var(--ink-2)]">{h.summary}</p>
@@ -438,8 +976,7 @@ export default function KeywordRadarPage() {
                                 row.pool === "negative" ? "口碑避坑" : "品类推荐",
                                 "中部"
                               );
-                              setAddedToast(`已将「${row.word}」生成问句并加入监测题库`);
-                              setTimeout(() => setAddedToast(null), 3000);
+                              showToast(`已将「${row.word}」生成问句并加入监测题库`);
                             }}
                             className="inline-flex h-7 items-center gap-1 rounded-md bg-[var(--accent-soft)] px-2.5 text-[11.5px] font-medium text-[var(--accent)] hover:opacity-90"
                           >
@@ -465,6 +1002,54 @@ export default function KeywordRadarPage() {
           </div>
         </section>
       </div>
+
+      {/* Scoped Keyword Document Importer / Live Miner Modal */}
+      {importerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink-1)]/45 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="关键词文档导入与多源拓词"
+        >
+          <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg)] shadow-[var(--shadow-lg)]">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
+              <div>
+                <h2 className="text-base font-semibold text-[var(--ink-1)]">
+                  关键词文档导入、梳理分解与多源拓词
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--ink-3)]">
+                  按领域 / 产品品类 / 品牌归属区导入表格或文档，自动清洗拆解为核心词、长尾词与 FlyGEO 监测问法。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImporterOpen(false)}
+                aria-label="关闭窗口"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--panel-2)] hover:text-[var(--ink-1)]"
+              >
+                <X className="h-4 w-4" strokeWidth={1.6} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-6">
+              <KeywordZoneImporter
+                brand={brand}
+                initialScopeType={importerScope?.scopeType}
+                initialScopeName={importerScope?.scopeName}
+                initialTab={importerTab}
+                onClose={() => setImporterOpen(false)}
+                onCommitted={(summary) => {
+                  setSelectedZoneKey(
+                    `${summary.scopeType}::${questionKey(summary.scopeName)}`
+                  );
+                  showToast(
+                    `已向「${SCOPE_TYPE_META[summary.scopeType].short} · ${summary.scopeName}」入库 ${summary.addedCount} 条分解词，同步 ${summary.syncedPrompts} 道监测问法与 ${summary.syncedPoolWords} 个雷达词`
+                  );
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </GeoShell>
   );
 }

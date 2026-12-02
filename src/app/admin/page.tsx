@@ -19,6 +19,7 @@ import {
   Users,
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { Api5118ConfigCard } from "@/components/admin/Api5118ConfigCard";
 import { DistributionGatewaysPanel } from "@/components/admin/DistributionGatewaysPanel";
 import { useGeoStore } from "@/store/useGeoStore";
 import { SUPER_ADMIN_EMAIL } from "@/data/pricing";
@@ -345,7 +346,7 @@ export default function SuperAdminPage() {
               { id: "plans", label: "套餐改价与权益", icon: CreditCard },
               { id: "credits", label: "算力包与扣费标准", icon: Coins },
               { id: "media", label: "媒体发稿渠道改价", icon: Newspaper },
-              { id: "gateways", label: "发稿与达人 API 网关", icon: PlugZap },
+              { id: "gateways", label: "API 网关与 5118 数据源", icon: PlugZap },
               { id: "tenants", label: "客户与点数 / 发公告", icon: Users },
               { id: "security", label: "超管密码与审计日志", icon: History },
             ] as const
@@ -767,8 +768,13 @@ export default function SuperAdminPage() {
           </section>
         )}
 
-        {/* TAB 3.5: Distribution & Creator API Gateways */}
-        {activeTab === "gateways" && <DistributionGatewaysPanel onNotice={flash} />}
+        {/* TAB 3.5: 5118 Keyword Data Source & Distribution / Creator API Gateways */}
+        {activeTab === "gateways" && (
+          <div className="space-y-6">
+            <Api5118ConfigCard onAudit={appendAdminAuditLog} onNotice={flash} />
+            <DistributionGatewaysPanel onNotice={flash} />
+          </div>
+        )}
 
         {/* TAB 4: Tenants & System Broadcast */}
         {activeTab === "tenants" && (

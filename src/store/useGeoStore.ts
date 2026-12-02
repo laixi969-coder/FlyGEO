@@ -21,6 +21,9 @@ import type {
   GeoSkill,
   HumanAnswerReview,
   InboxMessage,
+  KeywordAssetItem,
+  KeywordImportBatch,
+  KeywordScopeType,
   MarketingReportRecord,
   MediaAccount,
   MediaChannel,
@@ -450,6 +453,8 @@ const DEFAULT_INTEGRATIONS: ExternalIntegrationsConfig = {
   bochaApiKey: "",
   tavilyApiKey: "",
   serperApiKey: "",
+  api5118Key: "",
+  api5118Endpoint: "",
   mediaPublishWebhookUrl: "",
   mediaPublishToken: "",
   mediaPublishProviderName: "自定义发稿 API / Webhook",
@@ -550,6 +555,8 @@ export interface GeoState {
   creatorInquiries: CreatorInquiry[];
   distributionGateways: DistributionGateway[];
   keywordPools: Record<string, BrandKeywordPool>;
+  keywordAssets: KeywordAssetItem[];
+  keywordImportBatches: KeywordImportBatch[];
   marketingReports: MarketingReportRecord[];
   instantReportUsedCount: number;
   aiReferralEvents: AiReferralEvent[];
@@ -595,6 +602,29 @@ export interface GeoState {
   setDefaultDistributionGateway: (id: string) => void;
 
   updateKeywordPool: (brandId: string, pool: BrandKeywordPool) => void;
+  addKeywordAssetsBatch: (
+    brandId: string,
+    items: Array<
+      Omit<
+        KeywordAssetItem,
+        "id" | "brandId" | "createdAt" | "batchId" | "syncedToPrompts" | "syncedToPool"
+      >
+    >,
+    batchMeta?: Omit<KeywordImportBatch, "id" | "brandId" | "createdAt">
+  ) => { addedIds: string[]; addedCount: number; updatedCount: number; batchId?: string };
+  updateKeywordAsset: (id: string, patch: Partial<KeywordAssetItem>) => void;
+  deleteKeywordAsset: (id: string) => void;
+  deleteKeywordAssetsByScope: (brandId: string, scopeType: KeywordScopeType, scopeName: string) => void;
+  syncKeywordAssetsToFlyGeo: (
+    brandId: string,
+    assetIds: string[],
+    options?: {
+      toPrompts?: boolean;
+      toPools?: boolean;
+      enablePrompts?: boolean;
+      addCategoryIfMissing?: boolean;
+    }
+  ) => { syncedPrompts: number; syncedPoolWords: number };
 
   addMarketingReport: (rep: Omit<MarketingReportRecord, "id" | "createdAt">) => MarketingReportRecord;
   deleteMarketingReport: (id: string) => void;
@@ -714,6 +744,8 @@ export const useGeoStore = create<GeoState>()(
       creatorInquiries: [],
       distributionGateways: DEFAULT_DISTRIBUTION_GATEWAYS,
       keywordPools: DEFAULT_KEYWORD_POOLS,
+      keywordAssets: [],
+      keywordImportBatches: [],
       marketingReports: [],
       instantReportUsedCount: 0,
       aiReferralEvents: DEMO_REFERRAL_EVENTS,
@@ -939,6 +971,216 @@ export const useGeoStore = create<GeoState>()(
           keywordPools: { ...s.keywordPools, [brandId]: pool },
         })),
 
+      addKeywordAssetsBatch: (brandId, items, batchMeta) => {
+        const now = new Date().toISOString();
+        const batchId = batchMeta ? uid("kwb") : undefined;
+        const addedIds: string[] = [];
+        let addedCount = 0;
+        let updatedCount = 0;
+
+        set((s) => {
+          const existingByKey = new Map<string, KeywordAssetItem>();
+          for (const asset of s.keywordAssets) {
+            if (asset.brandId !== brandId) continue;
+            const k = `${asset.scopeType}::${questionKey(asset.scopeName)}::${questionKey(asset.rawTerm)}`;
+            existingByKey.set(k, asset);
+          }
+
+          const updatedMap = new Map<string, KeywordAssetItem>();
+          const newlyCreated: KeywordAssetItem[] = [];
+
+          for (const item of items) {
+            const rawTerm = item.rawTerm.trim();
+            const scopeName = item.scopeName.trim() || "未分类领域";
+            if (!rawTerm) continue;
+            const key = `${item.scopeType}::${questionKey(scopeName)}::${questionKey(rawTerm)}`;
+            const existing = existingByKey.get(key);
+            if (existing) {
+              updatedCount += 1;
+              addedIds.push(existing.id);
+              updatedMap.set(existing.id, {
+                ...existing,
+                coreKeyword: item.coreKeyword || existing.coreKeyword,
+                longTailKeyword: item.longTailKeyword || existing.longTailKeyword,
+                suggestedPrompt: item.suggestedPrompt || existing.suggestedPrompt,
+                intent: item.intent || existing.intent,
+                tier: item.tier || existing.tier,
+                pool: item.pool || existing.pool,
+                heatScore: Math.max(existing.heatScore, item.heatScore),
+                searchVolume: item.searchVolume ?? existing.searchVolume,
+              });
+            } else {
+              const id = uid("kwa");
+              addedCount += 1;
+              addedIds.push(id);
+              const created: KeywordAssetItem = {
+                ...item,
+                id,
+                brandId,
+                scopeName,
+                rawTerm,
+                batchId,
+                syncedToPrompts: false,
+                syncedToPool: false,
+                createdAt: now,
+              };
+              existingByKey.set(key, created);
+              newlyCreated.push(created);
+            }
+          }
+
+          const mergedAssets = [
+            ...newlyCreated,
+            ...s.keywordAssets.map((a) => updatedMap.get(a.id) || a),
+          ].slice(0, 3000);
+
+          const nextBatches =
+            batchMeta && batchId
+              ? [
+                  { ...batchMeta, id: batchId, brandId, createdAt: now },
+                  ...s.keywordImportBatches,
+                ].slice(0, 120)
+              : s.keywordImportBatches;
+
+          return {
+            keywordAssets: mergedAssets,
+            keywordImportBatches: nextBatches,
+          };
+        });
+
+        return { addedIds, addedCount, updatedCount, batchId };
+      },
+
+      updateKeywordAsset: (id, patch) =>
+        set((s) => ({
+          keywordAssets: s.keywordAssets.map((a) => (a.id === id ? { ...a, ...patch } : a)),
+        })),
+
+      deleteKeywordAsset: (id) =>
+        set((s) => ({
+          keywordAssets: s.keywordAssets.filter((a) => a.id !== id),
+        })),
+
+      deleteKeywordAssetsByScope: (brandId, scopeType, scopeName) =>
+        set((s) => ({
+          keywordAssets: s.keywordAssets.filter(
+            (a) =>
+              !(
+                a.brandId === brandId &&
+                a.scopeType === scopeType &&
+                questionKey(a.scopeName) === questionKey(scopeName)
+              )
+          ),
+        })),
+
+      syncKeywordAssetsToFlyGeo: (brandId, assetIds, options = {}) => {
+        const {
+          toPrompts = true,
+          toPools = true,
+          enablePrompts = true,
+          addCategoryIfMissing = true,
+        } = options;
+        const state = get();
+        const idSet = new Set(assetIds);
+        const targets = state.keywordAssets.filter(
+          (a) => a.brandId === brandId && idSet.has(a.id)
+        );
+        if (targets.length === 0) return { syncedPrompts: 0, syncedPoolWords: 0 };
+
+        let syncedPrompts = 0;
+        if (toPrompts) {
+          const promptDrafts = targets
+            .filter((a) => a.suggestedPrompt.trim().length >= 4)
+            .map((a) => ({
+              text: a.suggestedPrompt.trim(),
+              coreKeyword: a.coreKeyword,
+              longTailKeyword: a.longTailKeyword,
+              intent: a.intent,
+              tier: a.tier,
+              heatScore: a.heatScore,
+              origin: "import" as const,
+              enabled: enablePrompts,
+              updateIntent: true,
+              updateTier: true,
+            }));
+          syncedPrompts = promptDrafts.length;
+          if (promptDrafts.length > 0) {
+            state.addPromptsBatch(brandId, promptDrafts);
+          }
+        }
+
+        let syncedPoolWords = 0;
+        const brand = get().brands.find((b) => b.id === brandId);
+        if (toPools && brand) {
+          const currentPool: BrandKeywordPool = get().keywordPools[brandId] || {
+            neutral: [...brand.categories.slice(0, 3), brand.name],
+            negative: [],
+            event: [],
+          };
+          const nextPool: BrandKeywordPool = {
+            neutral: [...currentPool.neutral],
+            negative: [...currentPool.negative],
+            event: [...currentPool.event],
+          };
+          const sets = {
+            neutral: new Set(nextPool.neutral.map(questionKey)),
+            negative: new Set(nextPool.negative.map(questionKey)),
+            event: new Set(nextPool.event.map(questionKey)),
+          };
+
+          for (const asset of targets) {
+            const candidate =
+              asset.pool === "neutral"
+                ? asset.coreKeyword || asset.rawTerm
+                : asset.longTailKeyword || asset.rawTerm;
+            const trimmed = candidate.trim();
+            if (!trimmed || trimmed.length > 40) continue;
+            const k = questionKey(trimmed);
+            if (!sets[asset.pool].has(k)) {
+              sets[asset.pool].add(k);
+              nextPool[asset.pool].unshift(trimmed);
+              syncedPoolWords += 1;
+            }
+          }
+          nextPool.neutral = nextPool.neutral.slice(0, 80);
+          nextPool.negative = nextPool.negative.slice(0, 80);
+          nextPool.event = nextPool.event.slice(0, 80);
+          get().updateKeywordPool(brandId, nextPool);
+        }
+
+        // Optionally register newly created category scopes into brand.categories
+        if (addCategoryIfMissing && brand) {
+          const existingCats = new Set(brand.categories.map(questionKey));
+          const newCats: string[] = [];
+          for (const asset of targets) {
+            if (asset.scopeType === "category" && asset.scopeName.trim()) {
+              const k = questionKey(asset.scopeName);
+              if (!existingCats.has(k)) {
+                existingCats.add(k);
+                newCats.push(asset.scopeName.trim());
+              }
+            }
+          }
+          if (newCats.length > 0) {
+            get().updateBrand(brandId, { categories: [...brand.categories, ...newCats] });
+          }
+        }
+
+        set((s) => ({
+          keywordAssets: s.keywordAssets.map((a) =>
+            idSet.has(a.id)
+              ? {
+                  ...a,
+                  syncedToPrompts: a.syncedToPrompts || toPrompts,
+                  syncedToPool: a.syncedToPool || toPools,
+                }
+              : a
+          ),
+        }));
+
+        return { syncedPrompts, syncedPoolWords };
+      },
+
       addMarketingReport: (rep) => {
         const created: MarketingReportRecord = {
           ...rep,
@@ -1158,6 +1400,8 @@ export const useGeoStore = create<GeoState>()(
               s.activeBrandId === id ? remaining[0]?.id || "" : s.activeBrandId,
             prompts: s.prompts.filter((p) => p.brandId !== id),
             questionSources: s.questionSources.filter(q => q.brandId !== id),
+            keywordAssets: s.keywordAssets.filter((a) => a.brandId !== id),
+            keywordImportBatches: s.keywordImportBatches.filter((b) => b.brandId !== id),
             probes: s.probes.filter((p) => p.brandId !== id),
             reputations: s.reputations.filter((r) => r.brandId !== id),
             articles: s.articles.filter((a) => a.brandId !== id),
@@ -1249,6 +1493,8 @@ export const useGeoStore = create<GeoState>()(
             brands: s.brands,
             prompts: s.prompts,
             questionSources: s.questionSources,
+            keywordAssets: s.keywordAssets,
+            keywordImportBatches: s.keywordImportBatches,
             probes: s.probes,
             reputations: s.reputations,
             articles: s.articles,
@@ -1312,6 +1558,10 @@ export const useGeoStore = create<GeoState>()(
             prompts: Array.isArray(parsed.prompts) ? parsed.prompts : s.prompts,
             questionSources: (Array.isArray(parsed.questionSources) ? parsed.questionSources : s.questionSources)
               .filter((q: UserQuestionSource) => q && typeof q.id === "string" && typeof q.text === "string" && typeof q.core === "string" && typeof q.reference === "string" && typeof q.observedOn === "string" && validBrands.some(b => b.id === q.brandId)),
+            keywordAssets: Array.isArray(parsed.keywordAssets) ? parsed.keywordAssets : s.keywordAssets,
+            keywordImportBatches: Array.isArray(parsed.keywordImportBatches)
+              ? parsed.keywordImportBatches
+              : s.keywordImportBatches,
             probes: Array.isArray(parsed.probes) ? parsed.probes.map(restoreProbeLinks) : s.probes,
             reputations: Array.isArray(parsed.reputations) ? parsed.reputations : s.reputations,
             articles: Array.isArray(parsed.articles) ? parsed.articles : s.articles,
@@ -1519,6 +1769,9 @@ export const useGeoStore = create<GeoState>()(
           creatorInquiries: persisted.creatorInquiries ?? currentState.creatorInquiries,
           distributionGateways: mergedGateways,
           keywordPools: persisted.keywordPools ?? currentState.keywordPools,
+          keywordAssets: persisted.keywordAssets ?? currentState.keywordAssets,
+          keywordImportBatches:
+            persisted.keywordImportBatches ?? currentState.keywordImportBatches,
           marketingReports: persisted.marketingReports ?? currentState.marketingReports,
           instantReportUsedCount: persisted.instantReportUsedCount ?? currentState.instantReportUsedCount,
           aiReferralEvents:
@@ -1577,6 +1830,8 @@ export const useGeoStore = create<GeoState>()(
         creatorInquiries: state.creatorInquiries,
         distributionGateways: state.distributionGateways,
         keywordPools: state.keywordPools,
+        keywordAssets: state.keywordAssets,
+        keywordImportBatches: state.keywordImportBatches,
         marketingReports: state.marketingReports,
         instantReportUsedCount: state.instantReportUsedCount,
         aiReferralEvents: state.aiReferralEvents,

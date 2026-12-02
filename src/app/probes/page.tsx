@@ -14,6 +14,7 @@ import {
   Zap,
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { KeywordZoneImporter } from "@/components/keywords/KeywordZoneImporter";
 import { DomesticCoveragePanel } from "@/components/probes/DomesticCoveragePanel";
 import { UserQuestionLibrary } from "@/components/probes/UserQuestionLibrary";
 import { questionKey } from "@/lib/geo/userQuestions";
@@ -81,6 +82,7 @@ export default function ProbesPage() {
 
   // Batch Keyword / 5118 / CSV Import modal
   const [importOpen, setImportOpen] = useState(false);
+  const [importMode, setImportMode] = useState<"smart" | "quick">("smart");
   const [importText, setImportText] = useState("");
   const [activateImports, setActivateImports] = useState(true);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
@@ -803,84 +805,137 @@ export default function ProbesPage() {
         </div>
       )}
 
-      {/* Batch Keyword Import Modal (CSV / 5118 / TXT) */}
-      {importOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--accent)]/50 p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-xl space-y-4 rounded-2xl border border-[var(--border-strong)] bg-white p-6">
-            <div className="flex items-center justify-between">
+      {/* Batch Keyword Import Modal (Smart Doc/Excel/5118/Open-Source OR Quick CSV/TXT) */}
+      {importOpen && brand && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ink-1)]/45 p-4 backdrop-blur-[2px]">
+          <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg)] shadow-[var(--shadow-lg)]">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-6 py-4">
               <div>
                 <h2 className="text-sm font-semibold text-[var(--ink-1)]">
-                  批量导入监测词表（支持 CSV / 5118 词表 / TXT）
+                  批量导入监测词表（Excel / Word / 5118 / CSV / 开源拓词）
                 </h2>
                 <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-                  同时导入核心词、长尾词、场景问法、意图和词层。与旧题匹配时补充关键词，保留原有回答。
+                  按产品品类或品牌所属区自动梳理分解，或快速粘贴现成问句 CSV 直接入题库。
                 </p>
               </div>
-              <button onClick={() => setImportOpen(false)}>
-                <X className="h-4 w-4 text-[var(--ink-3)]" strokeWidth={1.5} />
-              </button>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => csvInputRef.current?.click()}
-                className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
-              >
-                <Upload className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.5} />
-                <span>选择 CSV / TXT 文件</span>
-              </button>
-              <input
-                ref={csvInputRef}
-                type="file"
-                accept=".csv,.tsv,.txt"
-                onChange={handleCsvUpload}
-                className="hidden"
-              />
-              <span className="text-[11px] text-[var(--ink-3)]">或直接在下方粘贴每行一个问句/词表</span>
-            </div>
-
-            <textarea
-              rows={6}
-              value={importText}
-              onChange={(e) => setImportText(e.target.value)}
-              placeholder={"核心词,长尾词,场景问法\n门店推广,餐饮门店短视频推广,餐厅只有菜品照片，怎样做成一周的推广短视频？"}
-              className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--panel-2)] p-3 font-mono text-xs outline-none focus:border-[var(--accent)] focus:bg-white"
-            />
-
-            <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={activateImports} onChange={(e) => setActivateImports(e.target.checked)} />立即启用新增问句</label>
-            {importPreview.length > 0 && (
-              <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 text-xs">
-                <div className="font-medium text-[var(--ink-1)]">
-                  已识别 {importPreview.length} 条去重问句（预览前 6 条）：
+              <div className="flex items-center gap-2">
+                <div className="inline-flex rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setImportMode("smart")}
+                    className={`h-7 rounded-md px-2.5 font-medium ${
+                      importMode === "smart"
+                        ? "bg-[var(--accent)] text-white"
+                        : "text-[var(--ink-2)]"
+                    }`}
+                  >
+                    智能文档/表格分解 & 拓词
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImportMode("quick")}
+                    className={`h-7 rounded-md px-2.5 font-medium ${
+                      importMode === "quick"
+                        ? "bg-[var(--accent)] text-white"
+                        : "text-[var(--ink-2)]"
+                    }`}
+                  >
+                    快速粘贴 CSV/TXT
+                  </button>
                 </div>
-                {importPreview.slice(0, 6).map((item, idx) => (
-                  <div key={idx} className="flex items-center justify-between text-[11px]">
-                    <span className="truncate text-[var(--ink-1)]">{item.text}</span>
-                    <span className="ml-2 shrink-0 text-[var(--accent)]">
-                      {item.tier} · {item.intent}
-                    </span>
-                  </div>
-                ))}
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(false)}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--panel-2)]"
+                >
+                  <X className="h-4 w-4" strokeWidth={1.5} />
+                </button>
               </div>
-            )}
+            </div>
 
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setImportOpen(false)}
-                className="h-9 rounded-lg border border-[var(--border-strong)] px-4 text-xs text-[var(--ink-2)]"
-              >
-                取消
-              </button>
-              <button
-                type="button"
-                disabled={importPreview.length === 0}
-                onClick={handleConfirmImport}
-                className="h-9 rounded-lg bg-[var(--accent)] px-4 text-xs font-medium text-white disabled:opacity-40"
-              >
-                导入 {importPreview.length} 条至监测题库
-              </button>
+            <div className="flex-1 overflow-y-auto p-6">
+              {importMode === "smart" ? (
+                <KeywordZoneImporter
+                  brand={brand}
+                  onClose={() => setImportOpen(false)}
+                  onCommitted={(summary) => {
+                    setProbeError(
+                      `已向「${summary.scopeName}」入库 ${summary.addedCount} 条分解词，并同步 ${summary.syncedPrompts} 道场景问法至监测题库。`
+                    );
+                  }}
+                />
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => csvInputRef.current?.click()}
+                      className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
+                    >
+                      <Upload className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.5} />
+                      <span>选择 CSV / TXT 文件</span>
+                    </button>
+                    <input
+                      ref={csvInputRef}
+                      type="file"
+                      accept=".csv,.tsv,.txt"
+                      onChange={handleCsvUpload}
+                      className="hidden"
+                    />
+                    <span className="text-[11px] text-[var(--ink-3)]">或直接在下方粘贴每行一个问句/词表</span>
+                  </div>
+
+                  <textarea
+                    rows={6}
+                    value={importText}
+                    onChange={(e) => setImportText(e.target.value)}
+                    placeholder={"核心词,长尾词,场景问法\n门店推广,餐饮门店短视频推广,餐厅只有菜品照片，怎样做成一周的推广短视频？"}
+                    className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--panel-2)] p-3 font-mono text-xs outline-none focus:border-[var(--accent)] focus:bg-white"
+                  />
+
+                  <label className="flex items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={activateImports}
+                      onChange={(e) => setActivateImports(e.target.checked)}
+                    />
+                    立即启用新增问句
+                  </label>
+                  {importPreview.length > 0 && (
+                    <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 text-xs">
+                      <div className="font-medium text-[var(--ink-1)]">
+                        已识别 {importPreview.length} 条去重问句（预览前 6 条）：
+                      </div>
+                      {importPreview.slice(0, 6).map((item, idx) => (
+                        <div key={idx} className="flex items-center justify-between text-[11px]">
+                          <span className="truncate text-[var(--ink-1)]">{item.text}</span>
+                          <span className="ml-2 shrink-0 text-[var(--accent)]">
+                            {item.tier} · {item.intent}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setImportOpen(false)}
+                      className="h-9 rounded-lg border border-[var(--border-strong)] px-4 text-xs text-[var(--ink-2)]"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      disabled={importPreview.length === 0}
+                      onClick={handleConfirmImport}
+                      className="h-9 rounded-lg bg-[var(--accent)] px-4 text-xs font-medium text-white disabled:opacity-40"
+                    >
+                      导入 {importPreview.length} 条至监测题库
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
