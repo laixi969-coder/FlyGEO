@@ -14,3 +14,7 @@ next-env.d.ts
 .flygeo-referrals.json.lock/
 .flygeo-client-reports/
 /output/
+
+.flygeo-business/
+apps/admin/.next/
+apps/admin/.env*.local

@@ -233,22 +233,7 @@ const CHAPTERS: ManualChapter[] = [
     pitfall: "仅看曝光不看落地页跳出率会错失转化，高跳出落地页应回到「官网体检」优化首屏信息。",
     doneCriteria: "官网已部署归因脚本并能识别主流 AI 引擎引流来源。",
   },
-  {
-    id: "adv-05",
-    track: "advanced",
-    code: "进阶 E",
-    title: "商业化套餐定价与超级管理后台",
-    estMinutes: "3 分钟",
-    href: "/admin",
-    pageName: "超级管理后台 / 价格与套餐",
-    goal: "超级管理员可实时调整全站订阅价格、算力包、媒体发稿单价与客户点数。",
-    steps: [
-      "使用专属超管账号（66445039@qq.com）首次登录 `/admin` 设定 8 位以上安全密码。",
-      "按需修改国内/海外套餐月季年价、加油包定价、媒体渠道单价，前台 `/pricing` 与 `/media` 实时生效。",
-    ],
-    pitfall: "请妥善保管超管密码，所有改价与调账操作均会写入审计日志留痕。",
-    doneCriteria: "完成超管密码初始化，并确认前台价格页与后台配置同步一致。",
-  },
+
 ];
 
 export default function HelpManualPage() {

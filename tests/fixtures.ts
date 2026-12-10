@@ -6,6 +6,7 @@ export const brand = {
 };
 
 export function localWorkspace() {
+  process.env.FLYGEO_ACCESS_MODE = "workspace";
   process.env.FLYGEO_LOOPBACK_ONLY = "1";
   delete process.env.FLYGEO_WORKSPACE_PASSWORD;
 }

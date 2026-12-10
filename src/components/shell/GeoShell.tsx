@@ -30,6 +30,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { syncAccount } from "./CustomerStatement";
 import { useGeoStore, type UiTheme } from "@/store/useGeoStore";
 import { LlmHubModal } from "@/components/modals/LlmHubModal";
 import { isEngineConfigured } from "@/data/engines";
@@ -118,7 +119,6 @@ const NAV_GROUPS = [
       { href: "/account", label: "账户与账单", icon: Wallet },
       { href: "/inbox", label: "消息中心", icon: Bell },
       { href: "/help", label: "使用手册", icon: BookOpen },
-      { href: "/admin", label: "超级管理后台", icon: ShieldCheck },
     ],
   },
 ];
@@ -140,6 +140,12 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   useEffect(watchClientReports, []);
+  useEffect(() => {
+    if (!document.documentElement.dataset.customer) return;
+    const refresh = () => { void syncAccount().catch(() => {}); };
+    refresh(); window.addEventListener("focus",refresh);
+    return () => window.removeEventListener("focus",refresh);
+  },[]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = uiTheme;
@@ -164,12 +170,14 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
   }, [mobileMenuOpen]);
 
   useEffect(() => {
-    const refresh = () => { void useGeoStore.persist.rehydrate(); };
+    const refresh = () => { if (!document.documentElement.dataset.customer) void useGeoStore.persist.rehydrate(); };
     const onStorage = (event: StorageEvent) => {
+      if (event.key === "flygeo-account-change" && document.documentElement.dataset.customer) { location.reload(); return; }
       if (event.storageArea === localStorage && event.key === useGeoStore.persist.getOptions().name) refresh();
     };
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) refresh();
+      if (event.persisted && document.documentElement.dataset.customer) location.reload();
+      else if (event.persisted) refresh();
     };
     window.addEventListener("storage", onStorage);
     window.addEventListener("pageshow", onPageShow);

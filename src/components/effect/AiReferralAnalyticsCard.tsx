@@ -19,6 +19,7 @@ export function AiReferralAnalyticsCard() {
   const [origin, setOrigin] = useState("https://your-flygeo-domain.com");
   const [syncing, setSyncing] = useState(false);
   const [simulating, setSimulating] = useState(false);
+  const [tracking,setTracking]=useState<{brand:string;id:string}>();
   const [copied, setCopied] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
@@ -35,6 +36,7 @@ export function AiReferralAnalyticsCard() {
       const res = await fetch(`/api/geo/referral?brandId=${encodeURIComponent(brand.id)}`);
       const data = await res.json();
       if (data.ok && Array.isArray(data.events)) {
+        setTracking({brand:brand.id,id:data.trackingId || brand.id});
         mergeAiReferralEvents(data.events as AiReferralEvent[]);
       }
     } catch {
@@ -86,7 +88,8 @@ export function AiReferralAnalyticsCard() {
 
   if (!brand) return null;
 
-  const snippet = referralSnippet(brand.id, origin);
+  const trackingId = tracking?.brand===brand.id ? tracking.id : "";
+  const snippet = trackingId ? referralSnippet(trackingId, origin) : "";
 
   const handleTestBeacon = async () => {
     setSimulating(true);
@@ -104,7 +107,7 @@ export function AiReferralAnalyticsCard() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          brandId: brand.id,
+          brandId: trackingId,
           referrer: pick.referrer,
           landingPath: pick.landingPath,
         }),

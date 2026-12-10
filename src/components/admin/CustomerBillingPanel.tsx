@@ -102,7 +102,7 @@ export function CustomerBillingPanel({ initialCustomer }: { initialCustomer: str
         <button type="button" className="fg-btn-secondary px-3 py-1.5" onClick={() => { setFrom(calendarDate(shiftCalendarDays(Date.now(), -29))); setThrough(today); }}>近 30 天</button>
         <button type="button" className="fg-btn-secondary px-3 py-1.5" onClick={() => { setFrom(today.slice(0, 4) + "-01-01"); setThrough(today); }}>本年</button>
       </div>
-      {!validRange ? <p role="alert" className={styles.billingError}>请填写有效日期，截止日期须介于起始日期和今天之间。</p> : !entries ? <p className={styles.hint}>{ledgerError ? "读取账务台账失败，请检查浏览器存储权限并刷新。" : "正在读取台账…"}</p> : <>
+      {!validRange ? <p role="alert" className={styles.billingError}>请填写有效日期，截止日期须介于起始日期和今天之间。</p> : !entries ? <p className={styles.hint}>{ledgerError ? "读取服务端台账失败，请重新登录或刷新。" : "正在读取台账…"}</p> : <>
         <div className={styles.costTableWrap}><table className={styles.costTable} aria-label="客户经营指标">
           <thead><tr><th>客户</th><th>实收净收入</th><th>客户成本</th><th>预估毛利</th><th>毛利率</th><th>续费率</th></tr></thead>
           <tbody>{accountRows.map(t => {
@@ -128,7 +128,7 @@ export function CustomerBillingPanel({ initialCustomer }: { initialCustomer: str
       </>}
     </section>
     <section className={`fg-card ${styles.panel}`}>
-      <header className={styles.panelHeader}><div><h3>收支与续约台账</h3><p>明细包含所选客户的全部日期及未来到期合约，保存在本浏览器工作区。</p></div></header>
+      <header className={styles.panelHeader}><div><h3>收支与续约台账</h3><p>明细包含所选客户的全部日期及未来到期合约，保存在业务服务端。</p></div></header>
       <div className={styles.billingActions}>
         <button className="fg-btn-primary" type="button" disabled={busy || !customers.length || !entries} onClick={() => { setForm("new"); setBatch(null); setError(""); setMessage(""); }}><Plus size={14} />登记记录</button>
         <button className="fg-btn-secondary" type="button" disabled={busy || !customers.length || !entries} onClick={() => fileInput.current?.click()}><Upload size={14} />导入 CSV</button>

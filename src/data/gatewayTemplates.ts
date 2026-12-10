@@ -462,13 +462,13 @@ export const DEFAULT_DISTRIBUTION_GATEWAYS: DistributionGateway[] = [
  */
 export function getActiveMediaGateways(gateways: DistributionGateway[]): DistributionGateway[] {
   return gateways.filter(
-    (g) => g.enabled && Boolean(g.endpointUrl?.trim()) && (g.scope === "media" || g.scope === "both")
+    (g) => g.enabled && (g.serverManaged || Boolean(g.endpointUrl?.trim())) && (g.scope === "media" || g.scope === "both")
   );
 }
 
 export function getActiveCreatorGateways(gateways: DistributionGateway[]): DistributionGateway[] {
   return gateways.filter(
-    (g) => g.enabled && Boolean(g.endpointUrl?.trim()) && (g.scope === "creator" || g.scope === "both")
+    (g) => g.enabled && (g.serverManaged || Boolean(g.endpointUrl?.trim())) && (g.scope === "creator" || g.scope === "both")
   );
 }
 

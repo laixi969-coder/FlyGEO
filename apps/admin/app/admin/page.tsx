@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect, useState } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -9,7 +9,6 @@ import {
   Coins,
   CreditCard,
   History,
-  KeyRound,
   LayoutDashboard,
   LogOut,
   Newspaper,
@@ -21,7 +20,9 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { GeoShell } from "@/components/shell/GeoShell";
+import { OfficeWorkspace } from "./workspace";
+import { api } from "@/lib/business/client";
+import { LegacyMigration } from "./migration";
 import { AdminOverview } from "@/components/admin/AdminOverview";
 import { CustomerBillingPanel } from "@/components/admin/CustomerBillingPanel";
 import { Api5118ConfigCard } from "@/components/admin/Api5118ConfigCard";
@@ -30,24 +31,6 @@ import { useGeoStore } from "@/store/useGeoStore";
 import { BrandOwnership, CustomerFollowUp } from "@/components/admin/TenantOperations";
 import { isCustomerAccount, SUPER_ADMIN_EMAIL } from "@/data/pricing";
 import type { MediaChannel } from "@/types/geo";
-
-const SESSION_KEY = "flygeo-superadmin-session";
-
-async function sha256Hex(input: string): Promise<string> {
-  const bytes = new TextEncoder().encode(input);
-  const hashBuf = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(hashBuf))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-function randomSaltHex(): string {
-  const arr = new Uint8Array(16);
-  crypto.getRandomValues(arr);
-  return Array.from(arr)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
 
 const adminTabs = [
   { id: "overview", label: "运营总览", icon: LayoutDashboard },
@@ -61,13 +44,11 @@ const adminTabs = [
 ] as const;
 
 export default function SuperAdminPage() {
-  return <Suspense fallback={<p className="p-6 text-sm">正在打开管理后台…</p>}><AdminWorkspace /></Suspense>;
+  return <Suspense fallback={<p className="p-6 text-sm">正在打开管理后台…</p>}><OfficeWorkspace><AdminWorkspace /></OfficeWorkspace></Suspense>;
 }
 
 function AdminWorkspace() {
   const {
-    adminAuth,
-    setAdminCredentials,
     pricingPlans,
     updatePricingPlan,
     resetPricingDefaults,
@@ -88,10 +69,6 @@ function AdminWorkspace() {
     addInboxMessage,
   } = useGeoStore();
 
-  const [authed, setAuthed] = useState(false);
-  const [emailInput, setEmailInput] = useState(SUPER_ADMIN_EMAIL);
-  const [pwdInput, setPwdInput] = useState("");
-  const [pwdConfirm, setPwdConfirm] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
   const search = useSearchParams();
   const tabParam = search.get("tab");
@@ -109,6 +86,8 @@ function AdminWorkspace() {
   // New tenant & broadcast
   const [newTenantEmail, setNewTenantEmail] = useState("");
   const [newTenantCompany, setNewTenantCompany] = useState("");
+  const [passwordFor,setPasswordFor] = useState("");
+  const [tenantPassword,setTenantPassword] = useState("");
   const [broadcastTitle, setBroadcastTitle] = useState("");
   const [broadcastBody, setBroadcastBody] = useState("");
 
@@ -117,200 +96,24 @@ function AdminWorkspace() {
   const [newPwd, setNewPwd] = useState("");
   const [newPwd2, setNewPwd2] = useState("");
 
-  const isFirstSetup = !adminAuth.passwordHash;
-
-  useEffect(() => {
-    try {
-      if (
-        adminAuth.passwordHash &&
-        sessionStorage.getItem(SESSION_KEY) === adminAuth.passwordHash.slice(0, 16)
-      ) {
-        setAuthed(true);
-      }
-    } catch {
-      // ignore storage errors
-    }
-  }, [adminAuth.passwordHash]);
-
   const flash = (msg: string) => {
     setNotice(msg);
     setTimeout(() => setNotice(null), 3200);
   };
 
-  const handleFirstTimeSetup = async (e: React.FormEvent) => {
+  async function handleLogout() {
+    try { await api("/api/office/logout",{}); location.replace("/login"); }
+    catch { flash("退出失败，请重试。"); }
+  }
+  async function handleChangePassword(e:React.FormEvent) {
     e.preventDefault();
-    setAuthError(null);
-    if (emailInput.trim().toLowerCase() !== SUPER_ADMIN_EMAIL.toLowerCase()) {
-      setAuthError(`仅允许指定超级管理员账号 ${SUPER_ADMIN_EMAIL} 初始化`);
-      return;
-    }
-    if (pwdInput.length < 8) {
-      setAuthError("管理员密码至少需要 8 位字符");
-      return;
-    }
-    if (pwdInput !== pwdConfirm) {
-      setAuthError("两次输入的密码不一致");
-      return;
-    }
-    const salt = randomSaltHex();
-    const hash = await sha256Hex(`${salt}:${pwdInput}`);
-    setAdminCredentials(salt, hash);
-    appendAdminAuditLog("初始化超管密码", `超级管理员 ${SUPER_ADMIN_EMAIL} 完成首次密码设定`);
-    try {
-      sessionStorage.setItem(SESSION_KEY, hash.slice(0, 16));
-    } catch {
-      // ignore
-    }
-    setAuthed(true);
-    setPwdInput("");
-    setPwdConfirm("");
-  };
-
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError(null);
-    if (emailInput.trim().toLowerCase() !== SUPER_ADMIN_EMAIL.toLowerCase()) {
-      setAuthError("无权限：该邮箱不是超级管理员账号");
-      return;
-    }
-    const hash = await sha256Hex(`${adminAuth.passwordSalt}:${pwdInput}`);
-    if (hash !== adminAuth.passwordHash) {
-      setAuthError("密码错误，请重新输入");
-      return;
-    }
-    try {
-      sessionStorage.setItem(SESSION_KEY, hash.slice(0, 16));
-    } catch {
-      // ignore
-    }
-    setAuthed(true);
-    setPwdInput("");
-  };
-
-  const handleLogout = () => {
-    try {
-      sessionStorage.removeItem(SESSION_KEY);
-    } catch {
-      // ignore
-    }
-    setAuthed(false);
-  };
-
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError(null);
-    const oldHash = await sha256Hex(`${adminAuth.passwordSalt}:${oldPwd}`);
-    if (oldHash !== adminAuth.passwordHash) {
-      setAuthError("当前密码校验失败");
-      return;
-    }
-    if (newPwd.length < 8 || newPwd !== newPwd2) {
-      setAuthError("新密码需至少 8 位且两次输入一致");
-      return;
-    }
-    const salt = randomSaltHex();
-    const hash = await sha256Hex(`${salt}:${newPwd}`);
-    setAdminCredentials(salt, hash);
-    appendAdminAuditLog("修改超管密码", "已使用新盐值重新哈希并更新超管密码");
-    try {
-      sessionStorage.setItem(SESSION_KEY, hash.slice(0, 16));
-    } catch {
-      // ignore
-    }
-    setOldPwd("");
-    setNewPwd("");
-    setNewPwd2("");
-    flash("超级管理员密码已安全更新");
-  };
-
-  if (!authed) {
-    return (
-      <GeoShell>
-        <div className="flex min-h-[calc(100dvh-56px)] items-center justify-center p-6">
-          <div className="fg-card w-full max-w-md p-6">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
-                <ShieldCheck className="h-5 w-5" strokeWidth={1.75} />
-              </span>
-              <div>
-                <h1 className="text-base font-semibold text-[var(--ink-1)]">
-                  {isFirstSetup ? "首次初始化超级管理员密码" : "FlyGEO 超级管理员登录"}
-                </h1>
-                <p className="text-xs text-[var(--ink-3)]">
-                  专属超管账号：<span className="font-mono text-[var(--ink-1)]">{SUPER_ADMIN_EMAIL}</span>
-                </p>
-              </div>
-            </div>
-
-            <form
-              onSubmit={isFirstSetup ? handleFirstTimeSetup : handleLogin}
-              className="mt-5 space-y-4 text-xs"
-            >
-              <label className="block space-y-1.5">
-                <span className="font-medium text-[var(--ink-2)]">管理员邮箱</span>
-                <input
-                  type="email"
-                  value={emailInput}
-                  onChange={(e) => setEmailInput(e.target.value)}
-                  readOnly
-                  className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 font-mono text-xs text-[var(--ink-1)] outline-none"
-                />
-              </label>
-
-              <label className="block space-y-1.5">
-                <span className="font-medium text-[var(--ink-2)]">
-                  {isFirstSetup ? "设置超级管理员密码（至少 8 位）" : "管理员密码"}
-                </span>
-                <input
-                  type="password"
-                  value={pwdInput}
-                  onChange={(e) => setPwdInput(e.target.value)}
-                  placeholder="请输入密码..."
-                  required
-                  className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
-                />
-              </label>
-
-              {isFirstSetup && (
-                <label className="block space-y-1.5">
-                  <span className="font-medium text-[var(--ink-2)]">确认密码</span>
-                  <input
-                    type="password"
-                    value={pwdConfirm}
-                    onChange={(e) => setPwdConfirm(e.target.value)}
-                    placeholder="再次输入以确认"
-                    required
-                    className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
-                  />
-                </label>
-              )}
-
-              {authError && (
-                <div className="rounded-lg border border-[var(--down)]/25 bg-[var(--down-soft)] px-3 py-2 text-xs text-[var(--down)]">
-                  {authError}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                className="fg-btn-primary flex h-9 w-full items-center justify-center gap-1.5 text-xs font-medium"
-              >
-                <KeyRound className="h-3.5 w-3.5" strokeWidth={1.6} />
-                <span>{isFirstSetup ? "设定密码并进入管理后台" : "验证并进入管理后台"}</span>
-              </button>
-
-              <p className="text-[11px] leading-relaxed text-[var(--ink-3)]">
-                安全说明：密码采用随机盐值 + SHA-256 哈希保存，不存明文；仅 {SUPER_ADMIN_EMAIL} 拥有套餐改价、渠道定价与租户管理权限。
-              </p>
-            </form>
-          </div>
-        </div>
-      </GeoShell>
-    );
+    if (newPwd !== newPwd2) { setAuthError("两次输入的密码不同。"); return; }
+    try { await api("/api/office/password",{id:"staff",current:oldPwd,password:newPwd}); location.replace("/login"); }
+    catch (e) { setAuthError(e instanceof Error ? e.message : "修改失败"); }
   }
 
   return (
-    <GeoShell>
+    <main>
       <div className="mx-auto max-w-[1360px] space-y-5 px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
         {/* Header */}
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -327,12 +130,6 @@ function AdminWorkspace() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Link
-              href="/pricing"
-              className="fg-btn-secondary inline-flex h-9 items-center px-3.5 text-xs font-medium"
-            >
-              预览前台价格页
-            </Link>
             <button
               type="button"
               onClick={handleLogout}
@@ -828,6 +625,13 @@ function AdminWorkspace() {
                       <div className="font-mono text-[11px] text-[var(--ink-3)]">{t.email}</div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      <button className="text-[var(--accent)]" onClick={() => {setPasswordFor(t.id); setTenantPassword("");}}>设置登录密码</button>
+                      {passwordFor === t.id && <form onSubmit={async e => {
+                        e.preventDefault();
+                        try { await api("/api/office/password",{id:t.id,password:tenantPassword}); setPasswordFor(""); setTenantPassword(""); flash("客户登录密码已保存。"); }
+                        catch(e) {flash(e instanceof Error ? e.message : "保存失败");}
+                      }}><input aria-label="客户登录密码" type="password" minLength={12} required autoComplete="new-password" value={tenantPassword}
+                        onChange={e => setTenantPassword(e.target.value)} placeholder="至少 12 位" /><button>保存密码</button></form>}
                       {isCustomerAccount(t) && <Link className="text-[var(--accent)]"
                         href={`/admin?tab=billing&customer=${encodeURIComponent(t.id)}`}>经营明细</Link>}
                       {!focusedCustomer && isCustomerAccount(t) && <Link
@@ -910,6 +714,7 @@ function AdminWorkspace() {
         )}
 
         {/* TAB 5: Security & Audit Log */}
+        {activeTab === "security" && <LegacyMigration />}
         {activeTab === "security" && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             <section className="fg-card p-5 lg:col-span-5">
@@ -928,7 +733,7 @@ function AdminWorkspace() {
                   type="password"
                   value={newPwd}
                   onChange={(e) => setNewPwd(e.target.value)}
-                  placeholder="新密码（至少 8 位）"
+                  placeholder="新密码（至少 12 位）"
                   required
                   className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 outline-none focus:border-[var(--accent)]"
                 />
@@ -983,6 +788,6 @@ function AdminWorkspace() {
           </div>
         )}
       </div>
-    </GeoShell>
+    </main>
   );
 }

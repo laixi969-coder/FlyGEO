@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
@@ -11,13 +12,15 @@ export const metadata: Metadata = {
 
 const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('flygeo-theme');if(t==='editorial'||t==='instrument'){document.documentElement.dataset.theme=t;}else{document.documentElement.dataset.theme='instrument';}}catch(e){}})();`;
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const customer = (await headers()).get("x-flygeo-customer");
   return (
     <html
+      data-customer={customer || undefined}
       lang="zh-CN"
       data-theme="instrument"
       suppressHydrationWarning

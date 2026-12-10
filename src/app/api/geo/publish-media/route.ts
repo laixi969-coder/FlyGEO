@@ -1,3 +1,5 @@
+import { configuredGateways } from "@/lib/business/gateways";
+import { subject } from "@/lib/business/database";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { dispatchToGateway } from "@/lib/geo/gatewayDispatcher";
@@ -31,6 +33,12 @@ interface PublishMediaRequest {
 async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as PublishMediaRequest;
+
+    if (subject(req,"customer") && body.gateway?.serverManaged) {
+      const managed=configuredGateways().find(g=>g.id===body.gateway?.id && g.enabled && g.scope!=="creator");
+      if (!managed || body.testOnly) return NextResponse.json({error:"渠道不可用"},{status:403});
+      body.gateway=managed;
+    }
 
     const gateway: DistributionGateway | null = body.gateway
       ? body.gateway

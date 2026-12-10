@@ -197,7 +197,7 @@ export function ApiCostPanel({ days }: { days: DailySamples[] }) {
     <CustomerOperations usage={receipts && !error ? snapshot.workspace : null} start={dates[0]} onViewCost={selectCustomer} />
     <section id="api-costs" className={`fg-card ${styles.panel}`}>
     <header className={styles.panelHeader}><div><h3>模型与 API 成本分析</h3>
-      <p className={example ? styles.exampleNote : undefined}>{example ? "示例分析 · 模拟用量与单价" : "本工作区收到的真实 API 回执 · 按当前人民币参考单价估算"}</p></div>
+      <p className={example ? styles.exampleNote : undefined}>{example ? "示例分析 · 模拟用量与单价" : "服务端记录的真实 API 回执 · 按当前人民币参考单价估算"}</p></div>
       {!example && <button type="button" className={styles.manage} aria-expanded={showRates} onClick={() => setShowRates(v => !v)}><Settings2 size={14} />参考单价</button>}
     </header>
     {!example && <label className={styles.scope}>成本归属
@@ -206,10 +206,10 @@ export function ApiCostPanel({ days }: { days: DailySamples[] }) {
         {tenants.map(t => <option key={t.id} value={t.id}>{t.companyName} · {t.email}</option>)}
         <option value="">未归属客户</option>
       </select>
-      <small>归属取调用发起时的品牌关联。历史无标签、建档前调用和公共测试计入未归属。</small>
+      <small>新调用按发起时的客户登录账户归属。迁入的旧回执保留原归属，公共测试列为未归属。</small>
     </label>}
     {showRates && !example && <RateForm targets={targets} names={names} rates={rates} />}
-    {!example && (error || !receipts) ? <p className={styles.hint}>{error ? "无法读取浏览器用量记录，请检查浏览器存储权限。" : "正在读取用量回执…"}</p> : <>
+    {!example && (error || !receipts) ? <p className={styles.hint}>{error ? "无法读取服务端用量记录，请重新登录或刷新。" : "正在读取用量回执…"}</p> : <>
       <dl className={styles.costStats}>
         <div><dt>已估算费用</dt><dd>{total.priced ? money(total.cost) : "—"}</dd></div>
         <div><dt>API 调用次数</dt><dd>{count.format(total.calls)}</dd></div>

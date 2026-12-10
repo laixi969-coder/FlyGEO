@@ -1,50 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { billingKey, calendarDate, prepareBillingChange, type BillingEntry } from "./customerBilling";
+import { api } from "@/lib/business/client";
+import type { BillingEntry } from "./customerBilling";
 
-let opening: Promise<IDBDatabase> | undefined;
-function database() {
-  if (!opening) {
-    opening = new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("flygeo-customer-billing", 1);
-      request.onupgradeneeded = () => request.result.createObjectStore("entries");
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => resolve(request.result);
-    }).catch(error => { opening = undefined; throw error; });
-  }
-  return opening;
-}
+const readLedger = () => api<BillingEntry[]>("/api/office/billing");
 
-async function readLedger(): Promise<BillingEntry[]> {
-  const db = await database();
-  return new Promise((resolve, reject) => {
-    const req = db.transaction("entries").objectStore("entries").getAll();
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-export async function saveBillingEntries(incoming: BillingEntry[], customers: Set<string>, original?: BillingEntry) {
-  const db = await database();
-  const result = await new Promise<{ saved: number; skipped: number }>((resolve, reject) => {
-    const tx = db.transaction("entries", "readwrite");
-    const store = tx.objectStore("entries");
-    const request = store.getAll();
-    let error: unknown;
-    let saved = 0, skipped = 0;
-    request.onsuccess = () => {
-      try {
-        const change = prepareBillingChange(request.result, incoming, customers, calendarDate(), original);
-        saved = change.changes.length;
-        skipped = change.skipped;
-        if (original && saved && billingKey(incoming[0]) !== billingKey(original)) store.delete(billingKey(original));
-        for (const row of change.changes) store.put(row, billingKey(row));
-      } catch (e) { error = e; tx.abort(); }
-    };
-    tx.oncomplete = () => resolve({ saved, skipped });
-    tx.onabort = () => reject(error ?? tx.error ?? new Error("台账未能保存。"));
-  });
+export async function saveBillingEntries(incoming: BillingEntry[], _customers: Set<string>, original?: BillingEntry) {
+  const result = await api<{saved:number; skipped:number}>("/api/office/billing",{ rows:incoming, original });
   window.dispatchEvent(new Event("flygeo-billing"));
   if (typeof BroadcastChannel !== "undefined") {
     const channel = new BroadcastChannel("flygeo-billing");

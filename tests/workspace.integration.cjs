@@ -23,7 +23,7 @@ async function start(t, password = "") {
   const origin = "http://127.0.0.1:" + port;
   const child = spawn(process.execPath, [path.join(root, "scripts/workspace.cjs"), "start", "--port", String(port)], {
     cwd, env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1", FLYGEO_BIND_HOST: "127.0.0.1",
-      FLYGEO_WORKSPACE_PASSWORD: password, FLYGEO_REPORT_DIR: path.join(cwd, "reports"), FLYGEO_REPORT_PUBLIC_ORIGIN: "" },
+      FLYGEO_ACCESS_MODE: "workspace", FLYGEO_WORKSPACE_PASSWORD: password, FLYGEO_REPORT_DIR: path.join(cwd, "reports"), FLYGEO_REPORT_PUBLIC_ORIGIN: "" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let log = "";

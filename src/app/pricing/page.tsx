@@ -46,16 +46,10 @@ export default function PricingPage() {
               套餐方案与算力点数定价
             </h1>
             <p className="mt-1 text-sm text-[var(--ink-3)]">
-              按品牌订阅（无自动续费）+ 按量算力点数透明计费，所有价格由超级管理后台实时同步
+              按品牌订阅（无自动续费）+ 按量算力点数透明计费
             </p>
           </div>
-          <Link
-            href="/admin?tab=plans"
-            className="fg-btn-secondary inline-flex h-9 items-center gap-1.5 px-3.5 text-xs font-medium"
-          >
-            <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />
-            <span>超管改价后台</span>
-          </Link>
+
         </div>
 
         {toast && (
@@ -182,6 +176,7 @@ export default function PricingPage() {
                     type="button"
                     disabled={isCurrent}
                     onClick={() => {
+                      if (document.documentElement.dataset.customer) {setToast("请联系客户经理确认套餐并开通。"); return;}
                       setCurrentPlanId(plan.id);
                       if (plan.includedCredits > 0) {
                         adjustCurrentUserCredits(plan.includedCredits);
@@ -243,6 +238,7 @@ export default function PricingPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      if (document.documentElement.dataset.customer) {setToast("请联系客户经理登记付款并发放点数。"); return;}
                       const total = pk.credits + pk.bonusCredits;
                       adjustCurrentUserCredits(total);
                       setToast(`已模拟充值「${pk.name}」，账户到账 +${total.toLocaleString()} 点`);

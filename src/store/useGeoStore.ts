@@ -47,7 +47,6 @@ import { OFFICIAL_GEO_SKILLS } from "@/data/skills";
 import { CURATED_MEDIA_CHANNELS } from "@/data/mediaChannels";
 import { DEFAULT_DISTRIBUTION_GATEWAYS } from "@/data/gatewayTemplates";
 import {
-  DEFAULT_ADMIN_TENANTS,
   DEFAULT_CREDIT_COSTS,
   DEFAULT_CREDIT_PACKS,
   DEFAULT_INBOX_MESSAGES,
@@ -788,7 +787,7 @@ export const useGeoStore = create<GeoState>()(
         passwordSalt: "",
         passwordHash: "",
       },
-      adminTenants: DEFAULT_ADMIN_TENANTS,
+      adminTenants: [],
       adminAuditLogs: [],
 
       setUiTheme: (theme) => {
@@ -1721,7 +1720,8 @@ export const useGeoStore = create<GeoState>()(
         })),
     }),
     {
-      name: "flygeo-studio-v1",
+      name: typeof document !== "undefined" && document.documentElement.dataset.customer
+        ? "flygeo-customer-v1-" + document.documentElement.dataset.customer : "flygeo-studio-v1",
       version: 2,
       merge: (persistedState, currentState) => {
         const persisted = (persistedState || {}) as Partial<GeoState>;
@@ -1870,7 +1870,7 @@ export const useGeoStore = create<GeoState>()(
         mediaChannels: state.mediaChannels,
         mediaOrders: state.mediaOrders,
         creatorInquiries: state.creatorInquiries,
-        distributionGateways: state.distributionGateways,
+        distributionGateways: typeof document !== "undefined" && document.documentElement.dataset.customer === "staff" ? [] : state.distributionGateways,
         keywordPools: state.keywordPools,
         keywordAssets: state.keywordAssets,
         keywordImportBatches: state.keywordImportBatches,
@@ -1884,12 +1884,14 @@ export const useGeoStore = create<GeoState>()(
         currentPlanId: state.currentPlanId,
         currentUserCredits: state.currentUserCredits,
         inboxMessages: state.inboxMessages,
+        ...(typeof document !== "undefined" && document.documentElement.dataset.customer ? {} : {
         brandOwners: state.brandOwners,
         monthlyApiBudget: state.monthlyApiBudget,
         apiUsageRates: state.apiUsageRates,
         adminAuth: state.adminAuth,
         adminTenants: state.adminTenants,
         adminAuditLogs: state.adminAuditLogs,
+        }),
       }),
     }
   )

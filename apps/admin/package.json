@@ -1,0 +1,10 @@
+{
+  "name": "flygeo-admin",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "next build",
+    "start": "node ../../scripts/workspace.cjs start --port 3101",
+    "dev": "node ../../scripts/workspace.cjs dev --port 3101"
+  }
+}

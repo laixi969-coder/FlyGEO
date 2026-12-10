@@ -118,7 +118,7 @@ export function AdminOverview() {
   ];
   return <div className={styles.overview}>
     <div className={styles.heading}>
-      <div><h2>运营总览</h2><p>本浏览器工作区 · 全部品牌，含已保存的示例记录</p></div>
+      <div><h2>运营总览</h2><p>客户与 API 费用来自业务服务，品牌运营样本取自后台工作区</p></div>
       <div className={styles.range}>
         <span><CalendarDays size={14} />{shortDate.format(data.days[0].day)} — {shortDate.format(data.days[period - 1].day)}</span>
         <div role="group" aria-label="统计周期">{([7, 30] as const).map(n =>

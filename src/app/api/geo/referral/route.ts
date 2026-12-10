@@ -1,3 +1,4 @@
+import { digest, subject } from "@/lib/business/database";
 import { readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { lock } from "proper-lockfile";
@@ -8,7 +9,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 import type { AiReferralEvent } from "@/types/geo";
 
-const STORE_FILE = path.join(process.cwd(), ".flygeo-referrals.json");
+const STORE_FILE = process.env.FLYGEO_REFERRAL_FILE || path.join(process.cwd(), ".flygeo-referrals.json");
 const MAX_EVENTS = 5000;
 
 const validBrand = (id: unknown): id is string => typeof id === "string" && /^[\w-]{1,180}$/.test(id);
@@ -50,7 +51,9 @@ async function getStats(req: Request) {
   const { searchParams } = new URL(req.url);
   const brandId = (searchParams.get("brandId") || "").trim();
   if (!validBrand(brandId)) return NextResponse.json({ error: "请提供有效的品牌编号" }, { status: 400 });
-  const filtered = (await readEvents()).filter(event => event.brandId === brandId);
+  const tenant = subject(req,"customer");
+  const trackingId = tenant ? digest(JSON.stringify([tenant,brandId])) : brandId;
+  const filtered = (await readEvents()).filter(event => event.brandId === trackingId).map(e=>({...e,brandId}));
 
   const byEngineMap = new Map<string, number>();
   const byLandingMap = new Map<string, number>();
@@ -62,7 +65,7 @@ async function getStats(req: Request) {
   return NextResponse.json(
     {
       ok: true,
-      total: filtered.length,
+      trackingId, total: filtered.length,
       events: filtered.slice(0, 120),
       byEngine: [...byEngineMap.entries()]
         .map(([engine, count]) => ({ engine, count }))

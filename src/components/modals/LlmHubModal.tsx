@@ -329,14 +329,7 @@ export function LlmHubModal({ asPage = false, initialProvider = "" }: { asPage?:
                       支持同时接入国内聚合发稿（媒介盒子/软文街等）、海外 PR（EIN/Accesswire）、WordPress / Ghost 直发，以及飞书/企微/钉钉履约派单群
                     </p>
                   </div>
-                  <Link
-                    href="/admin?tab=gateways"
-                    onClick={() => setLlmModalOpen(false)}
-                    className="fg-btn-primary inline-flex h-8 shrink-0 items-center gap-1.5 px-3 text-xs font-medium"
-                  >
-                    <PlugZap className="h-3.5 w-3.5" />
-                    <span>前往后台管理多个 API 网关</span>
-                  </Link>
+
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 text-[11px]">

@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { recordReceipt } from "@/lib/business/database";
 import { randomUUID } from "node:crypto";
 import type { UsageItem, UsageReceipt } from "@/lib/geo/apiUsage";
 
@@ -18,11 +19,18 @@ export function recordServiceUsage(provider: string, model: string) {
   active.getStore()?.push({ kind: "service", provider, model, input: null, output: null });
 }
 
-export async function withUsageReceipt(req: Request, handler: (req: Request) => Promise<Response>) {
+export async function withUsageReceipt(req: Request, handler: (req: Request) => Promise<Response>, tenantId?: string) {
   const items: UsageItem[] = [];
-  const response = await active.run(items, handler, req);
-  if (!items.length) return response;
-  const receipt: UsageReceipt = { id: randomUUID(), at: Date.now(), feature: new URL(req.url).pathname.split("/").pop()!, items };
+  let receipt: UsageReceipt | undefined;
+  let response: Response;
+  try { response = await active.run(items, handler, req); }
+  finally {
+    if (items.length) {
+      receipt = { id: randomUUID(), at: Date.now(), tenantId, feature: new URL(req.url).pathname.split("/").pop()!, items };
+      recordReceipt(receipt);
+    }
+  }
+  if (!receipt) return response;
   const body = await response.json();
   const headers = new Headers(response.headers);
   headers.delete("Content-Length");

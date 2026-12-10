@@ -298,6 +298,7 @@ export type GatewayScope = "media" | "creator" | "both";
 export type GatewayAuthMode = "bearer" | "api_key_header" | "basic" | "hmac_sign" | "none";
 
 export interface DistributionGateway {
+  serverManaged?: boolean;
   id: string;
   name: string;
   preset: GatewayPresetType;

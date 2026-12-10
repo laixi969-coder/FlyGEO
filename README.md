@@ -37,20 +37,50 @@
 - 粘贴 API Key 后，FlyGEO 会读取服务商目录并自动选用文字模型。可在「当前模型」中更换，也可点击「同步模型」刷新目录。
 - 支持一键**导出 / 导入工作区 JSON 备份**（自动剥离所有 API Key，跨机迁移零泄漏）。
 
-## 本地运行与接入 API
+## 客户产品和运营后台
+
+产品应用位于仓库根目录，提供客户页面、模型调用和版本化业务 API。运营后台位于 `apps/admin`，有独立入口、登录会话、构建产物和发布版本。只有产品服务访问业务 SQLite。后台服务通过 HTTPS 调用业务 API。部署两个站点时使用不同的主机名。
+
+### 本机启动
+
+使用 Node.js 22.13 及以上版本，在仓库根目录运行以下命令。初次配置助手会创建两个本机环境文件，如果已有环境文件，请按下一节补充变量。
 
 ```bash
-npm install
+npm ci
+node scripts/setup-business.cjs
 npm run dev
+# 在另一个终端运行
+npm run dev:admin
 ```
 
-访问 `http://localhost:3000`（默认本地 Demo 模式开箱即用）：
-1. 打开右上角「API 设置」或本地站点的 `/settings/api`，在对应服务商下粘贴 API Key 即可。手工键入后按回车或离开输入框也会保存。首个接入的云服务商会成为主控并参与探测。可点击「测试连通」验证当前模型。自定义服务地址位于「更多模型与集成设置」。
-2. **环境变量配置**：复制 `.env.example` 为 `.env.local` 并填入对应 API Key，重启服务后界面会自动识别 `.env.local 已配置`。
+用 `http://localhost:3101/admin` 打开后台，超管邮箱为 `66445039@qq.com`，初始密码取根目录 `.env.local` 中的 `FLYGEO_ADMIN_PASSWORD`。可在「安全与审计」修改密码。在「客户管理」创建客户并设置登录密码后，客户可在 `http://127.0.0.1:3000` 登录，在「账户与账单」查看自己的账务。生产客户按服务端会话归属 API 用量。旧回执保留原归属，无归属的历史回执单列。
 
-### 工作台访问和集成地址
+独立演示环境可显式设 `FLYGEO_ACCESS_MODE=workspace` 启用旧版本地工作台。远程演示还需设置 `FLYGEO_WORKSPACE_PASSWORD`。客户环境使用默认登录模式。模型服务密钥可在产品服务端环境或客户自己的 API 设置中配置。
 
-`npm run dev` 和 `npm start` 默认监听 `127.0.0.1`，本机可直接打开。远程工作台请在服务端设置 `FLYGEO_WORKSPACE_PASSWORD` 并重启，通过 HTTPS 反向代理访问，浏览器登录用户名为 `flygeo`。代理应保留原始 `Host` 和请求协议。容器需要监听其他网卡时，可运行 `npm start -- --hostname 0.0.0.0`。工作台口令保护模型调用、发稿、引流明细和报表管理。客户查看链接和官网访问上报可单独对外开放。
+### 历史数据迁移与核对
+
+首次切换前停止向旧版登记或发起调用。可先将后台绑定到旧站点的相同协议、主机和端口，使用原浏览器打开「安全与审计 → 旧工作区迁移与核对」。预检读取旧版客户、账务 IndexedDB、API 回执 IndexedDB、参考价、预算和归属设置。逐条核对通过后，点「确认迁移并复核」。旧浏览器数据保留，可导出迁移文件并在新后台载入。若使用过多个浏览器或旧地址，分别执行。
+
+也可在业务服务主机运行以下命令。校验包含客户编号、每条流水、合约日期、每个回执的归属和用量明细。预检回滚试写事务，导入后逐条回读。内容相同的重复记录跳过，有冲突则整批回滚。各步骤仅输出汇总。
+
+```bash
+npx tsx scripts/business-migrate.ts verify /path/to/flygeo-legacy-ledger.json
+npx tsx scripts/business-migrate.ts import /path/to/flygeo-legacy-ledger.json
+npx tsx scripts/business-migrate.ts status
+```
+
+### 独立发布和回滚
+
+| 部署项 | 产品 | 运营后台 |
+|---|---|---|
+| 构建 | `npm run build:product` | `npm run build:admin` |
+| 启动 | `npm start` | `npm run start:admin` |
+| 镜像 | `docker build --target product -t flygeo-product:<版本> .` | `docker build --target admin -t flygeo-admin:<版本> .` |
+| 服务环境变量 | `FLYGEO_ADMIN_BRIDGE_KEY`、`FLYGEO_ADMIN_PASSWORD`、`FLYGEO_BUSINESS_DB` | `FLYGEO_ADMIN_BRIDGE_KEY`、`FLYGEO_BUSINESS_ORIGIN` |
+
+两个服务配置相同的高熵连接密钥。业务服务地址为产品服务的 HTTPS 源地址，本机测试也可使用 HTTP 回环地址。反向代理需保留 Host 并设置可信的原始协议。运营后台的浏览器会话和连接密钥在业务服务分别校验。
+
+产品镜像将持久卷挂载到 `/data`，存放数据库、引流事件和报表。原生启动的数据库默认位于 `.flygeo-business/workspace.sqlite`，上线时用绝对路径指定持久卷。一个业务服务实例使用一块本地持久磁盘，备份运行中的数据库使用 SQLite 在线备份。后台无需挂载业务数据库。后台改版只替换后台的版本化镜像，回滚时恢复上一后台镜像，产品进程、会话和数据库继续运行。保留业务 API v1 和已发布的字段，破坏性修改发布新接口版本。
 
 公网模型和发稿接口使用 HTTPS。内网 Ollama 请在服务端设置 `OLLAMA_BASE_URL`，工作台的默认 Ollama 配置会使用这个地址。官网体检支持公网 HTTP 和 HTTPS。文档导入每个文件最多 8 MiB，Office 文档中解压后参与解析的 XML 合计最多 24 MiB，每批工作表最多展开 100 万个单元格。单轮探测最多 2000 个样本。
 

@@ -1,0 +1,38 @@
+import { BodyTooLarge, readBodyBytes } from "@/lib/server/boundedBody";
+import { BusinessError } from "./database";
+export function json(value: unknown, status = 200) {
+  return Response.json(value, { status, headers: { "Cache-Control": "private, no-store" } });
+}
+export function originCheck(req: Request) {
+  const host = req.headers.get("host") || new URL(req.url).host;
+  const proto = req.headers.get("x-forwarded-proto") || new URL(req.url).protocol.slice(0, -1);
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host) && proto !== "https")
+    throw new BusinessError("远程连接需要 HTTPS。", 403);
+  const origin = req.headers.get("origin");
+  if (
+    req.method !== "GET" &&
+    (req.headers.get("sec-fetch-site") === "cross-site" || (origin && origin !== proto + "://" + host))
+  )
+    throw new BusinessError("请从当前应用提交。", 403);
+}
+export async function payload(req: Request, limit = 8 * 1024 * 1024) {
+  if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
+    throw new BusinessError("需要 JSON。", 415);
+  return JSON.parse((await readBodyBytes(req, limit)).toString("utf8"));
+}
+export function failure(e: unknown) {
+  if (e instanceof BodyTooLarge) return json({ error: e.message }, 413);
+  if (e instanceof BusinessError) return json({ error: e.message }, e.status);
+  if (e instanceof SyntaxError || e instanceof TypeError) return json({ error: "请求格式无效。" }, 400);
+  if (e instanceof Error && !("code" in e)) return json({ error: e.message }, 400);
+  return json({ error: "数据服务暂不可用。" }, 503);
+}
+export function sessionResponse(req: Request, role: string, token: string) {
+  const response = json({ ok: true });
+  const secure = req.headers.get("x-forwarded-proto") === "https" || req.url.startsWith("https:");
+  response.headers.set(
+    "Set-Cookie",
+    `flygeo_${role}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? 43200 : 0}${secure ? "; Secure" : ""}`,
+  );
+  return response;
+}

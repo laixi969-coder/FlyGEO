@@ -8,7 +8,11 @@
     "build": "next build",
     "start": "node scripts/workspace.cjs start",
     "test": "tsx --test tests/*.test.ts",
-    "test:http": "npm run build && node --test tests/*.integration.cjs"
+    "test:http": "npm run build && npm run build:admin && node --test tests/*.integration.cjs",
+    "build:product": "npm run build",
+    "build:admin": "npm --prefix apps/admin run build",
+    "start:admin": "npm --prefix apps/admin run start --",
+    "dev:admin": "npm --prefix apps/admin run dev --"
   },
   "keywords": [],
   "author": "",
@@ -48,5 +52,8 @@
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
     "typescript": "^5.8.3"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }

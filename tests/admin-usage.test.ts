@@ -1,3 +1,9 @@
+import { atomic, changePassword, login, storeCustomer, usageSince } from "../src/lib/business/database";
+import { DEFAULT_ADMIN_TENANTS } from "../src/data/pricing";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { after } from "node:test";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compareUsage, rateKey, shiftCalendarDays, summarizeUsage, type UsageItem } from "../src/lib/geo/apiUsage";
@@ -7,6 +13,10 @@ import { useGeoStore } from "../src/store/useGeoStore";
 import { POST as testEngine } from "../src/app/api/geo/test-engine/route";
 import { DEFAULT_TEXT_ENGINES } from "../src/data/engines";
 import { jsonPost, localWorkspace } from "./fixtures";
+
+const dataDir = mkdtempSync(join(tmpdir(),"flygeo-usage-"));
+process.env.FLYGEO_BUSINESS_DB = join(dataDir,"test.sqlite");
+after(() => rmSync(dataDir,{recursive:true,force:true}));
 
 test("only real upstream responses generate receipts, including charged answers rejected downstream", async t => {
   localWorkspace();
@@ -73,7 +83,7 @@ test("costs separate missing usage, missing pricing, genuinely free calls and pe
 });
 
 test("overview excludes the admin from customers and separates live and demo across calendar boundaries", () => {
-  const source = useGeoStore.getInitialState();
+  const source = { ...useGeoStore.getInitialState(),adminTenants:DEFAULT_ADMIN_TENANTS };
   const now = new Date(2026, 10, 5, 12);
   const start = new Date(2026, 9, 30);
   const probe = source.probes[0];
@@ -124,4 +134,32 @@ test("equal elapsed periods exclude later receipts, distinguish a zero baseline 
   const free = summarizeUsage(list, { [rateKey(a)]: { input: 0, output: 0 } }, [dayOf(previous)], previous);
   assert.equal(compareUsage(current, free)?.percent, null);
   assert.equal(compareUsage(current, free)?.delta, 2);
+});
+
+
+test("authenticated provider responses go straight into the session customer's durable usage ledger", async t => {
+  localWorkspace();
+  process.env.FLYGEO_ACCESS_MODE = "customers";
+  t.after(() => { process.env.FLYGEO_ACCESS_MODE = "workspace"; });
+  const id = "receipt-customer", email = "usage@example.test", password = "fixture-password";
+  atomic(() => {
+    storeCustomer({id,email,companyName:id,status:"active",planId:"free",createdAt:new Date().toISOString(),credits:0});
+    changePassword(id,password);
+  });
+  const token = login("customer",email,password);
+  const undici: typeof import("undici") = require("undici");
+  const mock = new undici.MockAgent();
+  mock.disableNetConnect();
+  const fetch = undici.fetch;
+  t.mock.method(undici,"fetch",(url:URL,init:import("undici").RequestInit)=>fetch(url,{...init,dispatcher:mock}));
+  t.after(()=>mock.close());
+  mock.get("https://model.example").intercept({path:"/v1/chat/completions",method:"POST"}).reply(200,{
+    model:"actual-model",usage:{prompt_tokens:10,completion_tokens:3},choices:[{message:{content:"OK"}}]});
+  const engine = {...DEFAULT_TEXT_ENGINES[0],apiKey:"fixture",model:"sample",baseUrl:"https://model.example/v1"};
+  const response = await testEngine(jsonPost("/api/geo/test-engine",{engine,tenantId:"another"},{cookie:"flygeo_customer="+token,"x-flygeo-brand":"another"}));
+  assert.equal(response.status,200);
+  const written=usageSince(0,id);
+  assert.equal(written.length,1);
+  assert.deepEqual(written[0].items.map(r=>[r.model,r.input,r.output]),[["actual-model",10,3]]);
+  assert.equal(usageSince(0,"another").length,0);
 });

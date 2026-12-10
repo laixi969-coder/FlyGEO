@@ -86,17 +86,7 @@ export default function CreatorsPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/admin?tab=gateways"
-              className="fg-btn-secondary inline-flex h-9 items-center gap-1.5 px-3.5 text-xs font-medium"
-            >
-              <Settings2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />
-              <span>
-                {activeCreatorGateways.length > 0
-                  ? `已启用 ${activeCreatorGateways.length} 个履约派单网关`
-                  : "配置飞书 / 企微 / Webhook 派单"}
-              </span>
-            </Link>
+
             <button
               type="button"
               onClick={() => {

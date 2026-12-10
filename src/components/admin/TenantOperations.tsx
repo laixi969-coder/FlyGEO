@@ -14,7 +14,7 @@ export function BrandOwnership() {
   const setOwner = useGeoStore(s => s.setBrandOwner);
   return <section id="brand-ownership" className="fg-card space-y-3 p-5 lg:col-span-12">
     <h2 className="text-sm font-semibold">品牌与客户归属</h2>
-    <p className={styles.hint}>每个品牌可关联一个客户，一个客户可管理多个品牌。更改从下一次 API 请求开始生效。</p>
+    <p className={styles.hint}>每个品牌可关联一个客户，一个客户可管理多个品牌。此处用于品牌运营跟进。客户的新 API 调用按服务端登录账户自动归属。</p>
     {brands.length ? <div className={styles.ownerList}>
       {brands.map(b => <label key={b.id}><span>{b.name}</span>
         <select className={styles.sort} aria-label={b.name + "的归属客户"} value={owners[b.id] ?? ""}

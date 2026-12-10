@@ -215,17 +215,7 @@ export default function MediaDistributionPage() {
               按「弱势 AI 引擎」自动匹配高收录新闻媒体、自媒体与海外付费媒体网络，出稿链接自动回填至效果验证
             </p>
           </div>
-          <Link
-            href="/admin?tab=gateways"
-            className="fg-btn-secondary flex h-9 items-center gap-2 px-3.5 text-xs font-medium"
-          >
-            <Settings2 className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />
-            <span>
-              {totalReadyGateways > 0
-                ? `已启用 ${totalReadyGateways} 个发稿 API 网关 · 后台管理`
-                : "前往后台配置发稿 API 网关（支持多个）"}
-            </span>
-          </Link>
+
         </div>
 
         {/* Weak Engines Banner */}
@@ -558,7 +548,7 @@ export default function MediaDistributionPage() {
                     ? (() => {
                         const gw = activeMediaGateways.find((g) => g.id === selectedGatewayId);
                         return gw
-                          ? `提交后将通过「${gw.name}」实时推送至：${gw.endpointUrl}`
+                          ? `提交后将通过「${gw.name}」实时推送`
                           : "将仅在本地建立发稿跟踪单。";
                       })()
                     : selectedGatewayId === "__legacy__" && hasLegacyWebhook

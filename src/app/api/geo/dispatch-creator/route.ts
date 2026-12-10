@@ -1,3 +1,5 @@
+import { configuredGateways } from "@/lib/business/gateways";
+import { subject } from "@/lib/business/database";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { dispatchToGateway, type GatewayDispatchResult } from "@/lib/geo/gatewayDispatcher";
@@ -20,7 +22,10 @@ interface DispatchCreatorRequest {
 async function handlePost(req: Request) {
   try {
     const body = (await req.json()) as DispatchCreatorRequest;
-    const validGateways = (body.gateways || []).filter(
+    const managed=subject(req,"customer") ? configuredGateways() : [];
+    const gateways=(body.gateways || []).map(g=>g.serverManaged ? managed.find(m=>m.id===g.id && m.scope!=="media") : g)
+      .filter((g):g is DistributionGateway=>Boolean(g));
+    const validGateways = gateways.filter(
       (g) => g && g.enabled && Boolean(g.endpointUrl?.trim())
     );
 

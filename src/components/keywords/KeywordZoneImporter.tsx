@@ -721,13 +721,7 @@ export function KeywordZoneImporter({
                   </select>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                  <Link
-                    href="/admin?tab=gateways"
-                    onClick={() => onClose?.()}
-                    className="text-xs font-medium text-[var(--accent)] hover:underline"
-                  >
-                    后台 API 网关配置 →
-                  </Link>
+
                   <button
                     type="button"
                     onClick={() => setLlmModalOpen(true)}

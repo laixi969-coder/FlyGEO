@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { CustomerStatement } from "@/components/shell/CustomerStatement";
 import Link from "next/link";
 import { ArrowRight, Coins, CreditCard, FileText, ShieldCheck } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
@@ -15,7 +16,7 @@ export default function AccountPage() {
     probes,
     articles,
     mediaOrders,
-    adminAuth,
+
   } = useGeoStore();
 
   const activePlan =
@@ -45,13 +46,7 @@ export default function AccountPage() {
               <span>升级套餐 / 充值点数</span>
               <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
             </Link>
-            <Link
-              href="/admin"
-              className="fg-btn-secondary inline-flex h-9 items-center gap-1.5 px-3.5 text-xs font-medium"
-            >
-              <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />
-              <span>超级管理后台</span>
-            </Link>
+
           </div>
         </div>
 
@@ -77,7 +72,7 @@ export default function AccountPage() {
               {currentUserCredits.toLocaleString()}
             </div>
             <div className="mt-1.5 text-xs text-[var(--ink-3)]">
-              主账号：{adminAuth.superAdminEmail}
+              当前账户可用余额
             </div>
           </div>
 
@@ -95,6 +90,7 @@ export default function AccountPage() {
           </div>
         </div>
 
+        <CustomerStatement />
         {/* Usage Breakdown Table */}
         <section className="fg-card overflow-hidden">
           <div className="border-b border-[var(--border)] px-5 py-3.5">
