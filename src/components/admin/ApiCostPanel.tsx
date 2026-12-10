@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Settings2 } from "lucide-react";
 import { useGeoStore } from "@/store/useGeoStore";
-import { compareUsage, formatCost as money, rateKey, serviceTargets, shiftCalendarDays, summarizeUsage, type UsageSummary, type UsageReceipt, type UsageTarget, type UsageRates } from "@/lib/geo/apiUsage";
-import { readUsageSince } from "@/lib/geo/usageLedger";
+import { compareUsage, formatCost as money, rateKey, serviceTargets, shiftCalendarDays, summarizeUsage, type UsageSummary, type UsageTarget, type UsageRates } from "@/lib/geo/apiUsage";
+import { useUsageReceiptsSince } from "@/lib/geo/usageLedger";
 import type { DailySamples } from "@/lib/geo/adminOverview";
 import { isCustomerAccount } from "@/data/pricing";
 import { MonthlyApiBudget } from "./MonthlyApiBudget";
@@ -163,8 +163,6 @@ function PeriodComparison({ current, previous, until }: { current: UsageSummary;
 }
 
 export function ApiCostPanel({ days }: { days: DailySamples[] }) {
-  const [receipts, setReceipts] = useState<UsageReceipt[] | null>(null);
-  const [error, setError] = useState(false);
   const [showRates, setShowRates] = useState(false);
   const [example, setExample] = useState(false);
   const rates = useGeoStore(s => s.apiUsageRates);
@@ -178,25 +176,7 @@ export function ApiCostPanel({ days }: { days: DailySamples[] }) {
     return Array.from({ length: date.getDate() }, (_, i) => new Date(date.getFullYear(), date.getMonth(), i + 1).getTime());
   }, [dates]);
   const start = Math.min(previousDates[0], monthDates[0]);
-  useEffect(() => {
-    let generation = 0;
-    async function load() {
-      const version = ++generation;
-      try {
-        const result = await readUsageSince(start);
-        if (version === generation) { setReceipts(result); setError(false); }
-      } catch {
-        if (version === generation) setError(true);
-      }
-    }
-    setReceipts(null);
-    void load();
-    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("flygeo-usage");
-    channel?.addEventListener("message", load);
-    window.addEventListener("focus", load);
-    window.addEventListener("flygeo-usage", load);
-    return () => { generation++; channel?.close(); window.removeEventListener("focus", load); window.removeEventListener("flygeo-usage", load); };
-  }, [start]);
+  const { receipts, error } = useUsageReceiptsSince(start);
   const snapshot = useMemo(() => {
     const now = Date.now();
     const all = receipts ?? [];

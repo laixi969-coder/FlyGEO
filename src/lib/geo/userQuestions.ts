@@ -1,4 +1,5 @@
 import type { UserQuestionSource, VoiceChannel } from "@/types/geo";
+import { splitCsvRecords } from "./exportText";
 import { splitCsvLine } from "./diagnostics";
 
 export const voiceChannels: VoiceChannel[] = ["客服咨询", "销售沟通", "用户访谈", "站内搜索", "公开社区"];
@@ -7,14 +8,7 @@ export type SourceInput = Omit<UserQuestionSource, "brandId" | "id">;
 const sourceKey = (s: SourceInput) => JSON.stringify([s.channel, s.reference.trim(), questionKey(s.text)]);
 
 export function parseSourceFile(content: string): SourceInput[] {
-  const lines: string[] = [];
-  let record = "", quoted = false;
-  for (const line of content.replace(/^\uFEFF/,"").split(/\r?\n/)) {
-    record = record ? record + "\n" + line : line;
-    for (const char of line) if (char === '"') quoted = !quoted;
-    if (!quoted) { if (record.trim()) lines.push(record); record = ""; }
-  }
-  if (quoted) throw new Error("CSV 中有未闭合的引号。");
+  const lines = splitCsvRecords(content);
   const header = splitCsvLine(lines.shift() || "");
   for (const field of ["用户原话","核心词","来源渠道","来源编号或链接","提问日期"]) {
     if (!header.includes(field)) throw new Error("CSV 缺少列：" + field);

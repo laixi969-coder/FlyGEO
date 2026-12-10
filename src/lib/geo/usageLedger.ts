@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { UsageReceipt } from "./apiUsage";
 
@@ -61,4 +64,27 @@ export async function readUsageSince(start: number): Promise<UsageReceipt[]> {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
+}
+
+export function useUsageReceiptsSince(start: number) {
+  const [result, setResult] = useState<{ start: number; receipts: UsageReceipt[] | null; error: boolean }>();
+  useEffect(() => {
+    let generation = 0;
+    async function load() {
+      const version = ++generation;
+      try {
+        const receipts = await readUsageSince(start);
+        if (version === generation) setResult({ start, receipts, error: false });
+      } catch {
+        if (version === generation) setResult({ start, receipts: null, error: true });
+      }
+    }
+    void load();
+    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("flygeo-usage");
+    channel?.addEventListener("message", load);
+    window.addEventListener("focus", load);
+    window.addEventListener("flygeo-usage", load);
+    return () => { generation++; channel?.close(); window.removeEventListener("focus", load); window.removeEventListener("flygeo-usage", load); };
+  }, [start]);
+  return result?.start === start ? result : { receipts: null, error: false };
 }

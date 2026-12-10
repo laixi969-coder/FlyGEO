@@ -81,6 +81,7 @@ export function CustomerOperations({ usage, start, onViewCost }: {
           {tenant.followUps?.[0] && <small title={tenant.followUps[0].note}>最近跟进 {new Date(tenant.followUps[0].at).toLocaleDateString("zh-CN")}</small>}
         </td>
         <td><a className={styles.inlineAction} href="#api-costs" onClick={() => onViewCost(tenant.id)}>看成本</a>
+          <Link className={styles.inlineAction} href={`/admin?tab=billing&customer=${encodeURIComponent(tenant.id)}`}>经营明细</Link>
           <Link className={styles.inlineAction} href={`/admin?tab=tenants&customer=${encodeURIComponent(tenant.id)}`}>跟进</Link></td>
       </tr>)}</tbody>
     </table></div>

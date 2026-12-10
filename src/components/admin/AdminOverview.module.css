@@ -158,3 +158,29 @@
 .budgetAmount strong { margin-left: 12px; color: var(--accent); }
 .budgetAmount strong[data-over=true] { color: var(--down); }
 .budget .track { margin-bottom: 7px; }
+
+.billingFilters, .entryFields, .billingActions { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.billingFilters { margin-bottom: 16px; }
+.billingFilters label, .entryFields label { display: grid; min-width: 0; gap: 4px; font-size: 12px; color: var(--ink-2); }
+.billingFilters select, .billingFilters input, .entryFields select, .entryFields input {
+  min-width: 0; width: 100%; min-height: 34px; color: var(--ink-1); background: var(--bg);
+  border: 1px solid var(--border-strong); border-radius: 6px; padding: 5px 8px;
+}
+.billingFilters label:first-child { max-width: 100%; }
+.billingActions { align-items: center; margin: 10px 0; }
+.billingActions button { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; font-size: 12px; cursor: pointer; }
+.billingActions button:disabled { opacity: .55; cursor: default; }
+.billingActions ~ .scope { margin-block: 16px 8px; }
+.entryForm { background: var(--panel-2); padding: 14px; border-radius: 8px; margin: 14px 0; font-size: 13px; }
+.entryForm .billingActions { margin-bottom: 0; }
+.entryFields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.entryFields legend, .cashFlow h3 { padding-bottom: 8px; font-weight: 600; }
+.billingError { margin-block: 8px; color: var(--down); font-size: 13px; }
+.costTable td.billingNote { white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; min-width: 6em; max-width: 18em; }
+.cashFlow { margin-top: 16px; padding-top: 15px; border-top: 1px solid var(--border); }
+.cashFlow h3 { font-size: 14px; }
+.cashBars { display: flex; gap: 4px; height: 88px; margin-top: 8px; border-bottom: 1px solid var(--border-strong); }
+.cashBars button { display: flex; flex: 1; align-items: flex-end; justify-content: center; gap: 2px; min-width: 0; cursor: crosshair; }
+.cashBars button[aria-pressed=true] { background: var(--panel-2); }
+.cashBars button span { width: 24%; max-width: 20px; border-radius: 2px 2px 0 0; background: var(--accent); }
+.cashBars button span + span { background: var(--warn); }

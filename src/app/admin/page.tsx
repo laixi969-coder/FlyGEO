@@ -15,6 +15,7 @@ import {
   Newspaper,
   PlugZap,
   Plus,
+  ReceiptText,
   RotateCcw,
   ShieldCheck,
   Trash2,
@@ -22,6 +23,7 @@ import {
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { AdminOverview } from "@/components/admin/AdminOverview";
+import { CustomerBillingPanel } from "@/components/admin/CustomerBillingPanel";
 import { Api5118ConfigCard } from "@/components/admin/Api5118ConfigCard";
 import { DistributionGatewaysPanel } from "@/components/admin/DistributionGatewaysPanel";
 import { useGeoStore } from "@/store/useGeoStore";
@@ -49,6 +51,7 @@ function randomSaltHex(): string {
 
 const adminTabs = [
   { id: "overview", label: "运营总览", icon: LayoutDashboard },
+  { id: "billing", label: "账单与续约", icon: ReceiptText },
   { id: "plans", label: "套餐定价", icon: CreditCard },
   { id: "credits", label: "算力与扣费", icon: Coins },
   { id: "media", label: "媒体渠道", icon: Newspaper },
@@ -362,6 +365,7 @@ function AdminWorkspace() {
         </nav>
 
         {activeTab === "overview" && <AdminOverview />}
+        {activeTab === "billing" && <CustomerBillingPanel key={customerId} initialCustomer={customerId ?? ""} />}
 
         {/* TAB 1: Plans Pricing */}
         {activeTab === "plans" && (
@@ -824,6 +828,8 @@ function AdminWorkspace() {
                       <div className="font-mono text-[11px] text-[var(--ink-3)]">{t.email}</div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      {isCustomerAccount(t) && <Link className="text-[var(--accent)]"
+                        href={`/admin?tab=billing&customer=${encodeURIComponent(t.id)}`}>经营明细</Link>}
                       {!focusedCustomer && isCustomerAccount(t) && <Link
                         className="text-[var(--accent)]" href={`/admin?tab=tenants&customer=${encodeURIComponent(t.id)}`}>跟进</Link>}
                       <select
