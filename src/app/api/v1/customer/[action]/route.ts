@@ -1,11 +1,12 @@
-import { publicGateways } from "@/lib/business/gateways";
+import { configuredMediaChannels, publicGateways } from "@/lib/business/gateways";
+import { customerPlans, instantReportsUsed } from "@/lib/business/entitlements";
 import {
   bills,
   BusinessError,
   customer,
   login,
   logout,
-  settings,
+  readSetting,
   subject,
   usageSince,
 } from "@/lib/business/database";
@@ -28,19 +29,19 @@ async function handle(req: Request, ctx: Context) {
     }
     if (req.method === "GET" && action === "account") {
       const t = customer(id);
-      const { pricingPlans, creditPacks, creditCosts, mediaChannels, inboxMessages } = settings();
       return json({
         id,
         email: t.email,
         companyName: t.companyName,
         planId: t.planId,
         credits: t.credits,
+        instantReportUsedCount: instantReportsUsed(id),
         settings: {
-          pricingPlans,
-          creditPacks,
-          creditCosts,
-          mediaChannels,
-          inboxMessages,
+          pricingPlans: customerPlans(),
+          creditPacks: readSetting("creditPacks"),
+          creditCosts: readSetting("creditCosts"),
+          mediaChannels: configuredMediaChannels(),
+          inboxMessages: readSetting("inboxMessages"),
           distributionGateways: publicGateways(),
         },
         billing: bills(id)

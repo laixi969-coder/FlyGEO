@@ -2,7 +2,9 @@ import { secretEqual, subject } from "./database";
 import { originCheck } from "./http";
 import { workspaceAccess, requestError } from "@/lib/server/workspaceAccess";
 export const customerMode = () => process.env.FLYGEO_ACCESS_MODE !== "workspace";
-export function productAccess(req: Request) {
+type ProductSession = { role: "customer"; customerId: string } | { role: "staff" | "workspace"; customerId?: undefined };
+
+export function productAccess(req: Request): ProductSession | Response {
   try {
     originCheck(req);
   } catch {
@@ -12,9 +14,16 @@ export function productAccess(req: Request) {
     return process.env.FLYGEO_ADMIN_BRIDGE_KEY &&
       secretEqual(process.env.FLYGEO_ADMIN_BRIDGE_KEY, req.headers.get("x-flygeo-bridge") || "") &&
       subject(req, "staff")
-      ? null
+      ? { role: "staff" }
       : requestError("请登录运营后台。", 403);
   }
-  if (!customerMode()) return workspaceAccess(req);
-  return subject(req, "customer") ? null : requestError("请登录客户账户。", 401);
+  if (!customerMode()) return workspaceAccess(req) ?? { role: "workspace" };
+  const customerId = subject(req, "customer");
+  return customerId ? { role: "customer", customerId } : requestError("请登录客户账户。", 401);
+}
+
+// Uploads can outlive a login. Check again before using the authenticated identity to write data.
+export function recheckSession(req: Request, session: ProductSession) {
+  if (session.role === "workspace" || subject(req, session.role) === (session.customerId ?? "staff")) return null;
+  return requestError("会话已失效，请重新登录。", 401);
 }

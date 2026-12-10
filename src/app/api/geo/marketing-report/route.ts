@@ -1,3 +1,5 @@
+import { withReportAllowance } from "@/lib/business/entitlements";
+import { BusinessError } from "@/lib/business/database";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
@@ -214,39 +216,27 @@ function buildMarkdownReport(
   return lines.join("\n");
 }
 
-async function handlePost(req: Request) {
-  try {
-    const body = (await req.json()) as MarketingReportRequest;
-    const { brand, reportType, engineRankings, competitorLeaderboard, engine } = body;
+async function generateReport(body: MarketingReportRequest) {
+  const { brand, reportType, engineRankings, competitorLeaderboard, engine } = body;
+  if (body.evidence) return measuredReport(body, body.evidence);
 
-    if (!brand?.name) {
-      return NextResponse.json({ ok: false, error: "缺少品牌信息" }, { status: 400 });
-    }
+  const fallbackSummary = `本期「${brand.name}」收到 ${body.totalProbes} 条探测回答，综合提及率为 ${body.mentionRate}%。旧版汇总未按问句类型分组，自然发现和点名识别需查看逐题记录。`;
+  const fallbackRecs = [
+    "1. 将未点名、公司点名和产品归属问句分别保存，建立可比较的基线。",
+    "2. 根据原始回答核对产品归属，补充有出处的功能说明、产品演示和案例。",
+    "3. 使用相同引擎与问句复测，并逐项核对关联页面。",
+  ].join("\n");
 
-    if (body.evidence) {
-      if (!body.evidence.models.length) {
-        return NextResponse.json({ ok: false, error: "缺少真实模型回答" }, { status: 400 });
-      }
-      return NextResponse.json({ ok: true, ...measuredReport(body, body.evidence) });
-    }
+  let executiveSummary = fallbackSummary;
+  let strategicRecommendations = fallbackRecs;
+  let providerMode: "demo" | "live" = "demo";
+  let modelUsed = "FlyGEO Grounded Report Engine";
 
-    const fallbackSummary = `本期「${brand.name}」收到 ${body.totalProbes} 条探测回答，综合提及率为 ${body.mentionRate}%。旧版汇总未按问句类型分组，自然发现和点名识别需查看逐题记录。`;
-    const fallbackRecs = [
-      "1. 将未点名、公司点名和产品归属问句分别保存，建立可比较的基线。",
-      "2. 根据原始回答核对产品归属，补充有出处的功能说明、产品演示和案例。",
-      "3. 使用相同引擎与问句复测，并逐项核对关联页面。",
-    ].join("\n");
-
-    let executiveSummary = fallbackSummary;
-    let strategicRecommendations = fallbackRecs;
-    let providerMode: "demo" | "live" = "demo";
-    let modelUsed = "FlyGEO Grounded Report Engine";
-
-    if (engine && isEngineLive(engine)) {
-      try {
-        const prompt = `你是一位资深 GEO（生成式引擎优化）首席顾问。请基于以下真实监测数据，为品牌「${brand.name}」撰写${
-          reportType === "monthly" ? "月度营销复盘报告" : "即时营销诊断报告"
-        }的【管理层执行摘要】与【下阶段行动建议】。
+  if (engine && isEngineLive(engine)) {
+    try {
+      const prompt = `你是一位资深 GEO（生成式引擎优化）首席顾问。请基于以下真实监测数据，为品牌「${brand.name}」撰写${
+        reportType === "monthly" ? "月度营销复盘报告" : "即时营销诊断报告"
+      }的【管理层执行摘要】与【下阶段行动建议】。
 
 核心数据：
 - 综合提及率：${body.mentionRate}%（共 ${body.totalProbes} 次探测）
@@ -259,48 +249,59 @@ async function handlePost(req: Request) {
 
 请严格返回如下 JSON（不要输出多余解释）：
 {
-  "executiveSummary": "120-200字的高管级结论摘要，点明亮点、核心差距和最大机会",
-  "strategicRecommendations": "3-4条可执行的 Markdown 编号行动建议，结合弱势引擎与竞对差距"
+"executiveSummary": "120-200字的高管级结论摘要，点明亮点、核心差距和最大机会",
+"strategicRecommendations": "3-4条可执行的 Markdown 编号行动建议，结合弱势引擎与竞对差距"
 }`;
 
-        const res = await callTextEngine({
-          engine,
-          systemPrompt: "你是严谨的数据驱动型 GEO 营销分析专家，只输出合法 JSON。",
-          userPrompt: prompt,
-          temperature: 0.4,
-          maxTokens: 1000,
-        });
-        const match = res.text.match(/\{[\s\S]*\}/);
-        if (match) {
-          const parsed = JSON.parse(match[0]) as {
-            executiveSummary?: string;
-            strategicRecommendations?: string;
-          };
-          if (parsed.executiveSummary?.trim()) executiveSummary = parsed.executiveSummary.trim();
-          if (parsed.strategicRecommendations?.trim()) {
-            strategicRecommendations = parsed.strategicRecommendations.trim();
-          }
-          providerMode = "live";
-          modelUsed = res.model;
+      const res = await callTextEngine({
+        engine,
+        systemPrompt: "你是严谨的数据驱动型 GEO 营销分析专家，只输出合法 JSON。",
+        userPrompt: prompt,
+        temperature: 0.4,
+        maxTokens: 1000,
+      });
+      const match = res.text.match(/\{[\s\S]*\}/);
+      if (match) {
+        const parsed = JSON.parse(match[0]) as {
+          executiveSummary?: string;
+          strategicRecommendations?: string;
+        };
+        if (parsed.executiveSummary?.trim()) executiveSummary = parsed.executiveSummary.trim();
+        if (parsed.strategicRecommendations?.trim()) {
+          strategicRecommendations = parsed.strategicRecommendations.trim();
         }
-      } catch {
-        // Gracefully fall back to data-grounded report
+        providerMode = "live";
+        modelUsed = res.model;
       }
+    } catch {
+      // Gracefully fall back to data-grounded report
     }
+  }
 
-    const markdownContent = buildMarkdownReport(body, executiveSummary, strategicRecommendations);
+  const markdownContent = buildMarkdownReport(body, executiveSummary, strategicRecommendations);
 
-    return NextResponse.json({
-      ok: true,
-      executiveSummary,
-      markdownContent,
-      providerMode,
-      modelUsed,
-    });
+  return { executiveSummary, markdownContent, providerMode, modelUsed };
+}
+
+async function handlePost(req: Request, customerId?: string) {
+  try {
+    const body = (await req.json()) as MarketingReportRequest;
+    if (!body?.brand?.name) {
+      return NextResponse.json({ ok: false, error: "缺少品牌信息" }, { status: 400 });
+    }
+    body.reportType ??= "instant";
+    if (!["instant", "monthly"].includes(body.reportType)) {
+      return NextResponse.json({ ok: false, error: "报告类型无效" }, { status: 400 });
+    }
+    if (body.evidence && !body.evidence.models?.length) {
+      return NextResponse.json({ ok: false, error: "缺少真实模型回答" }, { status: 400 });
+    }
+    const report = await withReportAllowance(customerId, body.reportType, () => generateReport(body));
+    return NextResponse.json({ ok: true, ...report });
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : "营销报告生成失败" },
-      { status: 500 }
+      { status: err instanceof BusinessError ? err.status : err instanceof SyntaxError || err instanceof TypeError ? 400 : 500 }
     );
   }
 }

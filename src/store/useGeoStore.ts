@@ -39,9 +39,9 @@ import type {
   SiteAuditReport,
   TextEngineConfig,
 } from "@/types/geo";
-import { restoreProbeLinks } from "@/lib/geo/sourceLinks";
+import { restoreProbeLinks, sameHttpOrigin } from "@/lib/geo/sourceLinks";
 import { collectSources, questionKey, type SourceInput } from "@/lib/geo/userQuestions";
-import { DEFAULT_TEXT_ENGINES, LEGACY_ARK_BOT, hasModelId, isEngineConfigured, sameEngineOrigin, usesArkBotId, usesProviderOrigin } from "@/data/engines";
+import { DEFAULT_TEXT_ENGINES, LEGACY_ARK_BOT, hasModelId, isEngineConfigured, usesArkBotId, usesProviderOrigin } from "@/data/engines";
 import { DEMO_BRAND_ID } from "@/lib/geo/measurements";
 import { OFFICIAL_GEO_SKILLS } from "@/data/skills";
 import { CURATED_MEDIA_CHANNELS } from "@/data/mediaChannels";
@@ -809,7 +809,7 @@ export const useGeoStore = create<GeoState>()(
         const previous = get().engines.find((e) => e.id === id);
         if (!previous) return;
         const next = { ...previous, ...patch };
-        if (patch.baseUrl !== undefined && patch.apiKey === undefined && !sameEngineOrigin(patch.baseUrl, previous.baseUrl)) {
+        if (patch.baseUrl !== undefined && patch.apiKey === undefined && !sameHttpOrigin(patch.baseUrl, previous.baseUrl)) {
           next.apiKey = "";
         }
         const { envConfiguredIds } = get();
@@ -884,9 +884,12 @@ export const useGeoStore = create<GeoState>()(
       },
 
       updateIntegrations: (patch) =>
-        set((s) => ({
-          integrations: { ...s.integrations, ...patch },
-        })),
+        set((s) => {
+          const previous = s.integrations.mediaPublishWebhookUrl;
+          const moved = previous && patch.mediaPublishWebhookUrl !== undefined &&
+            patch.mediaPublishWebhookUrl !== previous && !sameHttpOrigin(patch.mediaPublishWebhookUrl, previous);
+          return { integrations: { ...s.integrations, ...(moved && { mediaPublishToken: "" }), ...patch } };
+        }),
 
       addMediaAccount: (acc) =>
         set((s) => ({
@@ -968,9 +971,15 @@ export const useGeoStore = create<GeoState>()(
 
       updateDistributionGateway: (id, patch) =>
         set((s) => ({
-          distributionGateways: s.distributionGateways.map((g) =>
-            g.id === id ? { ...g, ...patch } : g
-          ),
+          distributionGateways: s.distributionGateways.map((g) => {
+            if (g.id !== id) return g;
+            if (g.endpointUrl && patch.endpointUrl !== undefined && patch.endpointUrl !== g.endpointUrl &&
+                !sameHttpOrigin(patch.endpointUrl, g.endpointUrl)) {
+              return { ...g, apiKey: "", apiSecret: "", extraHeadersJson: "",
+                lastTestedAt: undefined, lastTestOk: undefined, lastTestMessage: undefined, ...patch };
+            }
+            return { ...g, ...patch };
+          }),
         })),
 
       deleteDistributionGateway: (id) =>
@@ -1775,13 +1784,14 @@ export const useGeoStore = create<GeoState>()(
           mergedGateways = currentState.distributionGateways;
         } else {
           const defaultMap = new Map(DEFAULT_DISTRIBUTION_GATEWAYS.map((d) => [d.id, d]));
+          const hasCredentials = (g: DistributionGateway) => Boolean(g.apiKey?.trim() || g.apiSecret?.trim() || g.extraHeadersJson?.trim());
           const cleaned = persistedGateways
             .filter(
-              (g) => !(g.id === "gw-cn-pr-main" && !g.endpointUrl?.trim() && !g.apiKey?.trim())
+              (g) => !(g.id === "gw-cn-pr-main" && !g.serverManaged && !g.endpointUrl?.trim() && !hasCredentials(g))
             )
             .map((g) => {
               const def = defaultMap.get(g.id);
-              if (def && !g.endpointUrl?.trim() && def.endpointUrl) {
+              if (def?.endpointUrl && !g.endpointUrl?.trim() && !g.enabled && !g.serverManaged && !hasCredentials(g)) {
                 return { ...g, endpointUrl: def.endpointUrl };
               }
               return g;

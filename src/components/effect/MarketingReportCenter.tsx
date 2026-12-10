@@ -1,6 +1,7 @@
 "use client";
 
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
+import { syncAccount } from "@/components/shell/CustomerStatement";
 import { csvCell } from "@/lib/geo/exportText";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -390,6 +391,7 @@ export function MarketingReportCenter() {
         }),
       });
       if (!res.ok || !data.ok) {
+        if (res.status === 403 && document.documentElement.dataset.customer) await syncAccount().catch(() => undefined);
         throw new Error(data.error || "报告生成失败");
       }
 
@@ -407,14 +409,16 @@ export function MarketingReportCenter() {
         modelUsed: data.modelUsed,
       });
 
-      if (reportType === "instant") {
+      if (typeof data.instantReportUsedCount === "number") {
+        useGeoStore.setState({ instantReportUsedCount: data.instantReportUsedCount });
+      } else if (reportType === "instant") {
         incrementInstantReportUsed();
       }
       setExpandedReportId(created.id);
       setFeedback(
         reportType === "monthly"
           ? `已生成「${periodLabel}」月度营销报告（含完整排名与竞对名单），可直接导出 Markdown / Word / PDF`
-          : `已生成即时营销报告（剩余免费赠送额度 ${Math.max(0, instantRemaining - 1)}/${instantQuota} 次）`
+          : `已生成即时营销报告（剩余免费赠送额度 ${Math.max(0, instantQuota - useGeoStore.getState().instantReportUsedCount)}/${instantQuota} 次）`
       );
     } catch (err) {
       setFeedback(err instanceof Error ? err.message : "生成营销报告失败");
@@ -483,7 +487,7 @@ export function MarketingReportCenter() {
           />
           <button
             type="button"
-            disabled={generatingType !== null}
+            disabled={generatingType !== null || !monthlyIncluded}
             onClick={() => handleGenerateReport("monthly")}
             className="fg-btn-primary inline-flex h-8 items-center gap-1.5 px-3.5 text-xs font-medium disabled:opacity-50"
           >

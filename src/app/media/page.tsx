@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { syncAccount } from "@/components/shell/CustomerStatement";
 import { getBrandMeasurements } from "@/lib/geo/measurements";
 import { useGeoStore } from "@/store/useGeoStore";
 import {
@@ -129,6 +130,12 @@ export default function MediaDistributionPage() {
           }),
         });
         const data = await res.json();
+        if (chosenGateway.serverManaged && !res.ok) {
+          setSelectedChannel(null);
+          setDispatchMsg(data.message || data.error || "发稿单未提交");
+          if (res.status === 409) await syncAccount();
+          return;
+        }
         dispatchNote = data.message || dispatchNote;
         if (data.ok) {
           publishedUrl = data.publishedUrl || "";
@@ -189,6 +196,9 @@ export default function MediaDistributionPage() {
       setDispatchMsg(dispatchNote);
       setSelectedChannel(null);
       setCustomTitle("");
+    } catch (error) {
+      setSelectedChannel(null);
+      setDispatchMsg(error instanceof Error ? error.message : "未收到网关确认，请核对发稿状态。");
     } finally {
       setSubmitting(false);
     }

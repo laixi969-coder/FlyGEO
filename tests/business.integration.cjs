@@ -102,7 +102,7 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
     planId: "cn-free",
   });
   const a = who("customer-a"),
-    b = who("customer-b");
+    b = { ...who("customer-b"), planId: "cn-pro" };
   const payment = {
     tenantId: a.id,
     kind: "payment",
@@ -159,6 +159,42 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
   assert.deepEqual(await (await client("usage?tenantId=customer-a", undefined, cb)).json(), []);
   assert.equal((await (await client("usage", undefined, ca)).json()).length, 1);
   assert.equal((await (await client("account", undefined, cb)).json()).billing[0].reference, "b-only");
+  await t.test("report and analysis allowances follow the signed-in customer across sessions", async () => {
+    const geo = (action, body, cookie) => send(product.origin + "/api/geo/" + action, body, cookie);
+    const brand = { name: "样本", categories: ["测试"], sources: [], competitors: [], region: "上海" };
+    const report = {
+      brand, reportType: "instant", periodLabel: "测试期间", totalProbes: 1, mentionRate: 0,
+      engineRankings: [], competitorLeaderboard: [], topSourceDomains: [], negativeReputationCount: 0,
+      articleSummary: { total: 0, published: 0, indexed: 0, items: [] }, referralSummary: { totalVisits: 0 },
+    };
+    const empty = { total: 0, hits: 0, ranked: 0 };
+    const counts = { discovery: { ...empty, total: 1 }, branded: empty, product: empty };
+    const monthly = { ...report, reportType: "monthly", evidence: { ...counts, reviews: [],
+      models: [{ ...counts, model: "fixture", linkedAnswers: 0, citedAnswers: 0, confirmedSearches: 0 }],
+      questions: [{ question: "合成问句", ...counts.discovery, branded: false, product: false }] } };
+    assert.equal((await geo("marketing-report", monthly, ca)).status, 403);
+    const allowedMonthly = await geo("marketing-report", monthly, cb);
+    assert.equal(allowedMonthly.status, 200);
+    assert.match((await allowedMonthly.json()).markdownContent, /合成问句/);
+    assert.equal((await geo("marketing-report", { ...report, articleSummary: null }, ca)).status, 400);
+    const otherSession = await token(await client("login", { email: a.email, password }));
+    const attempts = await Promise.all([ca, otherSession].map(cookie => geo("marketing-report", report, cookie)));
+    assert.equal(attempts.filter(r => r.status === 200).length, 1);
+    assert.ok(attempts.every(r => [200, 403, 409].includes(r.status)));
+    assert.equal((await attempts.find(r => r.ok).json()).instantReportUsedCount, 1);
+    assert.equal((await geo("marketing-report", report, otherSession)).status, 403);
+    assert.equal((await (await client("account", undefined, cb)).json()).instantReportUsedCount, 0);
+    assert.equal((await (await geo("marketing-report", report, cb)).json()).instantReportUsedCount, 1);
+
+    const comments = { brand, quotaLimit: 15, reputationItem: { id: "sample", topicTag: "讨论" },
+      rawComments: Array.from({ length: 15 }, (_, i) => "评论 " + i) };
+    for (const [cookie, limit, pairs] of [[ca, 5, 2], [cb, 15, 8]]) {
+      const audit = await (await geo("comment-audit", comments, cookie)).json();
+      assert.equal(audit.round.comments.length, limit);
+      const identity = await (await geo("competitor-identity", { brand, candidates: [], maxPairs: 8 }, cookie)).json();
+      assert.equal(identity.maxPairs, pairs);
+    }
+  });
   const initialPid = product.child.pid;
   await office.stop();
   assert.equal((await client("account", undefined, ca)).status, 200);
@@ -183,6 +219,7 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
   await product.stop();
   product = await launch(appScript, productPort, productVars);
   assert.equal((await (await client("account", undefined, ca)).json()).credits, 50);
+  assert.equal((await (await client("account", undefined, ca)).json()).instantReportUsedCount, 1);
   assert.equal((await admin("state", undefined, staff)).status, 200);
   assert.equal((await client("logout", {}, ca)).status, 200);
   assert.equal((await client("account", undefined, ca)).status, 401);

@@ -9,8 +9,9 @@ type Account = {
   companyName: string;
   planId: string;
   credits: number;
+  instantReportUsedCount?: number;
   settings: Partial<
-    Pick<GeoState, "pricingPlans" | "creditPacks" | "creditCosts" | "mediaChannels" | "inboxMessages">
+    Pick<GeoState, "pricingPlans" | "creditPacks" | "creditCosts" | "mediaChannels" | "inboxMessages" | "distributionGateways">
   >;
   billing: BillingEntry[];
 };
@@ -24,6 +25,7 @@ export async function syncAccount() {
     ...account.settings,
     currentPlanId: account.planId,
     currentUserCredits: account.credits,
+    ...(typeof account.instantReportUsedCount === "number" && { instantReportUsedCount: account.instantReportUsedCount }),
   });
   return account;
 }

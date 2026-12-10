@@ -1,4 +1,4 @@
-import { digest, subject } from "@/lib/business/database";
+import { digest } from "@/lib/business/database";
 import { readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { lock } from "proper-lockfile";
@@ -47,12 +47,11 @@ export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
 }
 
-async function getStats(req: Request) {
+async function getStats(req: Request, customerId?: string) {
   const { searchParams } = new URL(req.url);
   const brandId = (searchParams.get("brandId") || "").trim();
   if (!validBrand(brandId)) return NextResponse.json({ error: "请提供有效的品牌编号" }, { status: 400 });
-  const tenant = subject(req,"customer");
-  const trackingId = tenant ? digest(JSON.stringify([tenant,brandId])) : brandId;
+  const trackingId = customerId ? digest(JSON.stringify([customerId, brandId])) : brandId;
   const filtered = (await readEvents()).filter(event => event.brandId === trackingId).map(e=>({...e,brandId}));
 
   const byEngineMap = new Map<string, number>();

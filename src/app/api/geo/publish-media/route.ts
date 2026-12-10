@@ -1,6 +1,6 @@
-import { configuredGateways } from "@/lib/business/gateways";
-import { subject } from "@/lib/business/database";
+import { configuredGateways, configuredMediaChannels, customerGatewayResult } from "@/lib/business/gateways";
 import { workspacePost } from "@/lib/server/workspaceRoute";
+import { requestError } from "@/lib/server/workspaceAccess";
 import { NextResponse } from "next/server";
 import { dispatchToGateway } from "@/lib/geo/gatewayDispatcher";
 import type { DistributionGateway } from "@/types/geo";
@@ -30,14 +30,23 @@ interface PublishMediaRequest {
  * Dispatches a media placement order (or gateway connectivity test) to any configured
  * DistributionGateway (CN PR API / Global PR API / WordPress / Ghost / Feishu / WeCom / DingTalk / Custom).
  */
-async function handlePost(req: Request) {
+async function handlePost(req: Request, customerId?: string) {
   try {
     const body = (await req.json()) as PublishMediaRequest;
 
-    if (subject(req,"customer") && body.gateway?.serverManaged) {
-      const managed=configuredGateways().find(g=>g.id===body.gateway?.id && g.enabled && g.scope!=="creator");
-      if (!managed || body.testOnly) return NextResponse.json({error:"渠道不可用"},{status:403});
-      body.gateway=managed;
+    const serverManaged = customerId && body.gateway?.serverManaged;
+    if (serverManaged) {
+      const managed = configuredGateways("media").find(g => g.id === body.gateway?.id);
+      if (!managed || body.testOnly) return requestError("发稿网关不可用", 403);
+      const channel = configuredMediaChannels().find(ch => ch.id === body.channelId);
+      if (!channel || !Number.isFinite(channel.priceYuan) || channel.priceYuan < 0 ||
+          (body.priceYuan !== undefined && body.priceYuan !== channel.priceYuan)) {
+        return requestError("渠道或报价已变更，请重新确认发稿单", 409);
+      }
+      body.gateway = managed;
+      body.channelName = channel.name;
+      body.platform = channel.platform;
+      body.priceYuan = channel.priceYuan;
     }
 
     const gateway: DistributionGateway | null = body.gateway
@@ -80,7 +89,7 @@ async function handlePost(req: Request) {
           },
     });
 
-    return NextResponse.json(result, { status: 200 });
+    return NextResponse.json(serverManaged ? customerGatewayResult(result) : result, { status: 200 });
   } catch (err) {
     return NextResponse.json(
       { ok: false, message: err instanceof Error ? err.message : "发稿接口调用失败" },

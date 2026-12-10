@@ -1,5 +1,4 @@
-import { configuredGateways } from "@/lib/business/gateways";
-import { subject } from "@/lib/business/database";
+import { configuredGateways, customerGatewayResult } from "@/lib/business/gateways";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { dispatchToGateway, type GatewayDispatchResult } from "@/lib/geo/gatewayDispatcher";
@@ -19,15 +18,16 @@ interface DispatchCreatorRequest {
  * Dispatches a creator collaboration / custom scouting inquiry to one or multiple
  * configured creator fulfillment gateways (Feishu / WeCom / DingTalk / Custom Webhook).
  */
-async function handlePost(req: Request) {
+async function handlePost(req: Request, customerId?: string) {
   try {
     const body = (await req.json()) as DispatchCreatorRequest;
-    const managed=subject(req,"customer") ? configuredGateways() : [];
-    const gateways=(body.gateways || []).map(g=>g.serverManaged ? managed.find(m=>m.id===g.id && m.scope!=="media") : g)
-      .filter((g):g is DistributionGateway=>Boolean(g));
-    const validGateways = gateways.filter(
-      (g) => g && g.enabled && Boolean(g.endpointUrl?.trim())
-    );
+    const managed = new Map((customerId ? configuredGateways("creator") : []).map(g => [g.id, { ...g, serverManaged: true }]));
+    const validGateways = (body.gateways || []).flatMap(g => {
+      if (!g.serverManaged) return g.enabled && g.endpointUrl?.trim() ? [g] : [];
+      const saved = managed.get(g.id);
+      managed.delete(g.id); // Submit once when the same managed gateway is selected twice.
+      return saved ? [saved] : [];
+    });
 
     if (validGateways.length > 16) {
       return NextResponse.json({ ok: false, results: [], message: "每次最多提交到 16 个网关，请分批派单。" }, { status: 413 });
@@ -44,8 +44,8 @@ async function handlePost(req: Request) {
     }
 
     const results: GatewayDispatchResult[] = await Promise.all(
-      validGateways.map((gateway) =>
-        dispatchToGateway({
+      validGateways.map(async (gateway) => {
+        const result = await dispatchToGateway({
           gateway,
           kind: "creator",
           creatorPayload: {
@@ -56,8 +56,9 @@ async function handlePost(req: Request) {
             brief: body.brief || "",
             isCustomScout: body.isCustomScout,
           },
-        })
-      )
+        });
+        return gateway.serverManaged ? customerGatewayResult(result) : result;
+      })
     );
 
     const succeeded = results.filter((r) => r.ok);

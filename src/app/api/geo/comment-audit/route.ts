@@ -1,4 +1,6 @@
 import { workspacePost } from "@/lib/server/workspaceRoute";
+import { customerPlan } from "@/lib/business/entitlements";
+import { BusinessError } from "@/lib/business/database";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
 import type {
@@ -205,11 +207,13 @@ function buildDemoCommentBatch(
   }));
 }
 
-async function handlePost(req: Request) {
+async function handlePost(req: Request, customerId?: string) {
   try {
     const body = (await req.json()) as CommentAuditRequest;
     const { brand, reputationItem, rawComments = [], engine } = body;
-    const quotaLimit = Math.min(30, Math.max(5, Number(body.quotaLimit) || 15));
+    const planLimit = customerId ? customerPlan(customerId).commentAuditPerRound : 30;
+    const quotaLimit = Math.floor(Math.min(planLimit, Math.max(5, Number(body.quotaLimit) || 15)));
+    if (quotaLimit < 1) throw new BusinessError("当前套餐未开通评论分析。", 403);
 
     if (!brand?.name || !reputationItem?.id) {
       return NextResponse.json({ ok: false, error: "缺少品牌或口碑样本参数" }, { status: 400 });
@@ -338,7 +342,7 @@ ${cleanedRaw.map((c, i) => `${i + 1}. ${c}`).join("\n")}
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : "评论区舆情分析失败" },
-      { status: 500 }
+      { status: err instanceof BusinessError ? err.status : 500 }
     );
   }
 }

@@ -1,5 +1,14 @@
 import type { ProbeResult } from "@/types/geo";
 
+export function sameHttpOrigin(a: string, b: string) {
+  try {
+    const url = new URL(a);
+    return /^https?:$/.test(url.protocol) && url.origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
+}
+
 export function safeLink(value: unknown) {
   if (typeof value !== "string") return;
   try {

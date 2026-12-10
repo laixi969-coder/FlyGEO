@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_TEXT_ENGINES } from "../src/data/engines";
+import { DEFAULT_DISTRIBUTION_GATEWAYS } from "../src/data/gatewayTemplates";
 import { POST as models } from "../src/app/api/geo/models/route";
 import { POST as publish } from "../src/app/api/geo/publish-media/route";
 import { POST as audit } from "../src/app/api/geo/site-audit/route";
@@ -95,6 +96,29 @@ test("stored credentials stay with their origin and both Grok environment names 
   assert.equal(apiKey(), "fixture-key");
   updateEngine("deepseek", { baseUrl: "https://model.example/v1" });
   assert.equal(apiKey(), "");
+
+  const { addDistributionGateway, updateDistributionGateway, updateIntegrations } = useGeoStore.getState();
+  const gateway = addDistributionGateway({ name: "示例", scope: "media", preset: "custom_webhook", enabled: true,
+    authMode: "bearer", endpointUrl: "https://publisher.example/a", apiKey: "key", apiSecret: "secret",
+    extraHeadersJson: '{"X-Token":"token"}' });
+  const stored = () => useGeoStore.getState().distributionGateways.find(g => g.id === gateway.id)!;
+  updateDistributionGateway(gateway.id, { endpointUrl: "https://publisher.example:443/b" });
+  assert.equal(stored().apiKey, "key");
+  updateDistributionGateway(gateway.id, { endpointUrl: "https://next.example/b" });
+  assert.deepEqual([stored().apiKey, stored().apiSecret, stored().extraHeadersJson], ["", "", ""]);
+  updateDistributionGateway(gateway.id, { endpointUrl: "https://third.example/b", apiKey: "new-key" });
+  assert.equal(stored().apiKey, "new-key");
+
+  updateIntegrations({ mediaPublishWebhookUrl: "https://publisher.example/a", mediaPublishToken: "token" });
+  updateIntegrations({ mediaPublishWebhookUrl: "https://publisher.example/b" });
+  assert.equal(useGeoStore.getState().integrations.mediaPublishToken, "token");
+  updateIntegrations({ mediaPublishWebhookUrl: "https://next.example/b" });
+  assert.equal(useGeoStore.getState().integrations.mediaPublishToken, "");
+
+  const [preset] = DEFAULT_DISTRIBUTION_GATEWAYS;
+  useGeoStore.setState({ distributionGateways: [{ ...preset, endpointUrl: "", apiSecret: "saved-secret" }] });
+  await useGeoStore.persist.rehydrate();
+  assert.equal(useGeoStore.getState().distributionGateways.find(g => g.id === preset.id)?.endpointUrl, "");
 
   const grok = DEFAULT_TEXT_ENGINES.find(e => e.id === "grok")!;
   process.env.GROK_XAI_KEY = "legacy-fixture";

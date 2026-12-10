@@ -1,4 +1,6 @@
 import { workspacePost } from "@/lib/server/workspaceRoute";
+import { customerPlan } from "@/lib/business/entitlements";
+import { BusinessError } from "@/lib/business/database";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
 import type {
@@ -132,11 +134,13 @@ function heuristicIdentityScan(
   return pairs.slice(0, maxPairs);
 }
 
-async function handlePost(req: Request) {
+async function handlePost(req: Request, customerId?: string) {
   try {
     const body = (await req.json()) as IdentityScanRequest;
     const { brand, candidates = [], engine } = body;
-    const maxPairs = Math.min(20, Math.max(2, Number(body.maxPairs) || 8));
+    const planLimit = customerId ? customerPlan(customerId).competitorIdentityPairs : 20;
+    const maxPairs = Math.floor(Math.min(planLimit, Math.max(2, Number(body.maxPairs) || 8)));
+    if (maxPairs < 1) throw new BusinessError("当前套餐未开通竞对同一性识别。", 403);
 
     if (!brand?.name) {
       return NextResponse.json({ ok: false, error: "缺少品牌信息" }, { status: 400 });
@@ -216,7 +220,7 @@ ${allNames.map((n, i) => `${i + 1}. ${n}`).join("\n")}
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : "竞对同一性识别失败" },
-      { status: 500 }
+      { status: err instanceof BusinessError ? err.status : 500 }
     );
   }
 }

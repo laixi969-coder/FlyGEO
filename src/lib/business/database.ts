@@ -31,6 +31,8 @@ export function db() {
     CREATE TABLE IF NOT EXISTS usage (id TEXT PRIMARY KEY, customer TEXT, at INTEGER NOT NULL, data TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS usage_date ON usage(at);
     CREATE INDEX IF NOT EXISTS usage_customer_date ON usage(customer,at);
+    CREATE TABLE IF NOT EXISTS instant_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, customer TEXT NOT NULL, reserved_until INTEGER);
+    CREATE INDEX IF NOT EXISTS instant_reports_customer ON instant_reports(customer,reserved_until);
     CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS attempts (account TEXT PRIMARY KEY, failures INTEGER NOT NULL, until INTEGER NOT NULL);`);
   connection = sql;
@@ -76,6 +78,10 @@ export function settings() {
       .all()
       .map((r) => [r.id, JSON.parse(String(r.data))]),
   );
+}
+export function readSetting<T>(key: string): T | undefined {
+  const row = db().prepare("SELECT data FROM settings WHERE id=?").get(key);
+  return row ? JSON.parse(String(row.data)) : undefined;
 }
 export function writeSetting(key: string, value: unknown) {
   db()

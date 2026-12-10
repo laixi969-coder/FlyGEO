@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { recheckSession } from "@/lib/business/access";
 import {
   atomic,
   bills,
@@ -39,6 +40,8 @@ async function handle(req: Request, ctx: Context) {
       if (action === "usage") return json(usageSince(Number(new URL(req.url).searchParams.get("since") || 0)));
     } else {
       const body = await payload(req, action === "migration" ? 128 * 1024 * 1024 : undefined);
+      const expired = recheckSession(req, { role: "staff" });
+      if (expired) return expired;
       if (action === "logout") {
         logout(req, "staff");
         return sessionResponse(req, "staff", "");
