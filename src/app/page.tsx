@@ -1,5 +1,6 @@
 "use client";
 
+import { readUsageJson } from "@/lib/geo/usageLedger";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -173,7 +174,7 @@ export default function GeoDashboardPage() {
           mode: liveEngines.length ? "live" : "demo",
         }),
       });
-      const data = await res.json();
+      const data = await readUsageJson(res);
       if (!res.ok) throw new Error(data.error || "探测请求失败");
       if (Array.isArray(data.results) && data.results.length > 0) {
         addProbeResults(data.results);

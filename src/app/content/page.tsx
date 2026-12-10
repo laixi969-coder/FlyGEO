@@ -1,5 +1,6 @@
 "use client";
 
+import { readUsageJson } from "@/lib/geo/usageLedger";
 import { scriptSafeJson } from "@/lib/geo/exportText";
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
@@ -91,7 +92,7 @@ function ContentStudioInner() {
           primaryEngine,
         }),
       });
-      const data = await res.json();
+      const data = await readUsageJson(res);
       if (!res.ok) throw new Error(data.error || "生成失败");
 
       const created = addArticle({

@@ -1,5 +1,6 @@
 "use client";
 
+import { readUsageJson } from "@/lib/geo/usageLedger";
 import { safeLink } from "@/lib/geo/sourceLinks";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -188,7 +189,7 @@ export default function ProbesPage() {
           samplesPerPrompt: sampleCount,
         }),
       });
-      const data = await res.json();
+      const data = await readUsageJson(res);
       if (!res.ok) throw new Error(data.error || "探测请求失败");
       if (Array.isArray(data.results) && data.results.length > 0) {
         addProbeResults(data.results);
@@ -231,7 +232,7 @@ export default function ProbesPage() {
           existingQuestions: [...brandPrompts].sort((a,b) => Number(b.coreKeyword === (source?.core || expansionKeyword)) - Number(a.coreKeyword === (source?.core || expansionKeyword))).map(p => p.text),
         }),
       });
-      const data = await res.json();
+      const data = await readUsageJson(res);
       if (!res.ok) throw new Error(data.error || "AI 起草失败");
       if (Array.isArray(data.suggestedPrompts)) {
         const normalize = questionKey;

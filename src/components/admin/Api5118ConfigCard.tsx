@@ -1,5 +1,6 @@
 "use client";
 
+import { readUsageJson } from "@/lib/geo/usageLedger";
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, Database, Loader2, PlugZap, XCircle } from "lucide-react";
 import { useGeoStore } from "@/store/useGeoStore";
@@ -71,7 +72,7 @@ export function Api5118ConfigCard({
           integrations,
         }),
       });
-      const data = await res.json();
+      const data = await readUsageJson(res);
       if (!res.ok) {
         setTestResult({ ok: false, msg: data.error || `连通测试失败（HTTP ${res.status}）` });
       } else {

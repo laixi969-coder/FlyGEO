@@ -1,5 +1,6 @@
 "use client";
 
+import { readUsageJson } from "@/lib/geo/usageLedger";
 import { csvCell } from "@/lib/geo/exportText";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -388,7 +389,7 @@ export function MarketingReportCenter() {
           negativeReputationCount: brandReputations.filter((r) => r.sentiment === "negative" && inPeriod(r.publishedAt)).length,
         }),
       });
-      const data = await res.json();
+      const data = await readUsageJson(res);
       if (!res.ok || !data.ok) {
         throw new Error(data.error || "报告生成失败");
       }

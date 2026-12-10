@@ -1,5 +1,6 @@
 "use client";
 
+import { readUsageJson } from "@/lib/geo/usageLedger";
 import { safeLink } from "@/lib/geo/sourceLinks";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -133,7 +134,7 @@ export default function NewBrandPage() {
           integrations,
         }),
       });
-      const data = await res.json();
+      const data = await readUsageJson(res);
       if (!res.ok) throw new Error(data.error || "顾问解析失败");
 
       setAdvisorReply(data.reply);

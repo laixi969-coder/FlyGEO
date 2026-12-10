@@ -1,5 +1,6 @@
 "use client";
 
+import { readUsageJson } from "@/lib/geo/usageLedger";
 import React, { useRef, useState } from "react";
 import {
   CheckCircle2,
@@ -117,7 +118,7 @@ export function BrandIntakeTemplatePanel({
         method: "POST",
         body: form,
       });
-      const data = await res.json();
+      const data = await readUsageJson(res);
       if (!res.ok) throw new Error(data.error || "解析企业资料失败");
       setResult(data);
     } catch (err) {

@@ -1,4 +1,5 @@
 "use client";
+import type { UsageRates, UsageRate } from "@/lib/geo/apiUsage";
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
@@ -568,6 +569,8 @@ export interface GeoState {
   currentPlanId: string;
   currentUserCredits: number;
   inboxMessages: InboxMessage[];
+  apiUsageRates: UsageRates;
+  setApiUsageRate: (key: string, rate: UsageRate) => void;
   adminAuth: AdminAuthState;
   adminTenants: AdminTenantRecord[];
   adminAuditLogs: AdminAuditEntry[];
@@ -757,6 +760,8 @@ export const useGeoStore = create<GeoState>()(
       currentPlanId: "cn-pro",
       currentUserCredits: 12000,
       inboxMessages: DEFAULT_INBOX_MESSAGES,
+      apiUsageRates: {},
+      setApiUsageRate: (key, rate) => set(s => ({ apiUsageRates: { ...s.apiUsageRates, [key]: rate } })),
       adminAuth: {
         superAdminEmail: SUPER_ADMIN_EMAIL,
         passwordSalt: "",
@@ -1845,6 +1850,7 @@ export const useGeoStore = create<GeoState>()(
         currentPlanId: state.currentPlanId,
         currentUserCredits: state.currentUserCredits,
         inboxMessages: state.inboxMessages,
+        apiUsageRates: state.apiUsageRates,
         adminAuth: state.adminAuth,
         adminTenants: state.adminTenants,
         adminAuditLogs: state.adminAuditLogs,

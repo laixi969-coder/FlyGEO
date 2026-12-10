@@ -1,3 +1,4 @@
+import { withUsageReceipt } from "./usageReceipt";
 import { BodyTooLarge, readBodyBytes } from "./boundedBody";
 import { requestError, workspaceAccess } from "./workspaceAccess";
 
@@ -22,7 +23,7 @@ export function workspacePost(handler: Handler, options?: { upload: true }): Han
     }
     try {
       const body = await readBodyBytes(req, options?.upload ? uploadRequestLimit : 8 * 1024 * 1024);
-      return handler(new Request(req.url, { method: req.method, headers: req.headers, signal: req.signal, body }));
+      return withUsageReceipt(new Request(req.url, { method: req.method, headers: req.headers, signal: req.signal, body }), handler);
     } catch (error) {
       if (error instanceof BodyTooLarge) return requestError(error.message, 413);
       return requestError("无法读取请求内容。", 400);

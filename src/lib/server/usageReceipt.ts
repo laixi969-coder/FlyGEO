@@ -1,0 +1,31 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
+import type { UsageItem, UsageReceipt } from "@/lib/geo/apiUsage";
+
+const active = new AsyncLocalStorage<UsageItem[]>();
+function tokenCount(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+export function recordModelUsage(provider: string, model: string, usage: Record<string, unknown> | null | undefined, anthropic: boolean) {
+  const input = tokenCount(usage?.prompt_tokens ?? usage?.input_tokens);
+  const cached = anthropic ? (tokenCount(usage?.cache_read_input_tokens) ?? 0) + (tokenCount(usage?.cache_creation_input_tokens) ?? 0) : 0;
+  active.getStore()?.push({ kind: "model", provider, model, input: input === null ? null : input + cached,
+    output: tokenCount(usage?.completion_tokens ?? usage?.output_tokens) });
+}
+
+export function recordServiceUsage(provider: string, model: string) {
+  active.getStore()?.push({ kind: "service", provider, model, input: null, output: null });
+}
+
+export async function withUsageReceipt(req: Request, handler: (req: Request) => Promise<Response>) {
+  const items: UsageItem[] = [];
+  const response = await active.run(items, handler, req);
+  if (!items.length) return response;
+  const receipt: UsageReceipt = { id: randomUUID(), at: Date.now(), feature: new URL(req.url).pathname.split("/").pop()!, items };
+  const body = await response.json();
+  const headers = new Headers(response.headers);
+  headers.delete("Content-Length");
+  headers.set("Cache-Control", "private, no-store");
+  return Response.json({ ...body, usageReceipt: receipt }, { status: response.status, headers });
+}

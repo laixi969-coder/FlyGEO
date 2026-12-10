@@ -1,5 +1,6 @@
 "use client";
 
+import { readUsageJson } from "@/lib/geo/usageLedger";
 import React, { useMemo, useState } from "react";
 import { Check, Loader2, Plus, Sparkles, X } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
@@ -52,7 +53,7 @@ export default function CompetitorsPage() {
           engine: primaryEngine,
         }),
       });
-      const data = await res.json();
+      const data = await readUsageJson(res);
       if (!res.ok || !data.ok) {
         throw new Error(data.error || "竞对同一性扫描失败");
       }

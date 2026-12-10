@@ -1,3 +1,4 @@
+import { recordServiceUsage } from "@/lib/server/usageReceipt";
 import { safeLink } from "./sourceLinks";
 import { outboundFetch, publicUrl } from "@/lib/server/outbound";
 import type { BrandSourceEvidence, ExternalIntegrationsConfig } from "@/types/geo";
@@ -26,6 +27,7 @@ async function searchWithDeepSeek(query: string, apiKey: string, count = 5): Pro
   });
   if (!res.ok) return [];
   const data = (await res.json()) as Record<string, unknown>;
+  recordServiceUsage("DeepSeek", "网页搜索");
   const rawList = Array.isArray(data.results)
     ? data.results
     : Array.isArray(data.data)
@@ -61,6 +63,7 @@ async function fetchWithDeepSeek(url: string, apiKey: string): Promise<string> {
   });
   if (!res.ok) return "";
   const data = (await res.json()) as Record<string, unknown>;
+  recordServiceUsage("DeepSeek", "网页读取");
   const text = String(
     data.content ||
       data.markdown ||
@@ -85,6 +88,7 @@ async function searchWithBocha(query: string, apiKey: string, count = 5): Promis
   const data = (await res.json()) as {
     data?: { webPages?: { value?: Array<{ name?: string; url?: string; snippet?: string; summary?: string }> } };
   };
+  recordServiceUsage("博查", "网页搜索");
   const list = data?.data?.webPages?.value || [];
   return list
     .map((item) => {
@@ -111,6 +115,7 @@ async function searchWithTavily(query: string, apiKey: string, count = 5): Promi
   const data = (await res.json()) as {
     results?: Array<{ title?: string; url?: string; content?: string }>;
   };
+  recordServiceUsage("Tavily", "网页搜索");
   return (data.results || [])
     .map((item) => {
       const url = String(item.url || "").trim();
@@ -139,6 +144,7 @@ async function searchWithSerper(query: string, apiKey: string, count = 5): Promi
   const data = (await res.json()) as {
     organic?: Array<{ title?: string; link?: string; snippet?: string }>;
   };
+  recordServiceUsage("Serper", "网页搜索");
   return (data.organic || [])
     .map((item) => {
       const url = String(item.link || "").trim();

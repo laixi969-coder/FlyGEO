@@ -1,5 +1,6 @@
 "use client";
 
+import { readUsageJson } from "@/lib/geo/usageLedger";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BellRing, Loader2, MessageSquareText, Plus, Sparkles, X } from "lucide-react";
@@ -109,7 +110,7 @@ export default function ReputationPage() {
           engine: primaryEngine,
         }),
       });
-      const data = await res.json();
+      const data = await readUsageJson(res);
       if (!res.ok || !data.ok || !data.round) {
         throw new Error(data.error || "评论区舆情分析失败");
       }

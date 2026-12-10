@@ -1,3 +1,4 @@
+import { recordServiceUsage } from "@/lib/server/usageReceipt";
 import { DestinationError, outboundFetch, publicUrl } from "@/lib/server/outbound";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
@@ -283,6 +284,7 @@ async function handlePost(req: Request) {
         );
       }
 
+      recordServiceUsage("5118", body.api5118Mode === "naotu" ? "需求图谱" : "长尾词");
       const entries = extract5118Records(rawJson).map((e) => ({
         ...e,
         coreHint: seed,

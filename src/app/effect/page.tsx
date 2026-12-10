@@ -1,5 +1,6 @@
 "use client";
 
+import { readUsageJson } from "@/lib/geo/usageLedger";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
@@ -143,7 +144,7 @@ export default function EffectPage() {
           mode: "live",
         }),
       });
-      const data = await res.json();
+      const data = await readUsageJson(res);
       if (!res.ok || !Array.isArray(data.results)) {
         throw new Error(data.error || "定向复测请求失败");
       }

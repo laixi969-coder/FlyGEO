@@ -1,3 +1,4 @@
+import { recordModelUsage } from "@/lib/server/usageReceipt";
 import { modelBaseUrl, outboundFetch } from "@/lib/server/outbound";
 import { extractUrlsFromText } from "@/lib/geo/sourceLinks";
 export { extractUrlsFromText } from "@/lib/geo/sourceLinks";
@@ -115,6 +116,7 @@ export async function callTextEngine(params: {
     }
 
     const data = await res.json();
+    recordModelUsage(engine.id, typeof data?.model === "string" ? data.model : model, data?.usage, true);
     const text: string = (data?.content || [])
       .filter((c: { type: string; text?: string }) => c.type === "text")
       .map((c: { text?: string }) => c.text || "")
@@ -194,6 +196,7 @@ export async function callTextEngine(params: {
   }
 
   const data = await res.json();
+  recordModelUsage(engine.id, typeof data?.model === "string" ? data.model : model, data?.usage, false);
   if (agent) {
     type Output = { type: string; content?: { type: string; text?: string }[]; results?: { id?: number | string; url?: string }[] };
     const output: Output[] = Array.isArray(data.output) ? data.output : [];

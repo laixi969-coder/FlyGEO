@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   Bell,
   Check,
@@ -9,6 +10,7 @@ import {
   CreditCard,
   History,
   KeyRound,
+  LayoutDashboard,
   LogOut,
   Newspaper,
   PlugZap,
@@ -19,6 +21,7 @@ import {
   Users,
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { AdminOverview } from "@/components/admin/AdminOverview";
 import { Api5118ConfigCard } from "@/components/admin/Api5118ConfigCard";
 import { DistributionGatewaysPanel } from "@/components/admin/DistributionGatewaysPanel";
 import { useGeoStore } from "@/store/useGeoStore";
@@ -43,9 +46,21 @@ function randomSaltHex(): string {
     .join("");
 }
 
-type AdminTab = "plans" | "credits" | "media" | "gateways" | "tenants" | "security";
+const adminTabs = [
+  { id: "overview", label: "运营总览", icon: LayoutDashboard },
+  { id: "plans", label: "套餐定价", icon: CreditCard },
+  { id: "credits", label: "算力与扣费", icon: Coins },
+  { id: "media", label: "媒体渠道", icon: Newspaper },
+  { id: "gateways", label: "网关与数据源", icon: PlugZap },
+  { id: "tenants", label: "客户管理", icon: Users },
+  { id: "security", label: "安全与审计", icon: History },
+] as const;
 
 export default function SuperAdminPage() {
+  return <Suspense fallback={<p className="p-6 text-sm">正在打开管理后台…</p>}><AdminWorkspace /></Suspense>;
+}
+
+function AdminWorkspace() {
   const {
     adminAuth,
     setAdminCredentials,
@@ -74,7 +89,8 @@ export default function SuperAdminPage() {
   const [pwdInput, setPwdInput] = useState("");
   const [pwdConfirm, setPwdConfirm] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<AdminTab>("plans");
+  const tabParam = useSearchParams().get("tab");
+  const activeTab = adminTabs.find(tab => tab.id === tabParam)?.id ?? "overview";
   const [notice, setNotice] = useState<string | null>(null);
 
   // New media channel form
@@ -103,17 +119,6 @@ export default function SuperAdminPage() {
         sessionStorage.getItem(SESSION_KEY) === adminAuth.passwordHash.slice(0, 16)
       ) {
         setAuthed(true);
-      }
-      const tabParam = new URLSearchParams(window.location.search).get("tab");
-      if (
-        tabParam === "plans" ||
-        tabParam === "credits" ||
-        tabParam === "media" ||
-        tabParam === "gateways" ||
-        tabParam === "tenants" ||
-        tabParam === "security"
-      ) {
-        setActiveTab(tabParam);
       }
     } catch {
       // ignore storage errors
@@ -299,18 +304,18 @@ export default function SuperAdminPage() {
 
   return (
     <GeoShell>
-      <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
+      <div className="mx-auto max-w-[1360px] space-y-5 px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
         {/* Header */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 text-xs text-[var(--ink-3)]">
               <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 font-mono font-medium text-[var(--accent)]">
-                SUPER ADMIN
+                超级管理员
               </span>
               <span className="font-mono">{SUPER_ADMIN_EMAIL}</span>
             </div>
             <h1 className="mt-1.5 text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)]">
-              超级管理后台与商业化定价中心
+              超级管理后台
             </h1>
           </div>
 
@@ -340,35 +345,19 @@ export default function SuperAdminPage() {
         )}
 
         {/* Admin Tabs */}
-        <div className="flex flex-wrap gap-2 border-b border-[var(--border)] pb-3 text-xs">
-          {(
-            [
-              { id: "plans", label: "套餐改价与权益", icon: CreditCard },
-              { id: "credits", label: "算力包与扣费标准", icon: Coins },
-              { id: "media", label: "媒体发稿渠道改价", icon: Newspaper },
-              { id: "gateways", label: "API 网关与 5118 数据源", icon: PlugZap },
-              { id: "tenants", label: "客户与点数 / 发公告", icon: Users },
-              { id: "security", label: "超管密码与审计日志", icon: History },
-            ] as const
-          ).map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setActiveTab(t.id)}
-                className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 font-medium transition-colors ${
-                  activeTab === t.id
-                    ? "bg-[var(--accent)] text-white"
-                    : "bg-[var(--bg)] border border-[var(--border)] text-[var(--ink-2)] hover:text-[var(--ink-1)]"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" strokeWidth={1.6} />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        <nav aria-label="超级管理后台栏目" className="flex gap-1 overflow-x-auto border-b border-[var(--border-strong)] text-xs">
+          {adminTabs.map(({ id, label, icon: Icon }) => (
+            <Link key={id} href={id === "overview" ? "/admin" : `/admin?tab=${id}`} scroll={false}
+              aria-current={activeTab === id ? "page" : undefined}
+              className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-3 font-medium transition-colors ${
+                activeTab === id ? "border-[var(--accent)] text-[var(--accent)]" : "border-transparent text-[var(--ink-2)] hover:text-[var(--accent)]"
+              }`}>
+              <Icon size={15} strokeWidth={1.65} />{label}
+            </Link>
+          ))}
+        </nav>
+
+        {activeTab === "overview" && <AdminOverview />}
 
         {/* TAB 1: Plans Pricing */}
         {activeTab === "plans" && (

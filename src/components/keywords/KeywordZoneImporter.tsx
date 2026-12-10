@@ -1,5 +1,6 @@
 "use client";
 
+import { readUsageJson } from "@/lib/geo/usageLedger";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -269,7 +270,7 @@ export function KeywordZoneImporter({
         method: "POST",
         body: form,
       });
-      const data = await res.json();
+      const data = await readUsageJson(res);
       if (!res.ok) throw new Error(data.error || "文档解析与分解失败");
       applyApiResult(data);
     } catch (err) {
@@ -308,7 +309,7 @@ export function KeywordZoneImporter({
           integrations,
         }),
       });
-      const data = await res.json();
+      const data = await readUsageJson(res);
       if (!res.ok) throw new Error(data.error || "在线拓词失败");
       applyApiResult({
         ...data,

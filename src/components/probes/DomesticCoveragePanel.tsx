@@ -1,5 +1,6 @@
 "use client";
 
+import { readUsageJson } from "@/lib/geo/usageLedger";
 import { useState } from "react";
 import Link from "next/link";
 import { DOMESTIC_PLATFORMS, domesticCoverage, domesticRoutes } from "@/lib/geo/domesticCoverage";
@@ -44,7 +45,7 @@ export function DomesticCoveragePanel({ brand, samples, running, onRunning }: Pr
   const request = async (target: ProbeTarget, questions: MonitorPrompt[]) => {
     const response = await fetch("/api/geo/probe", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ brand, prompts: questions, engines: [target], mode: "live", samplesPerPrompt: samples }) });
-    const data = await response.json();
+    const data = await readUsageJson(response);
     if (!response.ok) throw new Error(data.error || "探测请求失败");
     const results = (data.results || []) as ProbeResult[];
     if (results.length) addProbeResults(results);

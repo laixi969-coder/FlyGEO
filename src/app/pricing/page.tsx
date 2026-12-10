@@ -50,7 +50,7 @@ export default function PricingPage() {
             </p>
           </div>
           <Link
-            href="/admin"
+            href="/admin?tab=plans"
             className="fg-btn-secondary inline-flex h-9 items-center gap-1.5 px-3.5 text-xs font-medium"
           >
             <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />

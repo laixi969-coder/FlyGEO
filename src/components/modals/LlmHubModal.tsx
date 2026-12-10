@@ -1,5 +1,6 @@
 "use client";
 
+import { readUsageJson } from "@/lib/geo/usageLedger";
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Download, Globe, Loader2, PlugZap, Plus, Trash2, Upload, X } from "lucide-react";
@@ -131,7 +132,7 @@ export function LlmHubModal({ asPage = false, initialProvider = "" }: { asPage?:
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ engine }),
       });
-      const data = await res.json();
+      const data = await readUsageJson(res);
       setTestFeedback((prev) => ({
         ...prev,
         [engine.id]: { engine, ok: res.ok && Boolean(data.ok), msg: data.message || "测试完成" },
