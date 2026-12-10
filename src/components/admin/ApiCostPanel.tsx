@@ -3,14 +3,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { Settings2 } from "lucide-react";
 import { useGeoStore } from "@/store/useGeoStore";
-import { rateKey, serviceTargets, summarizeUsage, type UsageReceipt, type UsageTarget, type UsageRates } from "@/lib/geo/apiUsage";
+import { compareUsage, formatCost as money, rateKey, serviceTargets, shiftCalendarDays, summarizeUsage, type UsageSummary, type UsageReceipt, type UsageTarget, type UsageRates } from "@/lib/geo/apiUsage";
 import { readUsageSince } from "@/lib/geo/usageLedger";
 import type { DailySamples } from "@/lib/geo/adminOverview";
+import { isCustomerAccount } from "@/data/pricing";
+import { MonthlyApiBudget } from "./MonthlyApiBudget";
+import { CustomerOperations } from "./CustomerOperations";
 import styles from "./AdminOverview.module.css";
 
 const count = new Intl.NumberFormat("zh-CN");
-const yuan = new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY", maximumFractionDigits: 6 });
-const money = (value: number) => value > 0 && value < 0.000001 ? "< ¥0.000001" : yuan.format(value);
 const dateLabel = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric" });
 type RankedRow = ReturnType<typeof summarizeUsage>["rows"][number];
 type Metric = "cost" | "tokens" | "calls";
@@ -139,6 +140,28 @@ function exampleUsage(days: number[]) {
   return summarizeUsage(receipts, rates, days);
 }
 
+function PeriodComparison({ current, previous, until }: { current: UsageSummary; previous: UsageSummary; until: number }) {
+  const change = compareUsage(current, previous);
+  const a = previous.total;
+  const b = current.total;
+  const signed = (n: number) => (n >= 0 ? "+" : "−") + money(Math.abs(n));
+  const periodLabel = dateLabel.format(previous.daily[0].day) + " 至 " + dateLabel.format(until);
+  return <section className={styles.comparison}>
+    <h4>与上期同期对照</h4>
+    <p className={styles.hint}>上期 {periodLabel}，截至当地时间 {new Date(until).toLocaleTimeString("zh-CN", {hour: "2-digit", minute: "2-digit"})}。两期采用相同参考价。</p>
+    <dl className={styles.comparisonMetrics}>
+      <div><dt>上期已估费用</dt><dd>{a.priced ? money(a.cost) : "—"}</dd></div>
+      <div><dt>费用变化</dt><dd>{change ? signed(change.delta) : "—"}{change?.percent != null && <small>（{change.percent > 0 ? "+" : ""}{change.percent.toFixed(1)}%）</small>}</dd></div>
+      <div><dt>本期每次已估调用</dt><dd>{b.priced ? money(b.cost / b.priced) : "—"}</dd></div>
+      <div><dt>本期 / 上期已计价调用</dt><dd>{b.priced}/{b.calls} · {a.priced}/{a.calls}</dd></div>
+    </dl>
+    <p className={styles.hint}>{!a.calls || !b.calls ? "至少一期缺少调用回执，暂无法比较费用变化。" :
+      !change ? "仍有调用待估价，补全两期用量与参考价后可比较费用变化。" :
+      change.delta === 0 ? "两期已估费用相同。" :
+      `费用${change.delta > 0 ? "增加" : "减少"}最多的模型或接口为 ${change.driver.provider} · ${change.driver.model}（${signed(change.driver.change)}）。`}</p>
+  </section>;
+}
+
 export function ApiCostPanel({ days }: { days: DailySamples[] }) {
   const [receipts, setReceipts] = useState<UsageReceipt[] | null>(null);
   const [error, setError] = useState(false);
@@ -146,7 +169,15 @@ export function ApiCostPanel({ days }: { days: DailySamples[] }) {
   const [example, setExample] = useState(false);
   const rates = useGeoStore(s => s.apiUsageRates);
   const engines = useGeoStore(s => s.engines);
-  const start = days[0].day;
+  const tenants = useGeoStore(s => s.adminTenants).filter(isCustomerAccount);
+  const [customerId, setCustomerId] = useState("all");
+  const dates = useMemo(() => days.map(d => d.day), [days]);
+  const previousDates = useMemo(() => dates.map(day => shiftCalendarDays(day, -dates.length)), [dates]);
+  const monthDates = useMemo(() => {
+    const date = new Date(dates[dates.length - 1]);
+    return Array.from({ length: date.getDate() }, (_, i) => new Date(date.getFullYear(), date.getMonth(), i + 1).getTime());
+  }, [dates]);
+  const start = Math.min(previousDates[0], monthDates[0]);
   useEffect(() => {
     let generation = 0;
     async function load() {
@@ -166,18 +197,37 @@ export function ApiCostPanel({ days }: { days: DailySamples[] }) {
     window.addEventListener("flygeo-usage", load);
     return () => { generation++; channel?.close(); window.removeEventListener("focus", load); window.removeEventListener("flygeo-usage", load); };
   }, [start]);
-  const dates = useMemo(() => days.map(d => d.day), [days]);
-  const real = useMemo(() => summarizeUsage(receipts ?? [], rates, dates), [receipts, rates, dates]);
+  const snapshot = useMemo(() => {
+    const now = Date.now();
+    const all = receipts ?? [];
+    const scoped = customerId === "all" ? all : all.filter(r => (r.tenantId ?? "") === customerId);
+    const workspace = summarizeUsage(all, rates, dates, now);
+    const previousEnd = shiftCalendarDays(now, -dates.length);
+    return { workspace, month: summarizeUsage(all, rates, monthDates, now), current: scoped === all ? workspace : summarizeUsage(scoped, rates, dates, now),
+      previous: summarizeUsage(scoped, rates, previousDates, previousEnd), previousEnd };
+  }, [receipts, rates, dates, previousDates, monthDates, customerId]);
+  const { current: real } = snapshot;
   const data = useMemo(() => example ? exampleUsage(dates) : real, [example, dates, real]);
+  const selectCustomer = (id: string) => { setCustomerId(id); setExample(false); };
   const names = new Map(engines.map(e => [e.id, e.shortName]));
   const known: UsageTarget[] = engines.filter(e => e.model.trim()).map(e => ({ kind: "model", model: e.model, provider: e.id }));
-  const targets = [...new Map([...real.rows, ...known, ...serviceTargets].map(t => [rateKey(t), t])).values()];
+  const targets = [...new Map([...snapshot.month.rows, ...snapshot.previous.rows, ...snapshot.workspace.rows, ...known, ...serviceTargets].map(t => [rateKey(t), t])).values()];
   const { total } = data;
-  return <section className={`fg-card ${styles.panel}`}>
+  return <>
+    <CustomerOperations usage={receipts && !error ? snapshot.workspace : null} start={dates[0]} onViewCost={selectCustomer} />
+    <section id="api-costs" className={`fg-card ${styles.panel}`}>
     <header className={styles.panelHeader}><div><h3>模型与 API 成本分析</h3>
       <p className={example ? styles.exampleNote : undefined}>{example ? "示例分析 · 模拟用量与单价" : "本工作区收到的真实 API 回执 · 按当前人民币参考单价估算"}</p></div>
       {!example && <button type="button" className={styles.manage} aria-expanded={showRates} onClick={() => setShowRates(v => !v)}><Settings2 size={14} />参考单价</button>}
     </header>
+    {!example && <label className={styles.scope}>成本归属
+      <select className={styles.sort} value={customerId} onChange={e => selectCustomer(e.target.value)}>
+        <option value="all">全部工作区</option>
+        {tenants.map(t => <option key={t.id} value={t.id}>{t.companyName} · {t.email}</option>)}
+        <option value="">未归属客户</option>
+      </select>
+      <small>归属取调用发起时的品牌关联。历史无标签、建档前调用和公共测试计入未归属。</small>
+    </label>}
     {showRates && !example && <RateForm targets={targets} names={names} rates={rates} />}
     {!example && (error || !receipts) ? <p className={styles.hint}>{error ? "无法读取浏览器用量记录，请检查浏览器存储权限。" : "正在读取用量回执…"}</p> : <>
       <dl className={styles.costStats}>
@@ -186,12 +236,15 @@ export function ApiCostPanel({ days }: { days: DailySamples[] }) {
         <div><dt>已回传 Token</dt><dd>{total.inputsReported || total.outputsReported ? count.format(total.input + total.output) : "—"}</dd></div>
         <div><dt>待估价调用</dt><dd>{count.format(total.calls - total.priced)}</dd></div>
       </dl>
+      {!example && (total.calls > 0 || snapshot.previous.total.calls > 0) &&
+        <PeriodComparison current={real} previous={snapshot.previous} until={snapshot.previousEnd} />}
+      {!example && customerId === "all" && <MonthlyApiBudget usage={snapshot.month.total} month={new Date(monthDates[0]).getMonth() + 1} />}
       {total.calls ? <>
         <p className={styles.hint}>已估价 {total.priced} 次，缺少完整 Token 回执 {total.missingTokens} 次，缺参考单价且用量完整 {total.calls - total.priced - total.missingTokens} 次。</p>
         <CostAnalysis data={data} names={names} />
       </> : <div className={styles.costEmpty}>本期尚无 API 回执。升级后的真实模型调用和搜索接口请求会生成记录。历史探测和演示样本不参与估算。</div>}
-      {(example || !total.calls) && <button type="button" className={styles.manage} style={{ marginTop: 9 }}
+      {(example || (!snapshot.workspace.total.calls && customerId === "all")) && <button type="button" className={styles.manage} style={{ marginTop: 9 }}
         onClick={() => { setExample(!example); setShowRates(false); }}>{example ? "返回工作区数据" : "查看模型排行示例"} →</button>}
     </>}
-  </section>;
+  </section></>;
 }

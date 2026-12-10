@@ -127,3 +127,34 @@
 .featureList li + li { margin-top: 7px; }
 .featureList li > div:first-child { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; margin-bottom: 3px; }
 .costTable .track { margin-top: 3px; }
+
+.customerControls, .filterGroup, .scope, .noteForm { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.customerControls { justify-content: space-between; margin-bottom: 12px; }
+.filterGroup button, .inlineAction { font-size: 12px; cursor: pointer; padding: 4px 7px; }
+.filterGroup button { border-radius: 5px; background: var(--panel-2); color: var(--ink-2); }
+.filterGroup button[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.inlineAction { color: var(--accent); }
+.scope { font-size: 13px; margin-bottom: 14px; }
+.scope small { font-size: 12px; color: var(--ink-3); }
+.comparison { background: var(--panel-2); padding: 12px 14px; margin-bottom: 14px; border-radius: 8px; }
+.comparison h4 { font-size: 13px; font-weight: 650; }
+.comparisonMetrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 9px 0; }
+.comparisonMetrics dt { font-size: 12px; color: var(--ink-2); }
+.comparisonMetrics dd { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.comparisonMetrics small { font-size: 11px; font-weight: 450; }
+.ownerList { display: grid; gap: 8px; max-height: 19rem; overflow: auto; }
+.ownerList label, .noteForm label { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 13px; }
+.ownerList label > span { min-width: 9rem; }
+.noteForm label { flex: 1; }
+.noteForm input { flex: 1; min-width: 10rem; }
+@container (max-width: 650px) {
+  .comparisonMetrics { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+.budget { border-block: 1px solid var(--border); padding: 12px 0; margin: 12px 0; }
+.budget h4 { font-size: 13px; font-weight: 600; }
+.budget .customerControls { margin-bottom: 4px; }
+.budget .noteForm { margin: 8px 0; }
+.budgetAmount { font-size: 13px; margin: 8px 0; }
+.budgetAmount strong { margin-left: 12px; color: var(--accent); }
+.budgetAmount strong[data-over=true] { color: var(--down); }
+.budget .track { margin-bottom: 7px; }

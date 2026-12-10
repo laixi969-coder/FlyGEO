@@ -1,6 +1,6 @@
 "use client";
 
-import { readUsageJson } from "@/lib/geo/usageLedger";
+import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import { scriptSafeJson } from "@/lib/geo/exportText";
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
@@ -80,7 +80,7 @@ function ContentStudioInner() {
       const skill = allSkills.find((s) => s.id === skillId) || null;
       if (skill) incrementSkillUsage(skill.id);
 
-      const res = await fetch("/api/geo/content", {
+      const { response: res, data } = await fetchBrandUsage(brand.id, "/api/geo/content", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -92,7 +92,6 @@ function ContentStudioInner() {
           primaryEngine,
         }),
       });
-      const data = await readUsageJson(res);
       if (!res.ok) throw new Error(data.error || "生成失败");
 
       const created = addArticle({

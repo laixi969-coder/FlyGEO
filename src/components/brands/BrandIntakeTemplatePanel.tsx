@@ -1,6 +1,6 @@
 "use client";
 
-import { readUsageJson } from "@/lib/geo/usageLedger";
+import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import React, { useRef, useState } from "react";
 import {
   CheckCircle2,
@@ -114,11 +114,10 @@ export function BrandIntakeTemplatePanel({
         form.append("primaryEngine", JSON.stringify(primaryEngine));
       }
 
-      const res = await fetch("/api/geo/brand-intake", {
+      const { response: res, data } = await fetchBrandUsage(mode === "merge" ? brand?.id : undefined, "/api/geo/brand-intake", {
         method: "POST",
         body: form,
       });
-      const data = await readUsageJson(res);
       if (!res.ok) throw new Error(data.error || "解析企业资料失败");
       setResult(data);
     } catch (err) {

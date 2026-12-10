@@ -25,7 +25,8 @@ import { AdminOverview } from "@/components/admin/AdminOverview";
 import { Api5118ConfigCard } from "@/components/admin/Api5118ConfigCard";
 import { DistributionGatewaysPanel } from "@/components/admin/DistributionGatewaysPanel";
 import { useGeoStore } from "@/store/useGeoStore";
-import { SUPER_ADMIN_EMAIL } from "@/data/pricing";
+import { BrandOwnership, CustomerFollowUp } from "@/components/admin/TenantOperations";
+import { isCustomerAccount, SUPER_ADMIN_EMAIL } from "@/data/pricing";
 import type { MediaChannel } from "@/types/geo";
 
 const SESSION_KEY = "flygeo-superadmin-session";
@@ -89,7 +90,10 @@ function AdminWorkspace() {
   const [pwdInput, setPwdInput] = useState("");
   const [pwdConfirm, setPwdConfirm] = useState("");
   const [authError, setAuthError] = useState<string | null>(null);
-  const tabParam = useSearchParams().get("tab");
+  const search = useSearchParams();
+  const tabParam = search.get("tab");
+  const customerId = search.get("customer");
+  const focusedCustomer = adminTenants.find(t => t.id === customerId && isCustomerAccount(t));
   const activeTab = adminTabs.find(tab => tab.id === tabParam)?.id ?? "overview";
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -768,6 +772,8 @@ function AdminWorkspace() {
         {/* TAB 4: Tenants & System Broadcast */}
         {activeTab === "tenants" && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {focusedCustomer && <CustomerFollowUp key={focusedCustomer.id} tenant={focusedCustomer} />}
+            <BrandOwnership />
             <section className="fg-card space-y-4 p-5 lg:col-span-8">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-sm font-semibold text-[var(--ink-1)]">客户账号与点数调账</h2>
@@ -808,7 +814,7 @@ function AdminWorkspace() {
               </div>
 
               <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
-                {adminTenants.map((t) => (
+                {(focusedCustomer ? [focusedCustomer] : adminTenants).map((t) => (
                   <div
                     key={t.id}
                     className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
@@ -818,6 +824,8 @@ function AdminWorkspace() {
                       <div className="font-mono text-[11px] text-[var(--ink-3)]">{t.email}</div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      {!focusedCustomer && isCustomerAccount(t) && <Link
+                        className="text-[var(--accent)]" href={`/admin?tab=tenants&customer=${encodeURIComponent(t.id)}`}>跟进</Link>}
                       <select
                         value={t.planId}
                         onChange={(e) => {

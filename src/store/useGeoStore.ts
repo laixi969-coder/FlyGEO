@@ -52,6 +52,7 @@ import {
   DEFAULT_CREDIT_PACKS,
   DEFAULT_INBOX_MESSAGES,
   DEFAULT_PRICING_PLANS,
+  isCustomerAccount,
   SUPER_ADMIN_EMAIL,
 } from "@/data/pricing";
 
@@ -569,6 +570,10 @@ export interface GeoState {
   currentPlanId: string;
   currentUserCredits: number;
   inboxMessages: InboxMessage[];
+  brandOwners: Record<string, string>;
+  setBrandOwner: (brandId: string, tenantId: string) => void;
+  monthlyApiBudget: number | null;
+  setMonthlyApiBudget: (amount: number | null) => void;
   apiUsageRates: UsageRates;
   setApiUsageRate: (key: string, rate: UsageRate) => void;
   adminAuth: AdminAuthState;
@@ -655,6 +660,7 @@ export interface GeoState {
   markAllInboxRead: () => void;
 
   setAdminCredentials: (salt: string, hash: string) => void;
+  addCustomerFollowUp: (id: string, note: string) => void;
   updateAdminTenant: (id: string, patch: Partial<AdminTenantRecord>) => void;
   addAdminTenant: (tenant: Omit<AdminTenantRecord, "id" | "createdAt">) => void;
   appendAdminAuditLog: (action: string, detail: string, actor?: string) => void;
@@ -760,6 +766,21 @@ export const useGeoStore = create<GeoState>()(
       currentPlanId: "cn-pro",
       currentUserCredits: 12000,
       inboxMessages: DEFAULT_INBOX_MESSAGES,
+      brandOwners: {},
+      setBrandOwner: (brandId, tenantId) => {
+        const s = get();
+        const brand = s.brands.find(b => b.id === brandId);
+        const tenant = s.adminTenants.find(t => t.id === tenantId && isCustomerAccount(t));
+        if (!brand || (tenantId && !tenant) || (s.brandOwners[brandId] ?? "") === tenantId) return;
+        const owners = { ...s.brandOwners, [brandId]: tenantId };
+        if (!tenantId) delete owners[brandId];
+        set({ brandOwners: owners });
+        s.appendAdminAuditLog("调整品牌归属", `${brand.name} → ${tenant?.companyName ?? "未关联客户"}`);
+      },
+      monthlyApiBudget: null,
+      setMonthlyApiBudget: amount => {
+        if (amount === null || (Number.isFinite(amount) && amount > 0)) set({ monthlyApiBudget: amount });
+      },
       apiUsageRates: {},
       setApiUsageRate: (key, rate) => set(s => ({ apiUsageRates: { ...s.apiUsageRates, [key]: rate } })),
       adminAuth: {
@@ -1342,6 +1363,15 @@ export const useGeoStore = create<GeoState>()(
           adminTenants: s.adminTenants.map((t) => (t.id === id ? { ...t, ...patch } : t)),
         })),
 
+      addCustomerFollowUp: (id, note) => {
+        const text = note.trim();
+        const tenant = get().adminTenants.find(t => t.id === id && isCustomerAccount(t));
+        if (!text || !tenant) return;
+        const entry = { at: new Date().toISOString(), note: text };
+        set(s => ({ adminTenants: s.adminTenants.map(t => t.id === id ? { ...t, followUps: [entry, ...(t.followUps ?? [])] } : t) }));
+        get().appendAdminAuditLog("记录客户跟进", tenant.companyName);
+      },
+
       addAdminTenant: (tenant) =>
         set((s) => ({
           adminTenants: [
@@ -1400,10 +1430,13 @@ export const useGeoStore = create<GeoState>()(
       deleteBrand: (id) =>
         set((s) => {
           const remaining = s.brands.filter((b) => b.id !== id);
+          const brandOwners = { ...s.brandOwners };
+          delete brandOwners[id];
           const nextAudits = { ...s.siteAudits };
           delete nextAudits[id];
           return {
             brands: remaining,
+            brandOwners,
             activeBrandId:
               s.activeBrandId === id ? remaining[0]?.id || "" : s.activeBrandId,
             prompts: s.prompts.filter((p) => p.brandId !== id),
@@ -1563,6 +1596,7 @@ export const useGeoStore = create<GeoState>()(
           set((s) => ({
             activeBrandId: resolvedActiveId,
             brands: validBrands,
+            brandOwners: Object.fromEntries(validBrands.filter(b => Object.hasOwn(s.brandOwners, b.id)).map(b => [b.id, s.brandOwners[b.id]])),
             prompts: Array.isArray(parsed.prompts) ? parsed.prompts : s.prompts,
             questionSources: (Array.isArray(parsed.questionSources) ? parsed.questionSources : s.questionSources)
               .filter((q: UserQuestionSource) => q && typeof q.id === "string" && typeof q.text === "string" && typeof q.core === "string" && typeof q.reference === "string" && typeof q.observedOn === "string" && validBrands.some(b => b.id === q.brandId)),
@@ -1850,6 +1884,8 @@ export const useGeoStore = create<GeoState>()(
         currentPlanId: state.currentPlanId,
         currentUserCredits: state.currentUserCredits,
         inboxMessages: state.inboxMessages,
+        brandOwners: state.brandOwners,
+        monthlyApiBudget: state.monthlyApiBudget,
         apiUsageRates: state.apiUsageRates,
         adminAuth: state.adminAuth,
         adminTenants: state.adminTenants,

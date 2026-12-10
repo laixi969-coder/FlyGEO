@@ -1,6 +1,6 @@
 "use client";
 
-import { readUsageJson } from "@/lib/geo/usageLedger";
+import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -164,7 +164,7 @@ export default function GeoDashboardPage() {
     setProbing(true);
     setProbeBanner(null);
     try {
-      const res = await fetch("/api/geo/probe", {
+      const { response: res, data } = await fetchBrandUsage(brand.id, "/api/geo/probe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -174,7 +174,6 @@ export default function GeoDashboardPage() {
           mode: liveEngines.length ? "live" : "demo",
         }),
       });
-      const data = await readUsageJson(res);
       if (!res.ok) throw new Error(data.error || "探测请求失败");
       if (Array.isArray(data.results) && data.results.length > 0) {
         addProbeResults(data.results);

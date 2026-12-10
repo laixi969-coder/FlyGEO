@@ -1,6 +1,6 @@
 "use client";
 
-import { readUsageJson } from "@/lib/geo/usageLedger";
+import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import { csvCell } from "@/lib/geo/exportText";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -349,7 +349,7 @@ export function MarketingReportCenter() {
           ? `${monthValue} 月度复盘`
           : `${localDate(new Date())} 即时诊断`;
 
-      const res = await fetch("/api/geo/marketing-report", {
+      const { response: res, data } = await fetchBrandUsage(brand.id, "/api/geo/marketing-report", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -389,7 +389,6 @@ export function MarketingReportCenter() {
           negativeReputationCount: brandReputations.filter((r) => r.sentiment === "negative" && inPeriod(r.publishedAt)).length,
         }),
       });
-      const data = await readUsageJson(res);
       if (!res.ok || !data.ok) {
         throw new Error(data.error || "报告生成失败");
       }

@@ -1,6 +1,6 @@
 "use client";
 
-import { readUsageJson } from "@/lib/geo/usageLedger";
+import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import React, { useMemo, useState } from "react";
 import { Check, Loader2, Plus, Sparkles, X } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
@@ -43,7 +43,7 @@ export default function CompetitorsPage() {
       const primaryEngine =
         engines.find((e) => e.id === primaryEngineId && e.apiKey?.trim()) ||
         engines.find((e) => e.apiKey?.trim());
-      const res = await fetch("/api/geo/competitor-identity", {
+      const { response: res, data } = await fetchBrandUsage(brand.id, "/api/geo/competitor-identity", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -53,7 +53,6 @@ export default function CompetitorsPage() {
           engine: primaryEngine,
         }),
       });
-      const data = await readUsageJson(res);
       if (!res.ok || !data.ok) {
         throw new Error(data.error || "竞对同一性扫描失败");
       }

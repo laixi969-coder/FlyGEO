@@ -1,6 +1,6 @@
 "use client";
 
-import { readUsageJson } from "@/lib/geo/usageLedger";
+import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import { safeLink } from "@/lib/geo/sourceLinks";
 import { csvCell } from "@/lib/geo/exportText";
 import { usesProviderOrigin } from "@/data/engines";
@@ -312,7 +312,7 @@ export default function KeywordRadarPage() {
     if (!brand || scanningKw) return;
     setScanningKw(keyword);
     try {
-      const res = await fetch("/api/geo/keyword-radar", {
+      const { response: res, data } = await fetchBrandUsage(brand.id, "/api/geo/keyword-radar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -323,7 +323,6 @@ export default function KeywordRadarPage() {
           integrations,
         }),
       });
-      const data = await readUsageJson(res);
       if (res.ok) {
         setScanResult({
           keyword,

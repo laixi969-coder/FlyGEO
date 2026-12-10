@@ -1,6 +1,6 @@
 "use client";
 
-import { readUsageJson } from "@/lib/geo/usageLedger";
+import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
@@ -125,7 +125,7 @@ export default function EffectPage() {
         .filter((r): r is number => r !== null);
       const beforeRank = priorRanked.length > 0 ? Math.min(...priorRanked) : null;
 
-      const res = await fetch("/api/geo/probe", {
+      const { response: res, data } = await fetchBrandUsage(brand.id, "/api/geo/probe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -144,7 +144,6 @@ export default function EffectPage() {
           mode: "live",
         }),
       });
-      const data = await readUsageJson(res);
       if (!res.ok || !Array.isArray(data.results)) {
         throw new Error(data.error || "定向复测请求失败");
       }

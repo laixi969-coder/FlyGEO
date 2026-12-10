@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { rateKey, summarizeUsage, type UsageItem } from "../src/lib/geo/apiUsage";
+import { compareUsage, rateKey, shiftCalendarDays, summarizeUsage, type UsageItem } from "../src/lib/geo/apiUsage";
 import { recordModelUsage, recordServiceUsage, withUsageReceipt } from "../src/lib/server/usageReceipt";
 import { buildAdminOverview } from "../src/lib/geo/adminOverview";
 import { useGeoStore } from "../src/store/useGeoStore";
@@ -88,4 +88,40 @@ test("overview excludes the admin from customers and separates live and demo acr
   assert.equal(data.days[0].live, 1);
   assert.equal(data.days[6].demo, 1);
   assert.equal(data.live + data.demo, 2);
+});
+
+test("client totals reconcile to workspace totals while legacy receipts stay unassigned", () => {
+  const day = new Date(2026, 11, 2).getTime();
+  const item: UsageItem = { kind: "model", provider: "p", model: "m", input: 1000, output: 100 };
+  const initial = { id: "old", at: day, feature: "probe", items: [item] };
+  const rates = { [rateKey(item)]: { input: 2, output: 4 } };
+  const data = summarizeUsage([initial, { ...initial, id: "a", tenantId: "A" },
+    { ...initial, id: "b", tenantId: "B", items: [{ ...item, input: null }] }], rates, [day]);
+  assert.equal(data.customers.get("")?.calls, 1);
+  assert.equal(data.customers.get("A")?.cost, 0.0024);
+  assert.equal(data.customers.get("B")?.priced, 0);
+  assert.equal([...data.customers.values()].reduce((sum, c) => sum + c.cost, 0), data.total.cost);
+});
+
+test("equal elapsed periods exclude later receipts, distinguish a zero baseline and capture discontinued spend", () => {
+  const now = new Date(2026, 0, 3, 12).getTime();
+  const previous = shiftCalendarDays(now, -7);
+  const dayOf = (at: number) => new Date(at).setHours(0, 0, 0, 0);
+  const a: UsageItem = { kind: "service", provider: "search", model: "a", input: null, output: null };
+  const b = { ...a, model: "b" };
+  const rates = { [rateKey(a)]: { input: 5, output: 0 }, [rateKey(b)]: { input: 2, output: 0 } };
+  const receipt = { id: "r", feature: "probe", at: now, items: [b] };
+  const list = [receipt, { ...receipt, at: previous, items: [a] }, { ...receipt, at: previous + 1 }];
+  const current = summarizeUsage(list, rates, [dayOf(now)], now);
+  const prior = summarizeUsage(list, rates, [dayOf(previous)], previous);
+  const difference = compareUsage(current, prior);
+  assert.equal(prior.total.calls, 1);
+  assert.equal(difference?.delta, -3);
+  assert.equal(difference?.percent, -60);
+  assert.equal(difference?.driver.model, "a");
+  assert.equal(compareUsage(current, summarizeUsage(list, {}, [dayOf(previous)], previous)), null);
+  assert.equal(compareUsage(current, summarizeUsage([], rates, [dayOf(previous)])), null);
+  const free = summarizeUsage(list, { [rateKey(a)]: { input: 0, output: 0 } }, [dayOf(previous)], previous);
+  assert.equal(compareUsage(current, free)?.percent, null);
+  assert.equal(compareUsage(current, free)?.delta, 2);
 });

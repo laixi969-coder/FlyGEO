@@ -1,6 +1,6 @@
 "use client";
 
-import { readUsageJson } from "@/lib/geo/usageLedger";
+import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import { scriptSafeJson } from "@/lib/geo/exportText";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -220,12 +220,11 @@ export default function LibraryPage() {
     setDrafting(true);
     setErrorMsg(null);
     try {
-      const res = await fetch("/api/geo/fact-card", {
+      const { response: res, data } = await fetchBrandUsage(brand.id, "/api/geo/fact-card", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ brand: { ...brand, factCard: card }, primaryEngine }),
       });
-      const data = await readUsageJson(res);
       if (!res.ok) throw new Error(data.error || "起草失败");
       if (data.factCard && useGeoStore.getState().activeBrandId === brand.id) {
         setCard(data.factCard);

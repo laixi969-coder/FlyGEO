@@ -1,6 +1,6 @@
 "use client";
 
-import { readUsageJson } from "@/lib/geo/usageLedger";
+import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BellRing, Loader2, MessageSquareText, Plus, Sparkles, X } from "lucide-react";
@@ -99,7 +99,7 @@ export default function ReputationPage() {
         engines.find((e) => e.id === primaryEngineId && e.apiKey?.trim()) ||
         engines.find((e) => e.apiKey?.trim());
 
-      const res = await fetch("/api/geo/comment-audit", {
+      const { response: res, data } = await fetchBrandUsage(brand.id, "/api/geo/comment-audit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -110,7 +110,6 @@ export default function ReputationPage() {
           engine: primaryEngine,
         }),
       });
-      const data = await readUsageJson(res);
       if (!res.ok || !data.ok || !data.round) {
         throw new Error(data.error || "评论区舆情分析失败");
       }

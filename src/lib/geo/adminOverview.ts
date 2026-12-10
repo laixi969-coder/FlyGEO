@@ -1,4 +1,4 @@
-import { SUPER_ADMIN_EMAIL } from "@/data/pricing";
+import { isCustomerAccount } from "@/data/pricing";
 import type { GeoState } from "@/store/useGeoStore";
 import type { MediaChannel, MediaOrder } from "@/types/geo";
 
@@ -27,7 +27,7 @@ export function buildAdminOverview(source: OverviewSource, period: OverviewPerio
   const end = now.getTime();
   const inPeriod = (time: number) => time >= start && time <= end;
 
-  const customers = source.adminTenants.filter(t => t.email.trim().toLowerCase() !== SUPER_ADMIN_EMAIL.toLowerCase());
+  const customers = source.adminTenants.filter(isCustomerAccount);
   const planNames = new Map(source.pricingPlans.map(plan => [plan.id, plan.name]));
   const planCounts = new Map<string, number>();
   for (const customer of customers) {

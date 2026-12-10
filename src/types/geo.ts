@@ -568,6 +568,7 @@ export interface InboxMessage {
 }
 
 export interface AdminTenantRecord {
+  followUps?: Array<{ at: string; note: string }>;
   id: string;
   email: string;
   companyName: string;

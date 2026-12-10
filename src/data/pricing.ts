@@ -8,6 +8,11 @@ import type {
 
 export const SUPER_ADMIN_EMAIL = "66445039@qq.com";
 
+export function isCustomerAccount(account: Pick<AdminTenantRecord, "email">) {
+  return account.email.trim().toLowerCase() !== SUPER_ADMIN_EMAIL.toLowerCase();
+}
+
+
 export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
   {
     id: "cn-free",

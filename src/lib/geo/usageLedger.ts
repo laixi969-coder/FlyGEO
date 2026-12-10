@@ -1,3 +1,4 @@
+import { useGeoStore } from "@/store/useGeoStore";
 import type { UsageReceipt } from "./apiUsage";
 
 let opening: Promise<IDBDatabase> | undefined;
@@ -16,7 +17,15 @@ function database() {
   return opening;
 }
 
-export async function readUsageJson(response: Response) {
+// Snapshot ownership at dispatch, even when the brand is reassigned while the request is in flight.
+export async function fetchBrandUsage(brandId: string | undefined, url: string, init: RequestInit) {
+  const owners = useGeoStore.getState().brandOwners;
+  const tenantId = brandId && Object.hasOwn(owners, brandId) ? owners[brandId] : undefined;
+  const response = await fetch(url, init);
+  return { response, data: await readUsageJson(response, tenantId) };
+}
+
+export async function readUsageJson(response: Response, tenantId?: string) {
   const body = await response.json();
   const receipt = body?.usageReceipt as UsageReceipt | undefined;
   if (receipt?.id && receipt.items?.length) {
@@ -24,7 +33,10 @@ export async function readUsageJson(response: Response) {
       const db = await database();
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction("receipts", "readwrite");
-        tx.objectStore("receipts").put(receipt);
+        const insert = tx.objectStore("receipts").add({ ...receipt, tenantId });
+        insert.onerror = event => {
+          if (insert.error?.name === "ConstraintError") event.preventDefault();
+        };
         tx.oncomplete = () => resolve();
         tx.onabort = () => reject(tx.error);
       });
