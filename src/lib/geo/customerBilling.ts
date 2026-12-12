@@ -30,7 +30,12 @@ export function amountInCents(raw: string) {
 }
 
 function validEntry(r: BillingEntry, today: string) {
-  if (!Object.hasOwn(billingKinds, r.kind) || !r.tenantId || !r.reference.trim()) throw new Error("客户、记录类型和单号均为必填。");
+  if (typeof r.kind !== "string" || !Object.hasOwn(billingKinds, r.kind) ||
+      typeof r.tenantId !== "string" || !r.tenantId || typeof r.reference !== "string" || !r.reference.trim())
+    throw new Error("客户、记录类型和单号均为必填。");
+  if (typeof r.paymentRef !== "string" || typeof r.note !== "string" ||
+      r.reference !== r.reference.trim() || r.paymentRef !== r.paymentRef.trim())
+    throw new Error("单号和备注须为文本，单号首尾不能有空白。");
   const time = Date.parse(r.date);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(r.date) || !Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== r.date) throw new Error("请输入有效日期（YYYY-MM-DD）。");
   if (r.kind === "renewal") {
@@ -86,7 +91,7 @@ export function prepareBillingChange(existing: BillingEntry[], incoming: Billing
     const old = rows.get(key);
     if (old && sameEntry(old, r)) { skipped++; continue; }
     if (old && !original) {
-      const linking = r.kind === "renewal" && !old.paymentRef && Boolean(r.paymentRef);
+      const linking = r.kind === "renewal" && !old.paymentRef && Boolean(r.paymentRef) && old.note === r.note;
       if (!linking) throw new Error(`编号 ${r.reference} 已存在且内容不同，请在明细中编辑原记录。`);
     }
     rows.set(key, r);

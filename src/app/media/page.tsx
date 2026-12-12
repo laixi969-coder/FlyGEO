@@ -1,5 +1,6 @@
 "use client";
 
+import { productFetch } from "@/lib/business/client";
 import { safeLink } from "@/lib/geo/sourceLinks";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
@@ -114,7 +115,7 @@ export default function MediaDistributionPage() {
           : null;
 
       if (chosenGateway) {
-        const res = await fetch("/api/geo/publish-media", {
+        const res = await productFetch("/api/geo/publish-media", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -143,7 +144,7 @@ export default function MediaDistributionPage() {
           status = publishedUrl ? "published" : "submitted";
         }
       } else if (selectedGatewayId === "__legacy__" && integrations.mediaPublishWebhookUrl?.trim()) {
-        const res = await fetch("/api/geo/publish-media", {
+        const res = await productFetch("/api/geo/publish-media", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({

@@ -1,5 +1,6 @@
 "use client";
 
+import { productFetch } from "@/lib/business/client";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, Check, Copy, RefreshCw, Send } from "lucide-react";
 import { useGeoStore } from "@/store/useGeoStore";
@@ -33,7 +34,7 @@ export function AiReferralAnalyticsCard() {
     if (!brand) return;
     setSyncing(true);
     try {
-      const res = await fetch(`/api/geo/referral?brandId=${encodeURIComponent(brand.id)}`);
+      const res = await productFetch(`/api/geo/referral?brandId=${encodeURIComponent(brand.id)}`);
       const data = await res.json();
       if (data.ok && Array.isArray(data.events)) {
         setTracking({brand:brand.id,id:data.trackingId || brand.id});
@@ -115,7 +116,7 @@ export function AiReferralAnalyticsCard() {
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || "引流记录未保存");
       if (data.event) {
-        addAiReferralEvent(data.event as AiReferralEvent);
+        addAiReferralEvent({ ...data.event, brandId: brand.id });
         setStatusNote(
           `上报测试成功：已接收来自「${data.event.sourceEngine}」→ ${data.event.landingPath} 的真实 Beacon 访问事件`
         );
@@ -147,7 +148,7 @@ export function AiReferralAnalyticsCard() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={simulating}
+            disabled={simulating || !trackingId}
             onClick={handleTestBeacon}
             className="fg-btn-secondary inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium disabled:opacity-50"
           >

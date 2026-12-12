@@ -1,9 +1,8 @@
 "use client";
 
-import React from "react";
-import { CustomerStatement } from "@/components/shell/CustomerStatement";
+import { CustomerStatement, useAccountStatement } from "@/components/shell/CustomerStatement";
 import Link from "next/link";
-import { ArrowRight, Coins, CreditCard, FileText, ShieldCheck } from "lucide-react";
+import { ArrowRight, Coins, CreditCard, FileText } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { useGeoStore } from "@/store/useGeoStore";
 
@@ -16,15 +15,29 @@ export default function AccountPage() {
     probes,
     articles,
     mediaOrders,
-
   } = useGeoStore();
 
-  const activePlan =
-    pricingPlans.find((p) => p.id === currentPlanId) || pricingPlans[0];
+  const statement = useAccountStatement();
+  const workspace = statement === "workspace";
+  const account = typeof statement === "object" ? statement : undefined;
+  const activePlan = pricingPlans.find(p => p.id === (account?.planId ?? currentPlanId));
+  const usage = account?.usage;
+  const counts = workspace ? {
+    probes: probes.filter(p => p.providerMode === "live").length,
+    articles: articles.filter(a => a.providerMode === "live").length,
+  } : usage;
+  const submitted = mediaOrders.filter(o => ["submitted", "published", "cited"].includes(o.status));
+  const mediaSpendYuan = submitted.reduce((sum, o) => sum + o.priceYuan, 0);
 
-  const estimatedProbeSpend = probes.length * creditCosts.probePerCall;
-  const estimatedArticleSpend = articles.length * creditCosts.articleGeneration;
-  const mediaSpendYuan = mediaOrders.reduce((sum, o) => sum + o.priceYuan, 0);
+  if (!account && !workspace) {
+    return (
+      <GeoShell>
+        <p role="status" className="p-6">
+          {statement === "error" ? "账户账单读取失败，请刷新后重试。" : "正在读取账户账单…"}
+        </p>
+      </GeoShell>
+    );
+  }
 
   return (
     <GeoShell>
@@ -35,7 +48,7 @@ export default function AccountPage() {
               账户、算力点数与用量账单
             </h1>
             <p className="mt-1 text-sm text-[var(--ink-3)]">
-              查看当前生效套餐、点数余额、探测与撰稿用量明细及发稿支出汇总
+              查看当前生效套餐、点数余额、探测与撰稿用量明细及本机发稿预算
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -50,16 +63,15 @@ export default function AccountPage() {
           </div>
         </div>
 
-        {/* Account Summary Cards */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <div className="fg-card p-5">
             <div className="flex items-center justify-between text-xs text-[var(--ink-3)]">
               <span>当前生效套餐</span>
               <CreditCard className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.6} />
             </div>
-            <div className="mt-3 text-xl font-semibold text-[var(--ink-1)]">{activePlan?.name}</div>
+            <div className="mt-3 text-xl font-semibold text-[var(--ink-1)]">{activePlan?.name ?? "套餐未配置"}</div>
             <div className="mt-1.5 font-mono text-xs text-[var(--ink-3)] tabular-nums">
-              ¥{activePlan?.monthlyPrice}/月 · 最多 {activePlan?.engineLimit} 引擎 · {activePlan?.siteAuditPagesPerMonth} 页体检/月
+              {activePlan && `¥${activePlan.monthlyPrice}/月 · 最多 ${activePlan.engineLimit} 引擎 · ${activePlan.siteAuditPagesPerMonth} 页体检/月`}
             </div>
           </div>
 
@@ -69,7 +81,7 @@ export default function AccountPage() {
               <Coins className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.6} />
             </div>
             <div className="mt-3 font-mono text-2xl font-semibold text-[var(--accent)] tabular-nums">
-              {currentUserCredits.toLocaleString()}
+              {(account?.credits ?? currentUserCredits).toLocaleString()}
             </div>
             <div className="mt-1.5 text-xs text-[var(--ink-3)]">
               当前账户可用余额
@@ -78,32 +90,37 @@ export default function AccountPage() {
 
           <div className="fg-card p-5">
             <div className="flex items-center justify-between text-xs text-[var(--ink-3)]">
-              <span>累计媒体发稿预算</span>
+              <span>本机已提交发稿预算</span>
               <FileText className="h-4 w-4 text-[var(--ink-2)]" strokeWidth={1.6} />
             </div>
             <div className="mt-3 font-mono text-2xl font-semibold text-[var(--ink-1)] tabular-nums">
               ¥{mediaSpendYuan.toLocaleString()}
             </div>
             <div className="mt-1.5 font-mono text-xs text-[var(--ink-3)] tabular-nums">
-              已提交 {mediaOrders.length} 笔媒体发稿单
+              已提交 {submitted.length} 笔媒体发稿单
             </div>
           </div>
         </div>
 
-        <CustomerStatement />
+        {account && <CustomerStatement account={account} />}
         {/* Usage Breakdown Table */}
         <section className="fg-card overflow-hidden">
           <div className="border-b border-[var(--border)] px-5 py-3.5">
-            <h2 className="text-sm font-semibold text-[var(--ink-1)]">用量账单明细</h2>
+            <h2 className="text-sm font-semibold text-[var(--ink-1)]">用量与预算估算</h2>
+            <p className="mt-1 text-xs text-[var(--ink-3)]">
+              {workspace ? "按本机实测与真实生成记录估算，已排除演示数据。"
+                : usage ? `本账户累计 API 调用 ${usage.calls.toLocaleString()} 次。下表按服务端探测和撰稿模型回执及当前点数标准估算，实际余额以上方显示为准。`
+                : "暂无用量统计。"}
+            </p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-[var(--border)] bg-[var(--panel-2)]/70 text-[var(--ink-3)]">
                 <tr>
-                  <th className="px-5 py-2.5 font-medium">计费项</th>
+                  <th className="px-5 py-2.5 font-medium">项目</th>
                   <th className="px-4 py-2.5 font-medium">单价标准</th>
                   <th className="px-4 py-2.5 text-right font-medium">累计次数</th>
-                  <th className="px-5 py-2.5 text-right font-medium">折算消耗</th>
+                  <th className="px-5 py-2.5 text-right font-medium">预估消耗</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
@@ -113,10 +130,10 @@ export default function AccountPage() {
                     {creditCosts.probePerCall} 点 / 次
                   </td>
                   <td className="px-4 py-3 text-right font-mono text-[var(--ink-1)] tabular-nums">
-                    {probes.length}
+                    {counts?.probes ?? "—"}
                   </td>
                   <td className="px-5 py-3 text-right font-mono font-semibold text-[var(--ink-1)] tabular-nums">
-                    {estimatedProbeSpend.toLocaleString()} 点
+                    {counts ? (counts.probes * creditCosts.probePerCall).toLocaleString() + " 点" : "—"}
                   </td>
                 </tr>
                 <tr>
@@ -125,17 +142,17 @@ export default function AccountPage() {
                     {creditCosts.articleGeneration} 点 / 篇
                   </td>
                   <td className="px-4 py-3 text-right font-mono text-[var(--ink-1)] tabular-nums">
-                    {articles.length}
+                    {counts?.articles ?? "—"}
                   </td>
                   <td className="px-5 py-3 text-right font-mono font-semibold text-[var(--ink-1)] tabular-nums">
-                    {estimatedArticleSpend.toLocaleString()} 点
+                    {counts ? (counts.articles * creditCosts.articleGeneration).toLocaleString() + " 点" : "—"}
                   </td>
                 </tr>
                 <tr>
-                  <td className="px-5 py-3 font-medium text-[var(--ink-1)]">媒体发稿渠道投放</td>
-                  <td className="px-4 py-3 text-[var(--ink-2)]">按渠道实时报价结算</td>
+                  <td className="px-5 py-3 font-medium text-[var(--ink-1)]">本机已提交发稿单</td>
+                  <td className="px-4 py-3 text-[var(--ink-2)]">按提交时的渠道报价估算</td>
                   <td className="px-4 py-3 text-right font-mono text-[var(--ink-1)] tabular-nums">
-                    {mediaOrders.length}
+                    {submitted.length}
                   </td>
                   <td className="px-5 py-3 text-right font-mono font-semibold text-[var(--ink-1)] tabular-nums">
                     ¥{mediaSpendYuan.toLocaleString()}

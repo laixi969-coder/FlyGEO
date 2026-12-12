@@ -44,3 +44,36 @@ test("probe checks the total before scheduling and keeps ordinary sample order",
   assert.deepEqual(results.map((r: { promptId: string; sampleIndex: number }) => [r.promptId, r.sampleIndex]),
     [["p1", 1], ["p1", 2], ["p1", 3], ["p2", 1], ["p2", 2], ["p2", 3]]);
 });
+
+test("browser requests preserve brand headers and reload a stale customer tab without consuming its response", async t => {
+  const { fetchBrandUsage } = await import("../src/lib/geo/usageLedger");
+  let reloads = 0;
+  const globals = globalThis as Record<string, unknown>;
+  for (const [name, value] of Object.entries({
+    document: { documentElement: { dataset: { customer: "tab-a" } } },
+    location: { reload: () => { reloads++; } },
+  })) {
+    const previous = Object.getOwnPropertyDescriptor(globals, name);
+    Object.defineProperty(globals, name, { configurable: true, value });
+    t.after(() => {
+      if (previous) Object.defineProperty(globals, name, previous);
+      else delete globals[name];
+    });
+  }
+  let changed = false;
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const headers = new Headers(init.headers);
+    assert.equal(headers.get("x-flygeo-expected-customer"), "tab-a");
+    assert.equal(headers.get("x-flygeo-brand"), "shared-brand");
+    assert.equal(headers.get("content-type"), "application/json");
+    return changed ? new Response(null, { status: 409, headers: { "x-flygeo-account-changed": "1" } })
+      : Response.json({ ok: true });
+  });
+  const call = () => fetchBrandUsage("shared-brand", "/api/geo/probe", {
+    method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+  });
+  assert.deepEqual((await call()).data, { ok: true });
+  changed = true;
+  await assert.rejects(call(), /账户已切换/);
+  assert.equal(reloads, 1);
+});

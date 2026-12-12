@@ -1,4 +1,6 @@
 "use client";
+
+import { productFetch } from "@/lib/business/client";
 import type { UsageRates, UsageRate } from "@/lib/geo/apiUsage";
 
 import { create } from "zustand";
@@ -846,7 +848,7 @@ export const useGeoStore = create<GeoState>()(
         const promise = Promise.resolve().then(async () => {
           try {
             if (controller.signal.aborted) return;
-            const response = await fetch("/api/geo/models", {
+            const response = await productFetch("/api/geo/models", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ engine: { id, baseUrl: engine.baseUrl, apiKey: engine.apiKey } }),

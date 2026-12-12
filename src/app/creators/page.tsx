@@ -1,5 +1,6 @@
 "use client";
 
+import { productFetch } from "@/lib/business/client";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Handshake, Loader2, Plus, Settings2, Trash2, Users } from "lucide-react";
@@ -380,7 +381,7 @@ export default function CreatorsPage() {
                       let externalOrderId: string | undefined;
 
                       if (targetGateways.length > 0) {
-                        const res = await fetch("/api/geo/dispatch-creator", {
+                        const res = await productFetch("/api/geo/dispatch-creator", {
                           method: "POST",
                           headers: { "Content-Type": "application/json" },
                           body: JSON.stringify({

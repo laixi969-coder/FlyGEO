@@ -1,5 +1,6 @@
 "use client";
 
+import { productFetch } from "@/lib/business/client";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -141,11 +142,11 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   useEffect(watchClientReports, []);
   useEffect(() => {
-    if (!document.documentElement.dataset.customer) return;
+    if (pathname === "/account" || !document.documentElement.dataset.customer) return;
     const refresh = () => { void syncAccount().catch(() => {}); };
     refresh(); window.addEventListener("focus",refresh);
     return () => window.removeEventListener("focus",refresh);
-  },[]);
+  }, [pathname]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = uiTheme;
@@ -188,7 +189,7 @@ export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
   }, []);
 
   useEffect(() => {
-    fetch("/api/geo/env-status")
+    productFetch("/api/geo/env-status")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d && Array.isArray(d.envConfiguredIds)) setEnvConfiguredIds(d.envConfiguredIds);

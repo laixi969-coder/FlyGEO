@@ -168,7 +168,7 @@ export function ApiCostPanel({ days }: { days: DailySamples[] }) {
   const rates = useGeoStore(s => s.apiUsageRates);
   const engines = useGeoStore(s => s.engines);
   const tenants = useGeoStore(s => s.adminTenants).filter(isCustomerAccount);
-  const [customerId, setCustomerId] = useState("all");
+  const [customerId, setCustomerId] = useState("*");
   const dates = useMemo(() => days.map(d => d.day), [days]);
   const previousDates = useMemo(() => dates.map(day => shiftCalendarDays(day, -dates.length)), [dates]);
   const monthDates = useMemo(() => {
@@ -180,7 +180,7 @@ export function ApiCostPanel({ days }: { days: DailySamples[] }) {
   const snapshot = useMemo(() => {
     const now = Date.now();
     const all = receipts ?? [];
-    const scoped = customerId === "all" ? all : all.filter(r => (r.tenantId ?? "") === customerId);
+    const scoped = customerId === "*" ? all : all.filter(r => (r.tenantId ?? "") === customerId);
     const workspace = summarizeUsage(all, rates, dates, now);
     const previousEnd = shiftCalendarDays(now, -dates.length);
     return { workspace, month: summarizeUsage(all, rates, monthDates, now), current: scoped === all ? workspace : summarizeUsage(scoped, rates, dates, now),
@@ -202,7 +202,7 @@ export function ApiCostPanel({ days }: { days: DailySamples[] }) {
     </header>
     {!example && <label className={styles.scope}>成本归属
       <select className={styles.sort} value={customerId} onChange={e => selectCustomer(e.target.value)}>
-        <option value="all">全部工作区</option>
+        <option value="*">全部工作区</option>
         {tenants.map(t => <option key={t.id} value={t.id}>{t.companyName} · {t.email}</option>)}
         <option value="">未归属客户</option>
       </select>
@@ -218,12 +218,12 @@ export function ApiCostPanel({ days }: { days: DailySamples[] }) {
       </dl>
       {!example && (total.calls > 0 || snapshot.previous.total.calls > 0) &&
         <PeriodComparison current={real} previous={snapshot.previous} until={snapshot.previousEnd} />}
-      {!example && customerId === "all" && <MonthlyApiBudget usage={snapshot.month.total} month={new Date(monthDates[0]).getMonth() + 1} />}
+      {!example && customerId === "*" && <MonthlyApiBudget usage={snapshot.month.total} month={new Date(monthDates[0]).getMonth() + 1} />}
       {total.calls ? <>
         <p className={styles.hint}>已估价 {total.priced} 次，缺少完整 Token 回执 {total.missingTokens} 次，缺参考单价且用量完整 {total.calls - total.priced - total.missingTokens} 次。</p>
         <CostAnalysis data={data} names={names} />
       </> : <div className={styles.costEmpty}>本期尚无 API 回执。升级后的真实模型调用和搜索接口请求会生成记录。历史探测和演示样本不参与估算。</div>}
-      {(example || (!snapshot.workspace.total.calls && customerId === "all")) && <button type="button" className={styles.manage} style={{ marginTop: 9 }}
+      {(example || (!snapshot.workspace.total.calls && customerId === "*")) && <button type="button" className={styles.manage} style={{ marginTop: 9 }}
         onClick={() => { setExample(!example); setShowRates(false); }}>{example ? "返回工作区数据" : "查看模型排行示例"} →</button>}
     </>}
   </section></>;

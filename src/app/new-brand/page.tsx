@@ -1,5 +1,6 @@
 "use client";
 
+import { productFetch } from "@/lib/business/client";
 import { readUsageJson } from "@/lib/geo/usageLedger";
 import { safeLink } from "@/lib/geo/sourceLinks";
 import React, { useState } from "react";
@@ -122,7 +123,7 @@ export default function NewBrandPage() {
     if (!chatInput.trim() || loading) return;
     setLoading(true);
     try {
-      const res = await fetch("/api/geo/brand-advisor", {
+      const res = await productFetch("/api/geo/brand-advisor", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

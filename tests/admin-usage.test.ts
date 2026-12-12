@@ -1,4 +1,4 @@
-import { atomic, changePassword, login, storeCustomer, usageSince } from "../src/lib/business/database";
+import { atomic, changePassword, login, storeCustomer, usageSince, writeSetting } from "../src/lib/business/database";
 import { DEFAULT_ADMIN_TENANTS } from "../src/data/pricing";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -12,7 +12,9 @@ import { buildAdminOverview } from "../src/lib/geo/adminOverview";
 import { useGeoStore } from "../src/store/useGeoStore";
 import { POST as testEngine } from "../src/app/api/geo/test-engine/route";
 import { DEFAULT_TEXT_ENGINES } from "../src/data/engines";
-import { jsonPost, localWorkspace } from "./fixtures";
+import { POST as mine } from "../src/app/api/geo/keyword-mining/route";
+import { POST as probe } from "../src/app/api/geo/probe/route";
+import { brand, jsonPost, localWorkspace } from "./fixtures";
 
 const dataDir = mkdtempSync(join(tmpdir(),"flygeo-usage-"));
 process.env.FLYGEO_BUSINESS_DB = join(dataDir,"test.sqlite");
@@ -162,4 +164,66 @@ test("authenticated provider responses go straight into the session customer's d
   assert.equal(written.length,1);
   assert.deepEqual(written[0].items.map(r=>[r.model,r.input,r.output]),[["actual-model",10,3]]);
   assert.equal(usageSince(0,"another").length,0);
+});
+
+test("5118 receipts follow the dispatched endpoint and session even with shared brand IDs", async t => {
+  process.env.FLYGEO_ACCESS_MODE = "customers";
+  t.after(() => { localWorkspace(); });
+  function session(id: string) {
+    const email = id + "@example.test";
+    storeCustomer({ id, email, companyName: id, status: "active", planId: "cn-free", createdAt: new Date().toISOString(), credits: 0 });
+    changePassword(id, "fixture-password");
+    return "flygeo_customer=" + login("customer", email, "fixture-password");
+  }
+  const a = session("mining-a"), b = session("mining-b");
+  writeSetting("brandOwners", { shared: "mining-b" });
+  const undici: typeof import("undici") = require("undici");
+  const responses = new undici.MockAgent();
+  responses.disableNetConnect();
+  t.after(() => responses.close());
+  const send = undici.fetch;
+  t.mock.method(undici, "fetch", (url: URL, init: import("undici").RequestInit) => send(url, { ...init, dispatcher: responses }));
+  const provider = responses.get("https://apis.5118.com");
+  const request = (cookie: string, id: string, path: string) => mine(jsonPost("/api/geo/keyword-mining", {
+    seedKeyword: "样本", mode: "5118", api5118Mode: "longtail",
+    integrations: { api5118Key: "fixture", api5118Endpoint: "https://apis.5118.com" + path },
+  }, { cookie, "x-flygeo-brand": "shared", "x-flygeo-expected-customer": id }));
+  assert.equal((await request(b, "mining-a", "/naotu/related")).status, 409);
+  provider.intercept({ path: "/naotu/related", method: "POST" }).reply(200, { errcode: 0, data: [] }).delay(15);
+  provider.intercept({ path: "/word/getlongtail", method: "POST" }).reply(200, { errcode: 0, data: [] });
+  const results = await Promise.all([request(a, "mining-a", "/naotu/related"), request(b, "mining-b", "/word/getlongtail")]);
+  assert.deepEqual(results.map(r => r.status), [200, 200]);
+  provider.intercept({ path: "/word/getlongtail", method: "POST" }).reply(200, { errcode: 403 });
+  const rejected = await request(b, "mining-b", "/word/getlongtail");
+  assert.equal(rejected.status, 400);
+  assert.equal((await rejected.json()).usageReceipt, undefined);
+  assert.deepEqual(usageSince(0, "mining-a").map(r => r.items[0].model), ["需求图谱"]);
+  assert.deepEqual(usageSince(0, "mining-b").map(r => r.items[0].model), ["长尾词"]);
+  responses.assertNoPendingInterceptors();
+});
+
+test("cancelling a probe still records already dispatched calls that finish after the first worker exits", async t => {
+  localWorkspace();
+  const undici: typeof import("undici") = require("undici");
+  const cancel = new AbortController();
+  let sent = 0;
+  t.mock.method(undici, "fetch", async () => {
+    const index = sent++;
+    await Promise.resolve();
+    if (!index) {
+      cancel.abort();
+      throw new Error("cancelled");
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    return new undici.Response(JSON.stringify({ choices: [{ message: { content: "回答" } }],
+      usage: { prompt_tokens: 2, completion_tokens: 1 } }));
+  });
+  const engine = { ...DEFAULT_TEXT_ENGINES[0], apiKey: "fixture", model: "sample", baseUrl: "https://model.example/v1" };
+  const prompts = Array.from({ length: 10 }, (_, i) => ({ id: String(i), text: "样本" + i }));
+  const request = jsonPost("/api/geo/probe", { brand, prompts, engines: [engine], mode: "live" });
+  const response = await probe(new Request(request, { signal: cancel.signal }));
+  assert.equal(sent, 8);
+  const { usageReceipt } = await response.json();
+  assert.equal(usageReceipt.items.length, 7);
+  assert.equal(usageSince(0).find(r => r.id === usageReceipt.id)?.items.length, 7);
 });

@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api } from "@/lib/business/client";
+import { api, productFetch } from "@/lib/business/client";
 import type { UsageReceipt } from "./apiUsage";
 
 export async function fetchBrandUsage(brandId: string | undefined, url: string, init: RequestInit) {
   const headers = new Headers(init.headers);
   if (brandId) headers.set("x-flygeo-brand",brandId);
-  const response = await fetch(url, {...init,headers});
+  const response = await productFetch(url, {...init,headers});
   return { response, data: await readUsageJson(response) };
 }
 

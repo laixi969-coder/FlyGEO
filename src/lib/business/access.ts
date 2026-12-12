@@ -4,6 +4,13 @@ import { workspaceAccess, requestError } from "@/lib/server/workspaceAccess";
 export const customerMode = () => process.env.FLYGEO_ACCESS_MODE !== "workspace";
 type ProductSession = { role: "customer"; customerId: string } | { role: "staff" | "workspace"; customerId?: undefined };
 
+// The page identity is a precondition only. A session is always required to select an account.
+export function checkPageAccount(req: Request, customerId?: string) {
+  const expected = req.headers.get("x-flygeo-expected-customer");
+  if (expected === null || expected === customerId) return null;
+  return requestError("登录账户已切换，请刷新后重试。", 409, { "x-flygeo-account-changed": "1" });
+}
+
 export function productAccess(req: Request): ProductSession | Response {
   try {
     originCheck(req);
@@ -17,9 +24,10 @@ export function productAccess(req: Request): ProductSession | Response {
       ? { role: "staff" }
       : requestError("请登录运营后台。", 403);
   }
-  if (!customerMode()) return workspaceAccess(req) ?? { role: "workspace" };
+  if (!customerMode()) return workspaceAccess(req) ?? checkPageAccount(req) ?? { role: "workspace" };
   const customerId = subject(req, "customer");
-  return customerId ? { role: "customer", customerId } : requestError("请登录客户账户。", 401);
+  if (!customerId) return requestError("请登录客户账户。", 401);
+  return checkPageAccount(req, customerId) ?? { role: "customer", customerId };
 }
 
 // Uploads can outlive a login. Check again before using the authenticated identity to write data.

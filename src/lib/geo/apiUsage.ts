@@ -14,6 +14,11 @@ export interface UsageReceipt {
   items: UsageItem[];
 }
 export interface UsageRate { input: number; output: number }
+export function validUsageRate(rate: unknown): rate is UsageRate {
+  if (!rate || typeof rate !== "object") return false;
+  const { input, output } = rate as UsageRate;
+  return Number.isFinite(input) && input >= 0 && Number.isFinite(output) && output >= 0;
+}
 export type UsageRates = Record<string, UsageRate>;
 export type UsageTarget = Pick<UsageItem, "kind" | "provider" | "model">;
 export const rateKey = (entry: UsageTarget) => JSON.stringify([entry.kind, entry.provider, entry.model]);
@@ -52,9 +57,10 @@ export function summarizeUsage(receipts: UsageReceipt[], rates: UsageRates, days
       const row = models.get(key) ?? { kind: item.kind, provider: item.provider, model: item.model, ...counters() };
       const rate = rates[key];
       const missingTokens = item.kind === "model" && (item.input === null || item.output === null);
-      const priced = Boolean(rate && !missingTokens);
-      const cost = !priced ? 0 : item.kind === "service" ? rate.input :
+      const estimate = !validUsageRate(rate) || missingTokens ? NaN : item.kind === "service" ? rate.input :
         ((item.input ?? 0) * rate.input + (item.output ?? 0) * rate.output) / 1_000_000;
+      const priced = Number.isFinite(estimate);
+      const cost = priced ? estimate : 0;
       for (const target of [row, day, feature, customer, total]) {
         target.calls++;
         target.input += item.input ?? 0;

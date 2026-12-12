@@ -251,6 +251,9 @@ async function handlePost(req: Request) {
         body.integrations?.api5118Endpoint?.trim() || defaultEndpoint
       );
 
+      // A configured endpoint overrides the requested mode, including its tariff.
+      const endpoint = new URL(targetUrl).pathname.replace(/\/+$/, "");
+      const service = endpoint === "/naotu/related" ? "需求图谱" : endpoint === "/word/getlongtail" ? "长尾词" : "其他接口";
       const formBody = new URLSearchParams({
         keyword: seed,
         page_index: "1",
@@ -277,14 +280,14 @@ async function handlePost(req: Request) {
       }
 
       const errCode = String(rawJson.errcode ?? rawJson.code ?? "0");
-      if (errCode !== "0" && errCode !== "200" && rawJson.errmsg) {
+      if (errCode !== "0" && errCode !== "200") {
         return NextResponse.json(
-          { error: `5118 接口返回错误（${errCode}）：${String(rawJson.errmsg)}` },
+          { error: `5118 接口返回错误（${errCode}）：${String(rawJson.errmsg || "请核对请求参数和账户状态")}` },
           { status: 400 }
         );
       }
 
-      recordServiceUsage("5118", body.api5118Mode === "naotu" ? "需求图谱" : "长尾词");
+      recordServiceUsage("5118", service);
       const entries = extract5118Records(rawJson).map((e) => ({
         ...e,
         coreHint: seed,
@@ -296,8 +299,7 @@ async function handlePost(req: Request) {
         scopeType,
         scopeName,
         sourceKind: "5118_api",
-        defaultSourceLabel:
-          body.api5118Mode === "naotu" ? "5118 需求图谱 API" : "5118 长尾词 API",
+        defaultSourceLabel: `5118 ${service} API`,
         maxItems: 200,
       });
 
@@ -307,7 +309,7 @@ async function handlePost(req: Request) {
         sourceStatuses: [
           {
             source: "5118",
-            label: body.api5118Mode === "naotu" ? "5118 需求图谱 API" : "5118 长尾词 API",
+            label: `5118 ${service} API`,
             ok: true,
             count: entries.length,
           },

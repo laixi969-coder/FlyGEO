@@ -1,5 +1,6 @@
 "use client";
 
+import { productFetch } from "@/lib/business/client";
 import { makeClientReport, type ReportHandle } from "./clientReport";
 import { useGeoStore } from "@/store/useGeoStore";
 
@@ -18,7 +19,7 @@ export async function lookupReport(brand: string) {
   const existing = loading.get(brand);
   if (existing) return existing;
   const task = (async () => {
-    const response = await fetch("/api/client-reports/manage?brand=" + encodeURIComponent(brand), { cache: "no-store" });
+    const response = await productFetch("/api/client-reports/manage?brand=" + encodeURIComponent(brand), { cache: "no-store" });
     if (!response.ok) throw new Error("暂时无法读取客户链接");
     const { report } = await response.json();
     known.set(brand, report); notify(brand);
@@ -41,7 +42,7 @@ export async function syncReport(brandId: string, create = false): Promise<Repor
   const brand = brands.find(b => b.id === brandId);
   if (!brand) throw new Error("找不到当前品牌");
   const task = (async () => {
-    const response = await fetch("/api/client-reports/manage", {
+    const response = await productFetch("/api/client-reports/manage", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ brand: brandId, revision: ownerReport?.revision || 0, data: makeClientReport(brand, prompts, probes) })
     });

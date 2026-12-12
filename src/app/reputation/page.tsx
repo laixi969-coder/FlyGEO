@@ -1,5 +1,6 @@
 "use client";
 
+import { productFetch } from "@/lib/business/client";
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -62,7 +63,7 @@ export default function ReputationPage() {
       alertWebhook: { provider: whProvider, url: whUrl.trim(), enabled: true },
     });
     try {
-      const res = await fetch("/api/geo/webhook-test", {
+      const res = await productFetch("/api/geo/webhook-test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

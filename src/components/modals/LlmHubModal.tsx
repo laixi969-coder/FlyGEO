@@ -1,5 +1,6 @@
 "use client";
 
+import { productFetch } from "@/lib/business/client";
 import { readUsageJson } from "@/lib/geo/usageLedger";
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -127,7 +128,7 @@ export function LlmHubModal({ asPage = false, initialProvider = "" }: { asPage?:
       if (!latest || latest.apiKey !== initial.apiKey || latest.baseUrl !== initial.baseUrl) return;
       engine = latest;
       if (!hasModelId(engine)) throw new Error("此账户尚无可测试的文字模型。");
-      const res = await fetch("/api/geo/test-engine", {
+      const res = await productFetch("/api/geo/test-engine", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ engine }),

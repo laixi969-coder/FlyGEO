@@ -200,7 +200,10 @@ async function handlePost(req: Request) {
         outcomes[index] = await job();
       }
     };
-    await Promise.all(Array.from({ length: Math.min(8, jobCount) }, work));
+    // Do not finalize the request receipt while another worker is still recording usage.
+    const workers = await Promise.allSettled(Array.from({ length: Math.min(8, jobCount) }, work));
+    const failed = workers.find(worker => worker.status === "rejected");
+    if (failed) throw failed.reason;
     const results: ProbeResult[] = [];
     const errors: Array<{ engineName: string; promptText: string; message: string }> = [];
     for (const o of outcomes) {

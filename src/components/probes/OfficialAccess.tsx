@@ -1,5 +1,6 @@
 "use client";
 
+import { productFetch } from "@/lib/business/client";
 import { useState } from "react";
 import type { DomesticPlatformId } from "@/types/geo";
 
@@ -9,7 +10,7 @@ export function OfficialAccess({ id, name, home }: { id: DomesticPlatformId; nam
   const check = async () => {
     setChecking(true);
     try {
-      const reply = await fetch("/api/geo/platform-access?platform=" + id, { cache: "no-store" });
+      const reply = await productFetch("/api/geo/platform-access?platform=" + id, { cache: "no-store" });
       if (!reply.ok) throw new Error();
       const data = await reply.json();
       const at = new Date(data.timestamp).toLocaleTimeString("zh-CN", { hour12: false });

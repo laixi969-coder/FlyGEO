@@ -1,5 +1,6 @@
 "use client";
 
+import { productFetch } from "@/lib/business/client";
 import { scriptSafeJson } from "@/lib/geo/exportText";
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, Check, CheckCircle2, Copy, Globe, Loader2, ShieldCheck, XCircle } from "lucide-react";
@@ -62,7 +63,7 @@ export default function AuditPage() {
       if (clean && clean !== brand.website) {
         updateBrand(brand.id, { website: clean });
       }
-      const res = await fetch("/api/geo/site-audit", {
+      const res = await productFetch("/api/geo/site-audit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

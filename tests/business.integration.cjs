@@ -159,6 +159,78 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
   assert.deepEqual(await (await client("usage?tenantId=customer-a", undefined, cb)).json(), []);
   assert.equal((await (await client("usage", undefined, ca)).json()).length, 1);
   assert.equal((await (await client("account", undefined, cb)).json()).billing[0].reference, "b-only");
+  await t.test("a stale page cannot read or write through a newly selected account", async () => {
+    const stale = (path, method = "GET", expected = a.id) => fetch(product.origin + path, {
+      method, headers: { cookie: cb, origin: product.origin, "x-flygeo-expected-customer": expected,
+        "content-type": "application/json" },
+      body: method === "POST" ? "{}" : undefined,
+    });
+    for (const [path, method] of [
+      ["/api/v1/customer/account"], ["/api/v1/customer/usage"], ["/api/v1/customer/logout", "POST"],
+      ["/api/geo/referral?brandId=shared"], ["/api/geo/test-engine", "POST"],
+      ["/api/client-reports/manage?brand=shared"], ["/api/client-reports/manage", "POST"],
+    ]) {
+      const rejected = await stale(path, method);
+      assert.equal(rejected.status, 409, path);
+      assert.equal(rejected.headers.get("x-flygeo-account-changed"), "1");
+    }
+    assert.equal((await (await stale("/api/v1/customer/account", "GET", b.id)).json()).id, b.id);
+    const first = await (await send(product.origin + "/api/geo/referral?brandId=shared", undefined, ca)).json();
+    const second = await (await stale("/api/geo/referral?brandId=shared", "GET", b.id)).json();
+    assert.notEqual(first.trackingId, second.trackingId);
+    assert.equal((await send(product.origin + "/api/geo/referral", { brandId: first.trackingId, source: "Kimi" })).status, 200);
+    assert.equal((await (await stale("/api/geo/referral?brandId=shared", "GET", b.id)).json()).total, 0);
+    assert.equal((await (await send(product.origin + "/api/geo/referral?brandId=shared", undefined, ca)).json()).total, 1);
+  });
+  await t.test("shared browser ownership and identical brand IDs keep report histories separate", async () => {
+    const manage = product.origin + "/api/client-reports/manage";
+    const payload = name => ({ brand: "shared", revision: 0, data: { brand: name, questions: [{
+      text: "样本问题", core: "关键词", longTail: "", intent: "", enabled: true, samples: [],
+    }] } });
+    const created = await send(manage, payload("甲"), ca);
+    assert.equal(created.status, 200);
+    const owner = created.headers.get("set-cookie").split(";")[0];
+    const reportA = (await created.json()).report;
+    const lookup = async cookie => (await (await send(manage + "?brand=shared", undefined, cookie + "; " + owner)).json()).report;
+    assert.equal(await lookup(cb), null);
+    const second = await send(manage, payload("乙"), cb + "; " + owner);
+    assert.equal(second.status, 200);
+    const reportB = (await second.json()).report;
+    assert.notEqual(reportA.id, reportB.id);
+    assert.deepEqual(await lookup(ca), reportA);
+    assert.deepEqual(await lookup(cb), reportB);
+  });
+  await t.test("customer summaries count each API item, excluding other tenants and private migration fields", async () => {
+    const item = receipt.items[0];
+    const imported = [
+      { ...receipt, id: "multi", items: [item, { ...item, note: "internal annotation" }], note: "internal annotation" },
+      { ...receipt, id: "other-feature", feature: "content", items: [item, { ...item, kind: "service", input: null, output: null }] },
+      { ...receipt, id: "other-tenant", tenantId: b.id },
+    ];
+    const batch = { version: 1, customers: [], billing: [], usage: imported };
+    assert.equal((await admin("migration", { source: batch, commit: true }, staff)).status, 200);
+    const summary = async cookie => (await (await client("account?includeUsage=1&tenantId=customer-b", undefined, cookie)).json()).usage;
+    assert.deepEqual(await summary(ca), { calls: 5, probes: 3, articles: 1 });
+    assert.deepEqual(await summary(cb), { calls: 1, probes: 1, articles: 0 });
+    const entries = await (await client("usage", undefined, ca)).json();
+    assert.equal(entries.length, 3);
+    assert.doesNotMatch(JSON.stringify(entries), /internal annotation|other-tenant/);
+    const before = await (await admin("usage", undefined, staff)).json();
+    for (const invalid of [
+      { billing: [{ ...payment, reference: "future", date: "9999-12-31" }] },
+      { usage: [{ ...receipt, id: "invalid", tenantId: 0 }] },
+      { usage: [{ ...receipt, id: "invalid", tenantId: "absent" }] },
+      { settings: { brandOwners: { shared: "absent" } } },
+      { settings: { apiUsageRates: { bad: { input: -1, output: 0 } } } },
+    ]) {
+      const broken = { ...batch, usage: [{ ...receipt, id: "trial" }], ...invalid };
+      assert.equal((await admin("migration", { source: broken, commit: true }, staff)).status, 400);
+      assert.deepEqual(await (await admin("usage", undefined, staff)).json(), before);
+    }
+    const invalidBill = { rows: [{ ...payment, reference: "trial" }, { ...refund, tenantId: b.id }] };
+    assert.equal((await admin("billing", invalidBill, staff)).status, 400);
+    assert.equal((await (await admin("billing", undefined, staff)).json()).length, 5);
+  });
   await t.test("report and analysis allowances follow the signed-in customer across sessions", async () => {
     const geo = (action, body, cookie) => send(product.origin + "/api/geo/" + action, body, cookie);
     const brand = { name: "样本", categories: ["测试"], sources: [], competitors: [], region: "上海" };

@@ -1,5 +1,6 @@
 "use client";
 
+import { productFetch } from "@/lib/business/client";
 import { useState } from "react";
 
 interface CommunityTopic {
@@ -26,7 +27,7 @@ export function CommunityQuestions({ keywords, onSelect }: Props) {
     setReading(true);
     setError("");
     try {
-      const response = await fetch("/api/geo/community-questions?topic=" + id);
+      const response = await productFetch("/api/geo/community-questions?topic=" + id);
       const original = await response.json();
       if (!response.ok) throw new Error(original.error || "读取原帖失败");
       onSelect(searched, original);
@@ -45,7 +46,7 @@ export function CommunityQuestions({ keywords, onSelect }: Props) {
     setTopics([]);
     setError("");
     try {
-      const response = await fetch("/api/geo/community-questions?keyword=" + encodeURIComponent(query));
+      const response = await productFetch("/api/geo/community-questions?keyword=" + encodeURIComponent(query));
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "暂时无法检索");
       setTopics(data.topics);

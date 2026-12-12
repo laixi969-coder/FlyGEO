@@ -60,16 +60,14 @@ export function runMigration(source: LegacySnapshot, commit: boolean) {
     }
     for (const t of compare(accounts, customers(), (r) => r.id)) storeCustomer(t);
     const incoming = compare(source.billing, bills(), billingKey);
-    if (incoming.length) writeBills(incoming, undefined, "9999-12-31");
+    if (incoming.length) writeBills(incoming);
     for (const b of source.billing) {
       if (b.kind === "payment") stats.paymentsCents += b.cents;
       if (b.kind === "refund") stats.refundsCents += b.cents;
       if (b.kind === "expense") stats.expensesCents += b.cents;
       if (b.kind === "renewal") stats.renewals++;
     }
-    const ids = new Set(customers().map((r) => r.id));
     for (const r of compare(source.usage, rows<UsageReceipt>("SELECT data FROM usage"), (r) => r.id)) {
-      if (r.tenantId && !ids.has(r.tenantId)) throw new BusinessError("回执关联的客户不存在：" + r.id);
       recordReceipt(r);
     }
     for (const r of source.usage) stats.calls += r.items.length;

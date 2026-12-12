@@ -1,5 +1,6 @@
 "use client";
 
+import { productFetch } from "@/lib/business/client";
 import { readUsageJson } from "@/lib/geo/usageLedger";
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, Database, Loader2, PlugZap, XCircle } from "lucide-react";
@@ -34,7 +35,7 @@ export function Api5118ConfigCard({
   const [testSeed, setTestSeed] = useState("咖啡机");
 
   useEffect(() => {
-    fetch("/api/geo/env-status")
+    productFetch("/api/geo/env-status")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d && typeof d.api5118EnvConfigured === "boolean") {
@@ -62,7 +63,7 @@ export function Api5118ConfigCard({
     setTesting(true);
     setTestResult(null);
     try {
-      const res = await fetch("/api/geo/keyword-mining", {
+      const res = await productFetch("/api/geo/keyword-mining", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

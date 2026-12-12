@@ -109,3 +109,31 @@ test("billing CSV survives quoted multiline text, formula-safe identifiers, dupl
   assert.throws(() => parseBillingCsv(csv.replace("流水号或合同号", "客户编号"), customers));
   assert.throws(() => parseBillingCsv(exportBillingCsv([], customers), customers));
 });
+
+test("same-number payments remain independent across tenants and stale imports cannot replace renewal notes", () => {
+  const other = { ...payment, tenantId: "b", cents: 1000 };
+  const rows = [payment, other, refund, { ...refund, tenantId: "b", cents: 1000 }];
+  const totals = customerBillingTotals(prepareBillingChange([], rows, ids, today).changes, payment.date, today);
+  assert.equal(totals.get("a")!.refunds, 2000);
+  assert.equal(totals.get("b")!.refunds, 1000);
+  assert.throws(() => prepareBillingChange([payment, other], [{ ...refund, tenantId: "b" }], ids, today));
+  const pending = { ...renewal, paymentRef: "", note: "updated elsewhere" };
+  assert.throws(() => prepareBillingChange([payment, pending], [renewal], ids, today));
+  const linked = { ...renewal, note: pending.note };
+  assert.deepEqual(prepareBillingChange([payment, pending], [linked], ids, today).changes, [linked]);
+  for (const bad of [{ kind: ["expense"] }, { reference: "R-1 " }, { note: {} }, { paymentRef: 0 }]) {
+    assert.throws(() => prepareBillingChange([], [{ ...payment, ...bad } as BillingEntry], ids, today));
+  }
+});
+
+test("invalid historical API prices keep the customer's gross profit pending", () => {
+  const at = new Date(2026, 3, 3).getTime();
+  const item = { kind: "model" as const, provider: "p", model: "m", input: 20, output: 1 };
+  const receipts = [{ id: "r", tenantId: "a", at, feature: "probe", items: [item] }];
+  for (const input of [-1, NaN, Infinity, Number.MAX_VALUE]) {
+    const usage = summarizeUsage(receipts, { [rateKey(item)]: { input, output: 1 } }, [at]);
+    assert.equal(usage.total.priced, 0);
+    assert.equal(usage.total.cost, 0);
+    assert.equal(customerEconomics(undefined, usage, "a").profit, null);
+  }
+});

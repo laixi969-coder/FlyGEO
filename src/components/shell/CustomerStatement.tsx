@@ -13,15 +13,18 @@ type Account = {
   settings: Partial<
     Pick<GeoState, "pricingPlans" | "creditPacks" | "creditCosts" | "mediaChannels" | "inboxMessages" | "distributionGateways">
   >;
-  billing: BillingEntry[];
+  billing: Pick<BillingEntry, "kind" | "date" | "reference" | "cents" | "paymentRef">[];
+  usage?: { calls: number; probes: number; articles: number };
 };
-export async function syncAccount() {
-  const account = await api<Account>("/api/v1/customer/account");
+let latestRequest = 0;
+export async function syncAccount(includeUsage = false) {
+  const ticket = ++latestRequest;
+  const account = await api<Account>("/api/v1/customer/account" + (includeUsage ? "?includeUsage=1" : ""));
   if (account.id !== document.documentElement.dataset.customer) {
     location.reload();
     throw new Error("账户已切换。");
   }
-  useGeoStore.setState({
+  if (ticket === latestRequest) useGeoStore.setState({
     ...account.settings,
     currentPlanId: account.planId,
     currentUserCredits: account.credits,
@@ -29,17 +32,33 @@ export async function syncAccount() {
   });
   return account;
 }
-export function CustomerStatement() {
-  const [account, setAccount] = useState<Account>(),
-    [error, setError] = useState("");
+export function useAccountStatement() {
+  const [statement, setStatement] = useState<Account | "workspace" | "error">();
   useEffect(() => {
-    if (!document.documentElement.dataset.customer) return;
-    syncAccount()
-      .then(setAccount)
-      .catch((e) => setError(e.message));
+    if (!document.documentElement.dataset.customer) {
+      setStatement("workspace");
+      return;
+    }
+    let generation = 0;
+    const refresh = async () => {
+      const current = ++generation;
+      try {
+        const account = await syncAccount(true);
+        if (generation === current) setStatement(account);
+      } catch {
+        if (generation === current) setStatement("error");
+      }
+    };
+    void refresh();
+    window.addEventListener("focus", refresh);
+    return () => { generation++; window.removeEventListener("focus", refresh); };
   }, []);
+  return statement;
+}
+
+export function CustomerStatement({ account }: { account: Account }) {
+  const [error, setError] = useState("");
   if (error) return <p role="alert">{error}</p>;
-  if (!account) return null;
   return (
     <section className="fg-card space-y-3 p-5 text-sm">
       <header className="flex justify-between">

@@ -3,9 +3,9 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import type { AdminTenantRecord } from "@/types/geo";
-import { SUPER_ADMIN_EMAIL } from "@/data/pricing";
+import { DEFAULT_CREDIT_COSTS, SUPER_ADMIN_EMAIL } from "@/data/pricing";
 import { billingKey, calendarDate, prepareBillingChange, type BillingEntry } from "@/lib/geo/customerBilling";
-import type { UsageReceipt } from "@/lib/geo/apiUsage";
+import { validUsageRate, type UsageReceipt } from "@/lib/geo/apiUsage";
 
 export class BusinessError extends Error {
   constructor(
@@ -71,6 +71,16 @@ export function usageSince(since: number, id?: string) {
     ? rows<UsageReceipt>("SELECT data FROM usage WHERE at>=? ORDER BY at", since)
     : rows<UsageReceipt>("SELECT data FROM usage WHERE at>=? AND customer=? ORDER BY at", since, id);
 }
+export function customerUsageCounts(id: string) {
+  // A single probe request can contain many model calls. Count individual receipt items.
+  const counts = db().prepare(`
+    SELECT count(*) AS calls,
+      count(*) FILTER (WHERE json_extract(u.data, '$.feature')='probe' AND i.value->>'kind'='model') AS probes,
+      count(*) FILTER (WHERE json_extract(u.data, '$.feature')='content' AND i.value->>'kind'='model') AS articles
+    FROM usage u, json_each(u.data, '$.items') i
+    WHERE u.customer=? AND u.at BETWEEN 0 AND ?`).get(id, Date.now())!;
+  return { calls: Number(counts.calls), probes: Number(counts.probes), articles: Number(counts.articles) };
+}
 export function settings() {
   return Object.fromEntries(
     db()
@@ -84,6 +94,20 @@ export function readSetting<T>(key: string): T | undefined {
   return row ? JSON.parse(String(row.data)) : undefined;
 }
 export function writeSetting(key: string, value: unknown) {
+  if (key === "creditCosts") {
+    const costs = value as Record<string, number>;
+    if (!costs || Object.keys(DEFAULT_CREDIT_COSTS).some(k => !Number.isFinite(costs[k]) || costs[k] < 0))
+      throw new BusinessError("功能点数须为非负数。");
+  }
+  if (key === "apiUsageRates" && (!value || typeof value !== "object" || Array.isArray(value) ||
+    !Object.values(value).every(validUsageRate))) throw new BusinessError("API 参考单价须为非负数。");
+  if (key === "brandOwners") {
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw new BusinessError("品牌归属格式无效。");
+    const known = new Set(customers().map(t => t.id));
+    for (const owner of Object.values(value)) {
+      if (typeof owner !== "string" || !known.has(owner)) throw new BusinessError("品牌关联的客户不存在。");
+    }
+  }
   db()
     .prepare("INSERT INTO settings VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data")
     .run(key, JSON.stringify(value));
@@ -91,6 +115,7 @@ export function writeSetting(key: string, value: unknown) {
 export function storeCustomer(t: AdminTenantRecord) {
   if (
     !t ||
+    typeof t.id !== "string" ||
     !/^[\w-]{1,180}$/.test(t.id) ||
     t.id === "staff" ||
     typeof t.email !== "string" ||
@@ -116,10 +141,10 @@ export function storeCustomer(t: AdminTenantRecord) {
     .run(t.id, t.email, JSON.stringify(t));
   if (t.status === "suspended") revoke(t.id);
 }
-export function writeBills(incoming: BillingEntry[], original?: BillingEntry, today = calendarDate()) {
+export function writeBills(incoming: BillingEntry[], original?: BillingEntry) {
   if (!Array.isArray(incoming) || !incoming.length) throw new BusinessError("请选择账务记录。");
   const known = new Set(customers().map((t) => t.id));
-  const change = prepareBillingChange(bills(), incoming, known, today, original);
+  const change = prepareBillingChange(bills(), incoming, known, calendarDate(), original);
   if (original && change.changes.length && billingKey(original) !== billingKey(incoming[0]))
     db().prepare("DELETE FROM billing WHERE id=?").run(billingKey(original));
   const put = db().prepare("INSERT OR REPLACE INTO billing VALUES(?,?,?)");
@@ -128,10 +153,10 @@ export function writeBills(incoming: BillingEntry[], original?: BillingEntry, to
 }
 export function recordReceipt(r: UsageReceipt) {
   if (
-    !r?.id ||
+    typeof r?.id !== "string" || !r.id.trim() ||
     !Number.isSafeInteger(r.at) ||
-    r.at < 0 ||
-    typeof r.feature !== "string" ||
+    r.at < 0 || !Number.isFinite(new Date(r.at).getTime()) ||
+    typeof r.feature !== "string" || !r.feature.trim() ||
     !Array.isArray(r.items) ||
     !r.items.length ||
     r.items.some(
@@ -144,9 +169,14 @@ export function recordReceipt(r: UsageReceipt) {
     )
   )
     throw new BusinessError("用量回执格式无效。");
-  db()
-    .prepare("INSERT INTO usage VALUES(?,?,?,?)")
-    .run(r.id, r.tenantId ?? null, r.at, JSON.stringify(r));
+  if (r.tenantId != null && typeof r.tenantId !== "string") throw new BusinessError("回执客户编号格式无效。");
+  // Old ledgers also used an empty string for unassigned calls.
+  const owner = r.tenantId || null;
+  const written = db().prepare(`
+    INSERT INTO usage (id, customer, at, data)
+    SELECT ?, ?, ?, ? WHERE ? IS NULL OR EXISTS (SELECT 1 FROM customers WHERE id=?)
+  `).run(r.id, owner, r.at, JSON.stringify(r), owner, owner);
+  if (!written.changes) throw new BusinessError("回执关联的客户不存在：" + r.id);
 }
 export const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 export function secretEqual(a: string, b: string) {
