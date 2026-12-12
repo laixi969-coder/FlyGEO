@@ -72,6 +72,9 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
   const productVars = {
     FLYGEO_BUSINESS_DB: join(dir, "business.sqlite"),
     FLYGEO_ACCESS_MODE: "customers",
+    FLYGEO_RETEST_ENABLED: "1",
+    FLYGEO_RETEST_DAILY_SAMPLES: "100",
+    DEEPSEEK_API_KEY: "fixture",
     FLYGEO_ADMIN_BRIDGE_KEY: bridge,
     FLYGEO_ADMIN_PASSWORD: password,
     FLYGEO_REPORT_DIR: join(dir, "reports"),
@@ -267,6 +270,33 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
       assert.equal(identity.maxPairs, pairs);
     }
   });
+  const plans = (cookie, body) => send(product.origin + "/api/geo/retests?brand=fixture", body, cookie);
+  const spec = {
+    brand: { id: "fixture", name: "青岚", aliases: [], competitors: [], market: "domestic" },
+    article: {
+      id: "art",
+      brandId: "fixture",
+      title: "测试",
+      targetPrompt: "咖啡机怎么选？",
+      platform: "知乎深度评测",
+      publishedUrl: "https://news.example/a",
+      linkRecordedAt: new Date().toISOString(),
+      providerMode: "live",
+    },
+    targets: [{ id: "deepseek", model: "deepseek-flash" }],
+    samples: 1,
+    days: [3, 7, 14, 30],
+    baseline: [],
+  };
+  assert.equal((await plans()).status, 401);
+  const created = await plans(ca, { brand: "fixture", action: "create", input: spec });
+  assert.equal(created.status, 200);
+  const plan = (await created.json()).plans[0];
+  assert.equal(plan.runs.length, 4);
+  assert.deepEqual((await (await plans(cb)).json()).plans, []);
+  assert.equal((await plans(cb, { brand: "fixture", action: "cancel", plan: plan.id })).status, 404);
+  assert.equal((await plans(ca, { brand: "fixture", action: "disable" })).status, 200);
+  assert.equal((await (await plans(cb)).json()).policy.enabled, true);
   const initialPid = product.child.pid;
   await office.stop();
   assert.equal((await client("account", undefined, ca)).status, 200);
@@ -289,7 +319,32 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
   );
   assert.equal((await client("account", undefined, cb)).status, 401);
   await product.stop();
-  product = await launch(appScript, productPort, productVars);
+  // Simulate downtime, a lost in-flight request and removal of the server key.
+  // No retest HTTP requests drive recovery. Only inspect the database until the worker wakes.
+  const sql = new (require("node:sqlite").DatabaseSync)(productVars.FLYGEO_BUSINESS_DB);
+  try {
+    sql
+      .prepare("UPDATE retest_runs SET state='running', started=1, reserved=1 WHERE plan=? AND day=3")
+      .run(plan.id);
+    sql.prepare("UPDATE retest_runs SET due=1,deadline=2 WHERE plan=? AND day=7").run(plan.id);
+    sql.prepare("UPDATE retest_runs SET due=2 WHERE plan=? AND day=14").run(plan.id);
+    product = await launch(appScript, productPort, { ...productVars, DEEPSEEK_API_KEY: "" });
+    for (let i = 0; i < 100; i++) {
+      if (sql.prepare("SELECT state FROM retest_plans WHERE id=?").get(plan.id).state === "paused") break;
+      await delay(80);
+    }
+    const info = await (await plans(ca)).json();
+    assert.equal(info.policy.enabled, false);
+    assert.equal(info.plans[0].state, "paused");
+    assert.deepEqual(
+      info.plans[0].runs.map((r) => r.state),
+      ["unknown", "missed", "pending", "pending"],
+    );
+    assert.equal((await plans(ca, { brand: "fixture", action: "resume", plan: plan.id })).status, 400);
+    assert.equal((await plans(ca, { brand: "fixture", action: "cancel", plan: plan.id })).status, 200);
+  } finally {
+    sql.close();
+  }
   assert.equal((await (await client("account", undefined, ca)).json()).credits, 50);
   assert.equal((await (await client("account", undefined, ca)).json()).instantReportUsedCount, 1);
   assert.equal((await admin("state", undefined, staff)).status, 200);

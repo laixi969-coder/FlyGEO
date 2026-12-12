@@ -1,6 +1,5 @@
 import { productAccess, recheckSession } from "@/lib/business/access";
-import { customer, readSetting } from "@/lib/business/database";
-import { withUsageReceipt } from "./usageReceipt";
+import { workspaceUsageOwner, withUsageReceipt } from "./usageReceipt";
 import { BodyTooLarge, readBodyBytes } from "./boundedBody";
 import { requestError } from "./workspaceAccess";
 
@@ -30,9 +29,7 @@ export function workspacePost(handler: Handler, options?: { upload: true }): Rou
       const expired = recheckSession(req, session);
       if (expired) return expired;
       const brandId = req.headers.get("x-flygeo-brand");
-      const owners = session.role === "workspace" && brandId ? readSetting<Record<string, string>>("brandOwners") : undefined;
-      const owner = owners && brandId && Object.hasOwn(owners, brandId) ? owners[brandId] : undefined;
-      const tenantId = session.customerId ?? (typeof owner === "string" && customer(owner)?.status === "active" ? owner : undefined);
+      const tenantId = session.role === "workspace" ? workspaceUsageOwner(brandId) : session.customerId;
       const bounded = new Request(req.url, { method: req.method, headers: req.headers, signal: req.signal, body });
       const response = await withUsageReceipt(bounded, request => handler(request, session.customerId), tenantId);
       response.headers.set("Cache-Control", "private, no-store");

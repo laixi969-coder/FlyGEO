@@ -5,7 +5,10 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { diagnoseQuestions, stages } from "@/lib/geo/opportunities";
 import { checkpoints } from "@/lib/geo/verification";
-import { getBrandMeasurements } from "@/lib/geo/measurements";
+import { useRetests } from "@/lib/geo/retestClient";
+import { applyLearning, learnChannels } from "@/lib/geo/strategy";
+import { StrategyPanel } from "./StrategyPanel";
+import { DEMO_BRAND_ID, getBrandMeasurements } from "@/lib/geo/measurements";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { BrandProfile } from "@/types/geo";
 
@@ -16,7 +19,12 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
   const [stage, setStage] = useState("全部阶段");
   const [limit, setLimit] = useState(10);
   const rows = useMemo(() => getBrandMeasurements(probes, brand.id), [brand.id, probes]);
-  const diagnostics = useMemo(() => diagnoseQuestions(brand, prompts, rows), [brand, prompts, rows]);
+  const manager = useRetests(brand.id);
+  const model = useMemo(() => manager.data && !manager.error && brand.id !== DEMO_BRAND_ID
+    ? learnChannels(brand.id, articles, manager.data.signals, manager.data.policy) : [],
+    [brand.id, articles, manager.data, manager.error]);
+  const diagnostics = useMemo(() => applyLearning(diagnoseQuestions(brand, prompts, rows), model),
+    [brand, prompts, rows, model]);
   const needs = diagnostics.filter((d) => d.issues.length);
   const available = needs.filter(
     (d) => !actionItems.some((a) => a.brandId === brand.id && a.promptText === d.prompt.text),
@@ -67,6 +75,8 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
           </div>
         ))}
       </div>
+      {brand.id !== DEMO_BRAND_ID && <StrategyPanel manager={manager} model={model}
+        supported={needs.filter(d => d.chosen).length} />}
       <div className="my-4 bg-[var(--panel-2)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-medium">本周建议 · {plan.length} 项可加入排期</h3>
@@ -80,7 +90,7 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
         </div>
         <p className="mt-1 leading-5 text-[var(--ink-2)]">
           {plan.length
-            ? "按风险、人工核验、自然发现、原话来源数和弱势样本数排序，优先处理前 5 项。"
+            ? "优先处理风险与自然发现问题。同等条件下参考复测表现、原话来源和弱势样本，最多列出 5 项。"
             : needs.length
               ? "现有缺口均已排期，请推进稿件或复测。"
               : "暂无可排期的缺口，可补充真实问句和实测。"}
@@ -92,7 +102,7 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
           <ol className="mt-2 list-inside list-decimal space-y-1 break-words">
             {plan.map((d) => (
               <li key={d.prompt.id}>
-                {d.prompt.text} <span className="text-[var(--ink-3)]">{d.labels.join(" / ")}</span>
+                {d.prompt.text} <span className="text-[var(--ink-3)]">{d.labels.join(" / ")} · {d.action.recommendedChannel}{d.chosen && "（复测支持）"}</span>
               </li>
             ))}
           </ol>

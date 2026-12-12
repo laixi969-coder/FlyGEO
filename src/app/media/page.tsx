@@ -1,5 +1,6 @@
 "use client";
 
+import { checkPlanBeforeEdit } from "@/lib/geo/retestClient";
 import { productFetch } from "@/lib/business/client";
 import { safeLink } from "@/lib/geo/sourceLinks";
 import React, { useMemo, useState } from "react";
@@ -191,7 +192,12 @@ export default function MediaDistributionPage() {
       });
 
       if (publishedUrl && art) {
-        updateArticle(art.id, { publishedUrl, status: "published" });
+        try {
+          if (art.publishedUrl !== publishedUrl) await checkPlanBeforeEdit(art);
+          updateArticle(art.id, { publishedUrl, status: "published" });
+        } catch (e) {
+          dispatchNote += "。新链接已保存在订单中，稿件链接未更新。" + (e as Error).message;
+        }
       }
 
       setDispatchMsg(dispatchNote);
@@ -458,9 +464,14 @@ export default function MediaDistributionPage() {
                         />
                         <button
                           type="button"
-                          onClick={() => {
+                          onClick={async () => {
                             const url = (urlInputs[ord.id] || "").trim();
                             if (!url) return;
+                            const article = brandArticles.find(a => a.id === ord.articleId);
+                            if (article && url !== article.publishedUrl) {
+                              try { await checkPlanBeforeEdit(article); }
+                              catch (e) { setDispatchMsg((e as Error).message); return; }
+                            }
                             updateMediaOrder(ord.id, { publishedUrl: url, status: "published" });
                             if (ord.articleId) {
                               updateArticle(ord.articleId, { publishedUrl: url, status: "published" });

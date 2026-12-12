@@ -1,7 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { recordReceipt } from "@/lib/business/database";
+import { customer, readSetting, recordReceipt } from "@/lib/business/database";
 import { randomUUID } from "node:crypto";
 import type { UsageItem, UsageReceipt } from "@/lib/geo/apiUsage";
+
+export function workspaceUsageOwner(brandId: string | null) {
+  const owners = brandId ? readSetting<Record<string, string>>("brandOwners") : undefined;
+  const owner = owners && brandId && Object.hasOwn(owners, brandId) ? owners[brandId] : undefined;
+  return typeof owner === "string" && customer(owner)?.status === "active" ? owner : undefined;
+}
 
 const active = new AsyncLocalStorage<UsageItem[]>();
 function tokenCount(value: unknown) {

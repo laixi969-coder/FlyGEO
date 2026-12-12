@@ -1,5 +1,6 @@
 "use client";
 
+import { checkPlanBeforeEdit } from "@/lib/geo/retestClient";
 import { confirmedCitation, pageKey } from "@/lib/geo/verification";
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import { scriptSafeJson } from "@/lib/geo/exportText";
@@ -281,8 +282,10 @@ function ContentStudioInner() {
                     </div>
                     <button
                       type="button"
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         e.stopPropagation();
+                        try { await checkPlanBeforeEdit(art); }
+                        catch (e) { setErrorMsg((e as Error).message); return; }
                         deleteArticle(art.id);
                       }}
                       className="text-[var(--ink-3)] hover:text-[var(--down)]"
@@ -514,10 +517,14 @@ function ContentStudioInner() {
                       className="h-9 flex-1 rounded-lg border border-[var(--border-strong)] bg-white px-3 font-mono text-xs outline-none focus:border-[var(--accent)]"
                     />
                     <button
-                      onClick={() => {
+                      onClick={async () => {
                         if (backfillUrl.trim() && !pageKey(backfillUrl.trim())) {
                           setErrorMsg("请填写有效的 HTTP 或 HTTPS 发布链接");
                           return;
+                        }
+                        if (backfillUrl.trim() !== activeArticle.publishedUrl) {
+                          try { await checkPlanBeforeEdit(activeArticle); }
+                          catch (e) { setErrorMsg((e as Error).message); return; }
                         }
                         setErrorMsg(null);
                         updateArticle(activeArticle.id, {

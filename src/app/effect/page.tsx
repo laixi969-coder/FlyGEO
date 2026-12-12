@@ -8,7 +8,8 @@ import { GeoShell } from "@/components/shell/GeoShell";
 import { MarketingReportCenter } from "@/components/effect/MarketingReportCenter";
 import { ClientReportLink } from "@/components/effect/ClientReportLink";
 import { AiReferralAnalyticsCard } from "@/components/effect/AiReferralAnalyticsCard";
-import { CheckpointWatch } from "@/components/effect/CheckpointWatch";
+import { ServerRetests, PlanToggle } from "@/components/effect/ServerRetests";
+import { useRetests, matchesPlan } from "@/lib/geo/retestClient";
 import { VerificationEvidence } from "@/components/effect/VerificationEvidence";
 import { checkpoints, comparisonIssue, confirmedCitation, pageKey, roundsByTime, verifyArticle } from "@/lib/geo/verification";
 import { getBrandMeasurements } from "@/lib/geo/measurements";
@@ -49,6 +50,7 @@ export default function EffectPage() {
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const manager = useRetests(brand?.id ?? "workspace");
   const running = React.useRef(false);
   const [now,setNow] = useState(Date.now);
   const [samples,setSamples] = useState(1);
@@ -99,6 +101,9 @@ export default function EffectPage() {
 
   const handleVerifyArticle = async (art: GeoArticle) => {
     if (!brand || verifyingId || running.current) return;
+    const scheduled = manager.data?.plans.find(p => p.state === "active" && matchesPlan(art, p));
+    if (scheduled?.runs.some(r => r.state === "pending" && r.due <= Date.now()) &&
+        !confirm("本篇有已到期的服务器任务。手动复测会额外调用模型，不会取消自动复测。继续吗？")) return;
     running.current = true;
     setVerifyingId(art.id);
     setErrorMsg(null);
@@ -147,7 +152,7 @@ export default function EffectPage() {
     }
   };
 
-  if (!brand) return null;
+  if (!brand) return <GeoShell><ServerRetests manager={manager} /></GeoShell>;
 
   return (
     <GeoShell>
@@ -287,6 +292,8 @@ export default function EffectPage() {
           </section>
         </div>
 
+        <ServerRetests key={brand.id} manager={manager} />
+
         {/* Per-Article Citation Verification Table */}
         <section className="fg-card p-5">
           <div className="flex items-center justify-between">
@@ -349,7 +356,7 @@ export default function EffectPage() {
 
                       <button
                         onClick={() => handleVerifyArticle(art)}
-                        disabled={Boolean(verifyingId)}
+                        disabled={Boolean(verifyingId) || manager.data?.plans.some(p => matchesPlan(art, p) && p.runs.some(r => r.state === "running"))}
                         className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-40"
                       >
                         {verifyingId === art.id ? (
@@ -362,17 +369,13 @@ export default function EffectPage() {
                     </div>
 
                     <VerificationEvidence article={art} probes={brandProbes} now={now} />
-                    {art.providerMode === "live" && art.linkRecordedAt && art.publishedUrl && pageKey(art.publishedUrl) && (
-                      <CheckpointWatch
-                        key={JSON.stringify([brand.id,art.id,art.linkRecordedAt,art.publishedUrl,art.targetPrompt,samples,targetEngines.map(e=>[e.id,e.model,e.retrievalMode])])}
-                        article={art} now={now} busy={Boolean(verifyingId)}
-                        requestCount={targetEngines.length*samples} onRun={()=>{
-                          if (running.current) return false;
-                          void handleVerifyArticle(art);
-                          return true;
-                        }}
-                      />
-                    )}
+                    <PlanToggle brand={brand} article={art} targets={targetEngines}
+                      samples={samples} manager={manager} now={now} busyManual={Boolean(verifyingId)}
+                      onManual={() => {
+                        if (running.current) return false;
+                        void handleVerifyArticle(art);
+                        return true;
+                      }} />
                   </div>
                 );
               })

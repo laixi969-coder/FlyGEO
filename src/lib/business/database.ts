@@ -33,6 +33,21 @@ export function db() {
     CREATE INDEX IF NOT EXISTS usage_customer_date ON usage(customer,at);
     CREATE TABLE IF NOT EXISTS instant_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, customer TEXT NOT NULL, reserved_until INTEGER);
     CREATE INDEX IF NOT EXISTS instant_reports_customer ON instant_reports(customer,reserved_until);
+    CREATE TABLE IF NOT EXISTS retest_plans (
+      id TEXT PRIMARY KEY, owner TEXT NOT NULL, brand TEXT NOT NULL, article TEXT NOT NULL,
+      state TEXT NOT NULL, snapshot TEXT NOT NULL, created INTEGER NOT NULL, message TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS retest_account ON retest_plans(owner,brand,article);
+    CREATE TABLE IF NOT EXISTS retest_runs (
+      plan TEXT NOT NULL, day INTEGER NOT NULL, due INTEGER NOT NULL, deadline INTEGER,
+      state TEXT NOT NULL, started INTEGER, finished INTEGER, reserved INTEGER NOT NULL DEFAULT 0,
+      message TEXT NOT NULL DEFAULT '', round_id TEXT, result TEXT, signal TEXT, PRIMARY KEY(plan,day)
+    );
+    CREATE INDEX IF NOT EXISTS retest_due ON retest_runs(state,due);
+    CREATE TABLE IF NOT EXISTS strategy_settings (
+      owner TEXT NOT NULL, brand TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+      since INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(owner,brand)
+    );
     CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS attempts (account TEXT PRIMARY KEY, failures INTEGER NOT NULL, until INTEGER NOT NULL);`);
   connection = sql;

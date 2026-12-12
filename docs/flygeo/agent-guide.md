@@ -31,7 +31,10 @@
 ### GEO 优化改动入口
 
 - [诊断与信源聚合](../../src/lib/geo/opportunities.ts) → [行动中心](../../src/components/actions/RecommendationGaps.tsx) 和 [来源明细](../../src/components/actions/SourceTrail.tsx)。新增决策阶段或主题后检查来源去重与待测分流。
-- [复测判定](../../src/lib/geo/verification.ts) → [证据展示](../../src/components/effect/VerificationEvidence.tsx) 和 [前台复测](../../src/components/effect/CheckpointWatch.tsx)。改变 URL 规则要升级证据版本，保留旧记录的解释。
+- [复测判定](../../src/lib/geo/verification.ts) → [证据展示](../../src/components/effect/VerificationEvidence.tsx) 、[服务器计划](../../src/components/effect/ServerRetests.tsx) 和 [前台回退](../../src/components/effect/CheckpointWatch.tsx)。改变 URL 规则要升级证据版本，保留旧记录的解释。
+- [调度入口](../../src/instrumentation.ts) → [领取与执行](../../src/lib/server/retestWorker.ts) → [共享探测逻辑](../../src/lib/server/probe.ts)。只在产品 Node 进程启动。空闲每 30 秒检查，有积压时完成一轮再取下一轮。相同 SQLite 文件上的进程通过事务互斥领取。不要用多份数据库副本同时执行同一计划。
+- [计划 API](../../src/app/api/geo/retests/route.ts) 从会话确定账户。[计划校验](../../src/lib/business/retests.ts) 只接受预设目标，按登记版本幂等。[客户端](../../src/lib/geo/retestClient.ts) 轮询元数据，缺失的轮次再取原文。保留 `retest_plans`、`retest_runs`、`strategy_settings` 三表。回退前停用调度并备份数据库，禁止将运行中或待核节点直接改回待执行。
+- [学习规则](../../src/lib/geo/strategy.ts) → [策略面板](../../src/components/actions/StrategyPanel.tsx)。服务端保存复测反馈，本地计算渠道选择与排序。改变单页评分公式时同步考虑已存 `signal`，避免混用新旧权重。手动复测只从当前工作区读取。
 - [专项用例](../../tests/geo-optimization.test.ts) 可用 `./node_modules/.bin/tsx --test tests/geo-optimization.test.ts` 单独执行。路由测试使用模拟响应，不能用实际 API 密钥替换。
 
 ## 3. 合成回归样例
@@ -69,7 +72,7 @@ console.log(f.caseId, "PASS")
 
 ## 4. 需要覆盖的场景
 
-下表为回归设计，含待实施的预期。GEO-07、08 为未交付的升级预期，GEO-09 已有专项测试。
+下表为回归设计，含待实施的预期。GEO-07、08 为未交付的升级预期，GEO-09 至 11 已有专项测试。
 
 | 用例 | 输入与操作 | 期望 |
 | --- | --- | --- |
@@ -82,6 +85,8 @@ console.log(f.caseId, "PASS")
 | GEO-07 · UP-01 | 合成品牌内填虚构机器人 URL，导出并恢复旧版备份 | 按 UP-01 断言敏感字段未导出、未恢复、未触发任何发送 |
 | GEO-08 · UP-02 | 两品牌 50 + 2,000 条，刷新并重复导入同轮次 | 原样本可回读，无跨品牌挤占，无重复计数。2,001 条的单轮 API 请求仍应在调度前拒绝 |
 | GEO-09 · UP-03 | 目标页、同域异页、正文链接、仅排名提升、两轮同数量但缺不同题 | 只有服务商确切引用同页可标同页引用。缺失集合不同不能宣布可比提升 |
+| GEO-10 · FG-17 / UP-08 | [调度单测](../../tests/retest-scheduler.test.ts) 同账户并发领取、换日、部分失败。另用 [产品集成测试](../../tests/business.integration.cjs) 在进程停止后准备中断、错过和密钥移除场景 | 单轮仅一份回执，跨账户读写失败。无网页驱动也能在重启后标记待核、错过和暂停 |
+| GEO-11 · FG-13 | [策略单测](../../tests/strategy.test.ts) 同阶段同渠道两个不同页面获得同页引用，再重复导入、关闭或重置学习 | 得分 0.50，可替换零分渠道。重复不增权，纠偏不降级，关闭后恢复原顺序 |
 
 ## 5. 验证与交接
 

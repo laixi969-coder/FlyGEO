@@ -43,14 +43,37 @@ function matchPage(target: string | undefined, row: ProbeResult): { kind: Citati
   return { kind: "none" };
 }
 
-const rate = (rows: ProbeResult[]) => Math.round((100 * rows.filter((p) => p.mentioned).length) / rows.length);
-function best(rows: ProbeResult[]) {
+// Server schedules keep the comparison fields of nonempty answers, never their text.
+export type BaselineSample = Pick<
+  ProbeResult,
+  | "brandId"
+  | "promptText"
+  | "providerMode"
+  | "observationChannel"
+  | "roundId"
+  | "createdAt"
+  | "engineId"
+  | "model"
+  | "promptProtocol"
+  | "protocolHash"
+  | "plannedSamples"
+  | "plannedPerPrompt"
+  | "retrievalMode"
+  | "searchEvidence"
+  | "sampleIndex"
+  | "mentioned"
+  | "rank"
+> &
+  ({ answerText: string } | { metadataOnly: true });
+const hasAnswer = (p: BaselineSample) => ("metadataOnly" in p ? p.metadataOnly : !!p.answerText.trim());
+const rate = (rows: BaselineSample[]) => Math.round((100 * rows.filter((p) => p.mentioned).length) / rows.length);
+function best(rows: BaselineSample[]) {
   const ranks = rows.flatMap((p) => (p.mentioned && p.rank !== null ? [p.rank] : []));
   return ranks.length ? Math.min(...ranks) : null;
 }
 
-export function roundsByTime(rows: ProbeResult[]) {
-  const groups = new Map<string, ProbeResult[]>();
+export function roundsByTime<T extends BaselineSample>(rows: T[]) {
+  const groups = new Map<string, T[]>();
   for (const p of rows) {
     if (!p.roundId) continue;
     if (!groups.has(p.roundId)) groups.set(p.roundId, []);
@@ -68,11 +91,11 @@ export function roundsByTime(rows: ProbeResult[]) {
     .sort((a, b) => b.latestAt - a.latestAt);
 }
 
-export function comparisonIssue(before: ProbeResult[], after: ProbeResult[], singlePrompt = false) {
+export function comparisonIssue(before: BaselineSample[], after: ProbeResult[], singlePrompt = false) {
   if (!before.length || !after.length) return "缺少基线或复测样本";
   const hash = singlePrompt ? "promptProtocol" : "protocolHash";
   const count = singlePrompt ? "plannedPerPrompt" : "plannedSamples";
-  const signature = (p: ProbeResult) =>
+  const signature = (p: BaselineSample) =>
     JSON.stringify([
       p.brandId,
       p.promptText,
@@ -89,7 +112,7 @@ export function comparisonIssue(before: ProbeResult[], after: ProbeResult[], sin
       return "条件指纹缺失或轮次不一致";
     if (batch.some((p) => !p[count])) return "旧轮次缺少计划样本数";
     if (
-      batch.some((p) => p[count] !== batch.length || !p.sampleIndex || !p.answerText.trim()) ||
+      batch.some((p) => p[count] !== batch.length || !p.sampleIndex || !hasAnswer(p)) ||
       new Set(batch.map(signature)).size !== batch.length
     )
       return "样本缺失或重复";
@@ -101,17 +124,17 @@ export function comparisonIssue(before: ProbeResult[], after: ProbeResult[], sin
 }
 
 export function verifyArticle(
-  article: GeoArticle,
-  history: ProbeResult[],
+  article: Pick<GeoArticle, "brandId" | "publishedUrl" | "linkRecordedAt" | "targetPrompt">,
+  history: BaselineSample[],
   results: ProbeResult[],
   failed = 0,
 ): ArticleVerification {
-  const matches = (p: ProbeResult) =>
+  const matches = (p: BaselineSample) =>
     p.brandId === article.brandId &&
     p.promptText === article.targetPrompt &&
     p.providerMode === "live" &&
     p.observationChannel === "api" &&
-    !!p.answerText.trim();
+    hasAnswer(p);
   const rows = results.filter(matches);
   if (!rows.length) throw new Error("未取得对应问句的实测回答");
   const targetUrl = article.publishedUrl?.trim() || "";
@@ -163,7 +186,7 @@ export function verifyArticle(
   };
 }
 
-export function confirmedCitation(a: GeoArticle) {
+export function confirmedCitation<T extends Pick<GeoArticle, "verification" | "publishedUrl">>(a: T) {
   const e = a.verification?.evidence;
   return Boolean(
     a.publishedUrl &&
@@ -176,11 +199,13 @@ export function confirmedCitation(a: GeoArticle) {
   );
 }
 
+export const RETEST_DAYS = [3, 7, 14, 30];
+
 export function checkpoints(a: GeoArticle, now: number) {
   const start = Date.parse(a.linkRecordedAt || "");
   if (!Number.isFinite(start) || !a.publishedUrl) return [];
   const history = [...(a.verificationHistory ?? []), a.verification];
-  const days = [3, 7, 14, 30];
+  const days = RETEST_DAYS;
   return days.map((day, index) => {
     const at = start + day * 86400000;
     const end = start + (days[index + 1] ?? Infinity) * 86400000;
