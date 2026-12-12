@@ -1,3 +1,4 @@
+import { PUBLISH_PORTALS } from "@/data/mediaChannels";
 import { scriptSafeJson } from "@/lib/geo/exportText";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
@@ -97,6 +98,7 @@ async function handlePost(req: Request) {
       return NextResponse.json({ error: "缺少品牌信息或目标问句" }, { status: 400 });
     }
 
+    const format = PUBLISH_PORTALS.find(p => p.platform === platform)?.formatTip;
     const faqs = getBrandFaqs(brand);
     const faqText = faqs.map(({ question, answer }) => `### ${question}\n${answer}`).join("\n\n");
     const isFaqPage = platform === "官网 FAQ + JSON-LD Schema";
@@ -143,6 +145,7 @@ async function handlePost(req: Request) {
 - 品类词：${brand.categories.join("、")}
 - 业务简介：${brand.summary}
 - 主要竞品：${brand.competitors.join("、")}`,
+        format ? "渠道格式参考：" + format + "。不得编造用户体验、客户评价、比较结果或测试数据。" : "",
         factCardBlock,
         archiveBlock ? `【品牌知识库扩展素材（可择优引用）】\n${archiveBlock}` : "",
         "要求：首行输出 `# 标题`，正文包含结论前置摘要（TL;DR）、结构化对比维度或实测细节、适用与不适用边界；只引用资料中有依据的事实、数字和案例。缺少证据的实测、排名或市场比较请省略。遵守事实卡的禁用表达。",
@@ -193,6 +196,7 @@ async function handlePost(req: Request) {
       fc?.advantages && `## 已记录的优势\n${fc.advantages}`,
       fc?.suitableFor && `## 适用场景\n${fc.suitableFor}`,
       fc?.notSuitableFor && `## 适用边界\n${fc.notSuitableFor}`,
+      format && "编辑参考 · " + platform + " · " + format,
       numbers && `## 有出处的数据\n${numbers}`,
       faqText && `## 品牌档案问答\n\n${faqText}`,
       "编辑说明：本地草稿取自本工作区的品牌资料，公开使用前请核对出处。",

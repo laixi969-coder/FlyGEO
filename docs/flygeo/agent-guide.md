@@ -1,0 +1,107 @@
+# FlyGEO · Agent 接手指南
+
+与 [产品需求文档](../../PRD.md) 配套。初始基线 `3ca5f39`，本轮变更见 [专项验收](../../PRD.md#geo)。从仓库根目录执行下面的命令。使用 [合成样例](acceptance.json) 即可核对核心统计，无需客户数据、密钥或外部请求。
+
+## 1. 接到任务后
+
+1. 读用户任务、当前仓库指令与 [对应 FG 编号](../../PRD.md#requirements)。如果是升级，找到 [UP 条目](../../PRD.md#roadmap) 的验收和依赖。没有被选中的建议不随手实施。
+2. 用 `git status --short` 和 `git log -1 --oneline` 了解工作区。基线之后有变化时对照实现与测试，记录差异。区分现有行为、这次期望和仍待产品决定的政策。
+3. 先写出能区分新旧结果的输入和预期，找出页面、API、持久化、公开报表和账务中会受到影响的部分。用合成数据复现，避免发送真实发稿、机器人消息或计费请求。
+4. 改动后验证正常、空数据、部分失败、旧数据和账户隔离。交付时引用验收编号、测试结果、未验证项和回退方式。产品行为变化时同步修订 PRD。
+
+**可直接给 Agent 的任务示例**
+
+> 实现 PRD 的 UP-01，保留 FG-12、FG-25 的现有业务体验。先用虚构的机器人地址验证备份带出凭据的问题，再补安全导出、旧包恢复、损坏文件和正常往返测试。不要改变服务端账本、发送机器人消息或使用真实客户备份。同步备份界面提示与文档，汇报测试结果和兼容范围。
+
+## 2. 从需求找到代码
+
+| 范围 | 起点 | 继续追踪 |
+| --- | --- | --- |
+| FG-01、20、21 登录与客户资料 | [导航与工作区](../../src/components/shell/GeoShell.tsx) · [客户账单](../../src/components/shell/CustomerStatement.tsx) | [访问与账户复核](../../src/lib/business/access.ts) · [客户 API](../../src/app/api/v1/customer/%5Baction%5D/route.ts) · [请求封装](../../src/lib/business/client.ts) |
+| FG-02、03、25 品牌及备份 | [建档](../../src/app/new-brand/page.tsx) · [事实卡](../../src/app/library/page.tsx) · [模板](../../templates/FlyGEO-企业品牌GEO建档资料采集表.md) | [资料导入](../../src/app/api/geo/brand-intake/route.ts) · [状态与备份](../../src/store/useGeoStore.ts) · [备份按钮](../../src/components/modals/LlmHubModal.tsx) |
+| FG-04、07 模型和探测 | [引擎定义](../../src/data/engines.ts) · [监测页](../../src/app/probes/page.tsx) | [探测调度](../../src/app/api/geo/probe/route.ts) · [模型适配](../../src/lib/llm/adapter.ts) · [回执](../../src/lib/server/usageReceipt.ts) |
+| FG-05、06 关键词和问句 | [关键词雷达](../../src/app/keywords/page.tsx) · [用户原话](../../src/lib/geo/userQuestions.ts) | [拆词](../../src/lib/geo/keywordDecomposer.ts) · [批量导入与诊断](../../src/lib/geo/diagnostics.ts) |
+| FG-08 至 11 证据与分析 | [官网采样](../../src/lib/geo/webObservations.ts) · [七家覆盖](../../src/lib/geo/domesticCoverage.ts) · [原文分析](../../src/lib/geo/analyzeAnswer.ts) | [样本选择](../../src/lib/geo/measurements.ts) · [首页计算](../../src/app/page.tsx) · [竞品](../../src/app/competitors/page.tsx) · [信源](../../src/app/sources/page.tsx) |
+| FG-12 至 16 运营行动 | [口碑](../../src/app/reputation/page.tsx) · [行动](../../src/app/actions/page.tsx) · [工坊](../../src/app/content/page.tsx) · [技能](../../src/data/skills.ts) | [评论分析](../../src/app/api/geo/comment-audit/route.ts) · [媒体发稿](../../src/app/api/geo/publish-media/route.ts) · [达人](../../src/app/api/geo/dispatch-creator/route.ts) · [体检](../../src/app/api/geo/site-audit/route.ts) |
+| FG-17 至 19 复测与交付 | [效果页](../../src/app/effect/page.tsx) · [报告汇总](../../src/components/effect/MarketingReportCenter.tsx) · [引流](../../src/app/api/geo/referral/route.ts) | [公开字段](../../src/lib/geo/clientReport.ts) · [同步](../../src/lib/geo/syncClientReport.ts) · [版本](../../src/lib/geo/clientReportStore.ts) · [管理](../../src/app/api/client-reports/manage/route.ts) |
+| FG-22 至 25 商业后台 | [运营入口](../../apps/admin/app/admin/page.tsx) · [代理](../../apps/admin/lib/proxy.ts) · [业务 API](../../src/app/api/v1/office/%5Baction%5D/route.ts) | [数据库](../../src/lib/business/database.ts) · [权益](../../src/lib/business/entitlements.ts) · [账务](../../src/lib/geo/customerBilling.ts) · [迁移](../../src/lib/business/migration.ts) |
+
+**跨模块修改前**　先读 [数据类型](../../src/types/geo.ts)。同名术语可能有不同对象。行动状态为 `todo / writing / published / verified`，稿件状态为 `draft / published / rechecking / indexed`，媒体单为 `pending / submitted / published / cited`。这些是允许值，不能假设状态严格顺序或自动联动。当前工坊用 actionId 关联行动，用 articleId 打开指定稿件。不能仅用问句文字当作稿件唯一键。
+
+### GEO 优化改动入口
+
+- [诊断与信源聚合](../../src/lib/geo/opportunities.ts) → [行动中心](../../src/components/actions/RecommendationGaps.tsx) 和 [来源明细](../../src/components/actions/SourceTrail.tsx)。新增决策阶段或主题后检查来源去重与待测分流。
+- [复测判定](../../src/lib/geo/verification.ts) → [证据展示](../../src/components/effect/VerificationEvidence.tsx) 和 [前台复测](../../src/components/effect/CheckpointWatch.tsx)。改变 URL 规则要升级证据版本，保留旧记录的解释。
+- [专项用例](../../tests/geo-optimization.test.ts) 可用 `./node_modules/.bin/tsx --test tests/geo-optimization.test.ts` 单独执行。路由测试使用模拟响应，不能用实际 API 密钥替换。
+
+## 3. 合成回归样例
+
+`acceptance.json` 是测试向量，不能作为客户备份导入。全部名称、回答和链接均为虚构。样例中的 live 仅模拟不同分支。下列命令在已安装依赖的仓库根目录运行，直接调用当前解析、筛选和客户报表代码。
+
+```bash
+./node_modules/.bin/tsx -e '
+const assert = require("node:assert/strict")
+const f = require("./docs/flygeo/acceptance.json")
+const { analyzeProbeAnswer } = require("./src/lib/geo/analyzeAnswer")
+const { getBrandMeasurements, latestModelBatches } = require("./src/lib/geo/measurements")
+const { makeClientReport, coverageTotals } = require("./src/lib/geo/clientReport")
+const { brand, probes, prompts, expected } = f
+for (const row of probes) {
+  const actual = analyzeProbeAnswer(row.answerText, brand, row.providerCitations)
+  for (const key of Object.keys(actual)) assert.deepEqual(actual[key], row[key], row.id + "/" + key)
+}
+const ids = rows => rows.map(r => r.id).sort()
+const rows = getBrandMeasurements(probes, brand.id)
+assert.deepEqual(ids(rows), expected.measuredIds)
+const latest = latestModelBatches(rows)
+assert.deepEqual(ids(latest), expected.instant.ids)
+assert.equal(Math.round(100 * latest.filter(r => r.mentioned).length / latest.length), expected.instant.mentionRate)
+const report = makeClientReport(brand, prompts, probes)
+assert.deepEqual(coverageTotals(report.questions), expected.coverage)
+for (const field of ["total", "hits"]) {
+  assert.equal(report.activity.reduce((n, day) => n + day[field], 0), expected.monthly[field])
+}
+console.log(f.caseId, "PASS")
+'
+```
+
+该命令检查原文分析、样本筛选、最新批次、同月历史计数与覆盖。首页公式目前内嵌在页面，另按 [指标字典](../../PRD.md#metrics) 和 `expected.home` 核对。此例所有实测时间处于同一月内，不能替代跨月边界测试。
+
+## 4. 需要覆盖的场景
+
+下表为回归设计，含待实施的预期。GEO-07、08 为未交付的升级预期，GEO-09 已有专项测试。
+
+| 用例 | 输入与操作 | 期望 |
+| --- | --- | --- |
+| GEO-01 · FG-07 至 11、18、19 | 运行上方样例。a1 的网址含别名，a3 仅为普通提及，a5 为演示 | a1 未提及，a3 无位次，a5 不计。首页 57 分，即时 3/3，客户覆盖 3/14 |
+| GEO-02 · FG-08 | 同一平台同题重复录入仅跟踪参数不同的官网会话。再提供另一个会话，另有 1 条 API 样本，要求每题 3 次 | 官网只有 2 个独立会话，补测面板仍缺该题，客户报表按 1 个组合计 |
+| GEO-03 · FG-07、20 | 两次上游实际响应各有回执项，一次正文为空。另有一个调度前失败的任务 | 1 条有效回答，2 个调用项。失败不充当未提及，点数仅估算 |
+| GEO-04 · FG-01、19 | 同浏览器 A 切到 B，品牌 ID 相同。旧标签发请求，在不同账户创建同名报表 | 旧页面请求被拒绝并刷新，B 不能接管 A 的报表。持有公开链接仍可按只读权限访问 |
+| GEO-05 · FG-23 | 总赠额 1，两端同时生成即时报告，再模拟失败和过期预留 | 最多成功计 1 次。预留时争用与已耗尽有不同反馈，旧任务不能消费新预留 |
+| GEO-06 · FG-24 | 同客户收款 10,000 分、退款 2,000 分、直接成本 1,000 分，API 成本 5 元，续约关联该收款 | 净收入 80 元，毛利 65 元，续约计入。若另一个调用缺价则毛利待核。全额退完后期末不计续约 |
+| GEO-07 · UP-01 | 合成品牌内填虚构机器人 URL，导出并恢复旧版备份 | 按 UP-01 断言敏感字段未导出、未恢复、未触发任何发送 |
+| GEO-08 · UP-02 | 两品牌 50 + 2,000 条，刷新并重复导入同轮次 | 原样本可回读，无跨品牌挤占，无重复计数。2,001 条的单轮 API 请求仍应在调度前拒绝 |
+| GEO-09 · UP-03 | 目标页、同域异页、正文链接、仅排名提升、两轮同数量但缺不同题 | 只有服务商确切引用同页可标同页引用。缺失集合不同不能宣布可比提升 |
+
+## 5. 验证与交接
+
+仓库要求 Node.js ≥ 22.13。首次安装、启动和部署见 [README](../../README.md)。执行 HTTP 测试会重新构建两套应用，可在单独的干净目录运行，避免影响正在运行的开发服务。
+
+| 命令 | 验证范围 |
+| --- | --- |
+| `npm test` | 现有业务、账户、网关、导入导出、计价及请求边界等单元测试 |
+| `npm run test:http` | 产品与后台生产构建，临时实例验证角色隔离、额度、报表管理、迁移与会话 |
+| `git diff --check` | 跟踪文件的空白错误，新增文件另查 `git status --short` |
+
+**基线记录**　2026-12-12，`3ca5f39`，Node 25.8.0。33 项单元测试和 7 项 HTTP 测试通过。未接真实模型、真实发稿服务或线上客户数据。测试数量只描述此基线。
+
+每次交接可复制以下表格。
+
+| 字段 | 填写内容 |
+| --- | --- |
+| 任务 | FG / UP 编号、用户目标、本次排除范围 |
+| 基线 | 开始提交、发现的实现差异、旧数据形态 |
+| 改动 | 文件、页面与接口、指标或权限变化 |
+| 验证 | 用例编号、命令、预期与实际、尚未验证项 |
+| 发布 | 迁移与兼容、回退触发条件、回退后数据如何保全 |
+| 文档 | PRD 版本、对应条目、未决事项与下一项依赖 |

@@ -75,7 +75,24 @@ export interface ActionItem {
   createdAt: string;
 }
 
+export type CitationMatch = "provider" | "link" | "domain" | "none" | "preview";
+
 export interface ArticleVerification {
+  evidence?: {
+    version: 2;
+    targetUrl: string;
+    kind: CitationMatch;
+    samples: Array<{
+      probeId: string; model: string; engine: string; kind: CitationMatch; url?: string;
+      mentioned: boolean; rank: number | null;
+    }>;
+    beforeRound?: string;
+    afterRound?: string;
+    beforeRate?: number;
+    afterRate: number;
+    reason: string;
+    failed: number;
+  };
   verifiedAt: string;
   engineName: string;
   beforeRank: number | null;
@@ -224,6 +241,9 @@ export interface ProbeResult {
   productPrompt?: boolean;
   roundId?: string;
   protocolHash?: string;
+  plannedSamples?: number;
+  promptProtocol?: string;
+  plannedPerPrompt?: number;
   sampleIndex?: number;
   providerMode: "demo" | "live";
   mentioned: boolean;
@@ -610,6 +630,9 @@ export interface GeoArticle {
   status: "draft" | "published" | "rechecking" | "indexed";
   publishedUrl?: string;
   verification?: ArticleVerification;
+  verificationHistory?: ArticleVerification[];
+  actionId?: string;
+  linkRecordedAt?: string;
   providerMode: "demo" | "live";
   modelUsed?: string;
   createdAt: string;

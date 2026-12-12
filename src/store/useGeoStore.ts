@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmedCitation, pageKey } from "@/lib/geo/verification";
 import { productFetch } from "@/lib/business/client";
 import type { UsageRates, UsageRate } from "@/lib/geo/apiUsage";
 
@@ -1646,33 +1647,56 @@ export const useGeoStore = create<GeoState>()(
           createdAt: now,
           updatedAt: now,
         };
-        set((s) => ({ articles: [created, ...s.articles] }));
+        set((s) => ({
+          articles: [created, ...s.articles],
+          actionItems: s.actionItems.map(item =>
+            item.id === created.actionId && item.brandId === created.brandId && item.status === "todo"
+              ? { ...item, status: "writing" } : item)
+        }));
         return created;
       },
 
       updateArticle: (id, patch) =>
-        set((s) => ({
-          articles: s.articles.map((a) =>
-            a.id === id ? { ...a, ...patch, updatedAt: new Date().toISOString() } : a
-          ),
-        })),
+        set((s) => {
+          const old = s.articles.find(a => a.id === id);
+          if (!old) return s;
+          const now = new Date().toISOString();
+          const article = { ...old, ...patch, updatedAt: now };
+          if (patch.content !== undefined && patch.content !== old.content) article.editorialChecks = [];
+          if (patch.publishedUrl !== undefined) {
+            if (patch.publishedUrl && !pageKey(patch.publishedUrl)) return s;
+            if (old.publishedUrl !== patch.publishedUrl) {
+              if (old.verification) article.verificationHistory = [...(old.verificationHistory ?? []), old.verification];
+              article.verification = undefined;
+              article.status = patch.publishedUrl ? "published" : "draft";
+            }
+            article.linkRecordedAt = patch.publishedUrl
+              ? (patch.publishedUrl === old.publishedUrl && old.linkRecordedAt) || now : undefined;
+          }
+          return {
+            articles: s.articles.map(a => a.id === id ? article : a),
+            actionItems: article.publishedUrl ? s.actionItems.map(item =>
+              item.brandId === article.brandId && item.id === article.actionId && item.status !== "verified"
+                ? { ...item, status: "published" } : item) : s.actionItems,
+          };
+        }),
 
       recordArticleVerification: (id, verification) =>
-        set((s) => ({
-          articles: s.articles.map((a) =>
-            a.id === id
-              ? {
-                  ...a,
-                  verification,
-                  status:
-                    verification.verdict === "cited" || verification.verdict === "rank_up"
-                      ? "indexed"
-                      : a.status,
-                  updatedAt: new Date().toISOString(),
-                }
-              : a
-          ),
-        })),
+        set((s) => {
+          const old = s.articles.find(a => a.id === id);
+          if (!old || verification.evidence?.targetUrl !== (old.publishedUrl || "")) return s;
+          const article = { ...old, verification, updatedAt: new Date().toISOString() };
+          if (old.verification) article.verificationHistory = [...(old.verificationHistory ?? []), old.verification];
+          const cited = confirmedCitation(article);
+          if (cited) article.status = "indexed";
+          else if (old.status === "indexed" && old.verification?.evidence) article.status = old.publishedUrl ? "published" : "draft";
+          return {
+            articles: s.articles.map(a => a.id === id ? article : a),
+            actionItems: cited ? s.actionItems.map(item =>
+              item.id === article.actionId && item.brandId === article.brandId ? { ...item, status: "verified" } : item)
+              : s.actionItems,
+          };
+        }),
 
       deleteArticle: (id) =>
         set((s) => ({ articles: s.articles.filter((a) => a.id !== id) })),

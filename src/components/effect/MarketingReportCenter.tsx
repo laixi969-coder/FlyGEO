@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmedCitation } from "@/lib/geo/verification";
+
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import { syncAccount } from "@/components/shell/CustomerStatement";
 import { csvCell } from "@/lib/geo/exportText";
@@ -372,13 +374,11 @@ export function MarketingReportCenter() {
           articleSummary: {
             total: scopedArticles.length,
             published: scopedArticles.filter((a) => Boolean(a.publishedUrl)).length,
-            indexed: scopedArticles.filter(
-              (a) => a.status === "indexed" || a.verification?.verdict === "cited"
-            ).length,
+            indexed: scopedArticles.filter(a => confirmedCitation(a) && inPeriod(a.verification!.verifiedAt)).length,
             items: scopedArticles.map((a) => ({
               title: a.title,
               platform: a.platform,
-              status: a.status,
+              status: a.status === "indexed" && !confirmedCitation(a) ? "待核" : a.status,
               publishedUrl: a.publishedUrl,
             })),
           },

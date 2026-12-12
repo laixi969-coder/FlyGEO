@@ -3,6 +3,8 @@
 import React, { useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ExternalLink } from "lucide-react";
+import { SourceTrail } from "@/components/actions/SourceTrail";
+import { answerLinks } from "@/lib/geo/verification";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { getBrandMeasurements } from "@/lib/geo/measurements";
 import { useGeoStore } from "@/store/useGeoStore";
@@ -20,7 +22,7 @@ function classifyDomain(domain: string): {
     return { platformName: "小红书", category: "社媒种草平台", recommendedPlatform: "小红书种草笔记" };
   }
   if (domain.includes("mp.weixin.qq.com")) {
-    return { platformName: "微信公众号", category: "元宝核心信源", recommendedPlatform: "微信公众号长文" };
+    return { platformName: "微信公众号", category: "公众号文章", recommendedPlatform: "微信公众号长文" };
   }
   if (domain.includes("baike.baidu.com") || domain.includes("36kr.com") || domain.includes("jiemian.com")) {
     return { platformName: domain, category: "权威媒体 / 百科", recommendedPlatform: "权威新闻稿 / 百家号" };
@@ -33,7 +35,7 @@ function classifyDomain(domain: string): {
 
 export default function SourcesPage() {
   const router = useRouter();
-  const { brands, activeBrandId, probes } = useGeoStore();
+  const { brands, activeBrandId, probes, prompts } = useGeoStore();
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
   const brandProbes = getBrandMeasurements(probes, brand?.id);
 
@@ -44,7 +46,7 @@ export default function SourcesPage() {
     >();
 
     for (const p of brandProbes) {
-      for (const rawUrl of p.citations) {
+      for (const {url:rawUrl} of answerLinks(p).values()) {
         let host = rawUrl;
         try {
           host = new URL(rawUrl).hostname.replace(/^www\./, "");
@@ -83,13 +85,16 @@ export default function SourcesPage() {
             AI 信源追溯与内容缺口
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-3)]">
-            统计各大 AI 引擎回答行业问题时高频引用的外部域名，精准定位品牌缺失的高权重阵地
+            按竞品、模型和问题回查回答中的链接，确认哪些页面值得优先核对。
           </p>
         </div>
 
+        <React.Suspense fallback={null}>
+          <SourceTrail key={brand?.id} rows={brandProbes} prompts={prompts.filter(p=>p.brandId===brand?.id)} />
+        </React.Suspense>
         <section className="overflow-hidden fg-card">
           <div className="border-b border-[var(--border)] px-5 py-3.5 text-sm font-medium text-[var(--ink-1)]">
-            高频被引用域名排行（共识别 {domainStats.length} 个信源域）
+            回答链接域名排行 · 全部样本（共识别 {domainStats.length} 个信源域）
           </div>
           {domainStats.length === 0 ? (
             <div className="py-16 text-center text-xs text-[var(--ink-3)]">
@@ -97,12 +102,12 @@ export default function SourcesPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full min-w-[760px] text-left text-xs">
                 <thead className="border-b border-[var(--border)] bg-[var(--panel-2)] text-[var(--ink-3)]">
                   <tr>
                     <th className="px-5 py-3 font-medium">引用域名 / 平台</th>
                     <th className="px-4 py-3 font-medium">信源类型</th>
-                    <th className="px-4 py-3 font-medium">引用次数 / 占比</th>
+                    <th className="px-4 py-3 font-medium">链接次数 / 占比</th>
                     <th className="px-4 py-3 font-medium">品牌覆盖状态</th>
                     <th className="px-4 py-3 text-right font-medium">优化动作</th>
                   </tr>

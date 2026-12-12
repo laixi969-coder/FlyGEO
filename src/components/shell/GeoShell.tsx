@@ -124,7 +124,18 @@ const NAV_GROUPS = [
   },
 ];
 
-export function GeoShell({ children, hideSidebar = false }: GeoShellProps) {
+const subscribeBrowser = () => () => {};
+const inBrowser = () => true;
+const onServer = () => false;
+
+export function GeoShell(props: GeoShellProps) {
+  // Browser-local workspaces can differ from the server's demo brand and timestamps.
+  const ready = React.useSyncExternalStore(subscribeBrowser, inBrowser, onServer);
+  if (!ready) return <main role="status" className="p-6 text-sm text-[var(--ink-3)]">正在读取 FlyGEO 工作区…</main>;
+  return <WorkspaceShell {...props} />;
+}
+
+function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
   const pathname = usePathname();
   const {
     uiTheme,

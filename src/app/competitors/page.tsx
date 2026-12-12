@@ -1,6 +1,7 @@
 "use client";
 
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
+import Link from "next/link";
 import React, { useMemo, useState } from "react";
 import { Check, Loader2, Plus, Sparkles, X } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
@@ -241,7 +242,7 @@ export default function CompetitorsPage() {
             竞品声量与格局对比
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-3)]">
-            对比「{brand.name}」与核心竞品在相同 AI 问句下的推荐声量份额（SOV）与占位差距
+            对比「{brand.name}」与核心竞品在相同 AI 问句下的推荐声量份额（SOV）与占位差距　<Link className="text-[var(--accent)]" href="/actions">诊断推荐缺口 →</Link>　<Link className="text-[var(--accent)]" href="/sources">追踪具体页面 →</Link>
           </p>
         </div>
 
@@ -565,7 +566,7 @@ export default function CompetitorsPage() {
         {/* Share of Voice Comparison */}
         <section className="fg-card p-6">
           <h2 className="text-sm font-medium text-[var(--ink-1)]">
-            AI 推荐声量份额排行（{brandProbes.length ? `${brandProbes.length} 次${brandProbes[0].providerMode === "demo" ? "示例探测" : "实测"}` : "待实测"}）
+            各品牌回答覆盖率（{brandProbes.length ? `${brandProbes.length} 次${brandProbes[0].providerMode === "demo" ? "示例探测" : "实测"}` : "待实测"}）
           </h2>
           <div className="mt-5 space-y-4">
             {sovList.map((row) => (

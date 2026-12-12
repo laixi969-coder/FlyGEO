@@ -3,11 +3,14 @@
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ExternalLink, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { MarketingReportCenter } from "@/components/effect/MarketingReportCenter";
 import { ClientReportLink } from "@/components/effect/ClientReportLink";
 import { AiReferralAnalyticsCard } from "@/components/effect/AiReferralAnalyticsCard";
+import { CheckpointWatch } from "@/components/effect/CheckpointWatch";
+import { VerificationEvidence } from "@/components/effect/VerificationEvidence";
+import { checkpoints, comparisonIssue, confirmedCitation, pageKey, roundsByTime, verifyArticle } from "@/lib/geo/verification";
 import { getBrandMeasurements } from "@/lib/geo/measurements";
 import { isEngineConfigured, selectedProbeTargets } from "@/data/engines";
 import { useGeoStore } from "@/store/useGeoStore";
@@ -30,7 +33,9 @@ export default function EffectPage() {
     brands,
     activeBrandId,
     probes,
+    prompts,
     articles,
+    mediaOrders,
     engines,
     envConfiguredIds,
     addProbeResults,
@@ -44,30 +49,18 @@ export default function EffectPage() {
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Protocol Comparability Guard (compares the two latest probe rounds by protocolHash)
+  const running = React.useRef(false);
+  const [now,setNow] = useState(Date.now);
+  const [samples,setSamples] = useState(1);
+  const [allTargets,setAllTargets] = useState(false);
+  const configured = selectedProbeTargets(engines).filter(e => isEngineConfigured(e, envConfiguredIds));
+  const targetEngines = allTargets ? configured : configured.slice(0,3);
+  React.useEffect(() => {
+    const timer = setInterval(()=>setNow(Date.now()),60000);
+    return ()=>clearInterval(timer);
+  },[]);
   const roundComparison = useMemo(() => {
-    const byRound = new Map<string, ProbeResult[]>();
-    for (const p of brandProbes) {
-      if (!p.roundId) continue;
-      byRound.set(p.roundId, [...(byRound.get(p.roundId) || []), p]);
-    }
-    const rounds = [...byRound.entries()]
-      .map(([roundId, list]) => {
-        const latestAt = list.reduce(
-          (acc, x) => (x.createdAt > acc ? x.createdAt : acc),
-          list[0].createdAt
-        );
-        const mentioned = list.filter((x) => x.mentioned).length;
-        return {
-          roundId,
-          protocolHash: list[0].protocolHash || "",
-          latestAt,
-          samples: list.length,
-          mentionRate: Math.round((mentioned / list.length) * 100),
-        };
-      })
-      .sort((a, b) => b.latestAt.localeCompare(a.latestAt));
-
+    const rounds = roundsByTime(brandProbes.filter(p=>p.providerMode==="live"));
     if (rounds.length < 2) {
       return {
         ready: false as const,
@@ -76,13 +69,11 @@ export default function EffectPage() {
       };
     }
     const [after, before] = rounds;
-    const comparable =
-      Boolean(after.protocolHash) &&
-      after.protocolHash === before.protocolHash &&
-      after.samples === before.samples;
+    const issue = comparisonIssue(before.list, after.list);
     return {
       ready: true as const,
-      comparable,
+      comparable: !issue,
+      issue,
       before,
       after,
       delta: after.mentionRate - before.mentionRate,
@@ -96,34 +87,26 @@ export default function EffectPage() {
 
   const stats = useMemo(() => {
     const published = brandArticles.filter((a) => Boolean(a.publishedUrl));
-    const verified = brandArticles.filter((a) => a.status === "indexed" || a.verification);
-    const citedOrUp = brandArticles.filter(
-      (a) => a.verification?.verdict === "cited" || a.verification?.verdict === "rank_up"
-    );
+    const verified = brandArticles.filter((a) => a.verification?.evidence);
+    const cited = brandArticles.filter(confirmedCitation);
     return {
       totalArticles: brandArticles.length,
       publishedCount: published.length,
       verifiedCount: verified.length,
-      winCount: citedOrUp.length,
+      winCount: cited.length,
     };
   }, [brandArticles]);
 
   const handleVerifyArticle = async (art: GeoArticle) => {
-    if (!brand || verifyingId) return;
+    if (!brand || verifyingId || running.current) return;
+    running.current = true;
     setVerifyingId(art.id);
     setErrorMsg(null);
     try {
-      const targetEngines = selectedProbeTargets(engines).filter((e) => isEngineConfigured(e, envConfiguredIds)).slice(0, 3);
+      if (art.publishedUrl && !pageKey(art.publishedUrl)) throw new Error("请先修正发布链接");
       if (targetEngines.length === 0) {
         throw new Error("请在模型配置中接入并启用至少一个实测引擎。");
       }
-
-      // Baseline rank before re-probe
-      const priorMatches = brandProbes.filter((p) => p.promptText === art.targetPrompt);
-      const priorRanked = priorMatches
-        .map((p) => p.rank)
-        .filter((r): r is number => r !== null);
-      const beforeRank = priorRanked.length > 0 ? Math.min(...priorRanked) : null;
 
       const { response: res, data } = await fetchBrandUsage(brand.id, "/api/geo/probe", {
         method: "POST",
@@ -136,11 +119,13 @@ export default function EffectPage() {
               brandId: brand.id,
               text: art.targetPrompt,
               intent: "品类推荐",
+              tier: prompts.find(p=>p.brandId===brand.id && p.text===art.targetPrompt)?.tier,
               enabled: true,
               createdAt: new Date().toISOString(),
             },
           ],
           engines: targetEngines,
+          samplesPerPrompt: samples,
           mode: "live",
         }),
       });
@@ -150,49 +135,14 @@ export default function EffectPage() {
 
       const newResults = data.results as ProbeResult[];
       if (!newResults.length) throw new Error(data.errors?.[0]?.message || "本轮未取得实测回答，请重试。");
+      const verification = verifyArticle(art, brandProbes, newResults, data.errors?.length ?? 0);
       addProbeResults(newResults);
-
-      const urlDomain = (() => {
-        try {
-          return art.publishedUrl ? new URL(art.publishedUrl).hostname.replace(/^www\./, "") : "";
-        } catch {
-          return "";
-        }
-      })();
-
-      const urlCited = Boolean(
-        urlDomain &&
-          newResults.some((r) =>
-            r.citations.some((c) => c.toLowerCase().includes(urlDomain.toLowerCase()))
-          )
-      );
-      const afterRanks = newResults
-        .map((r) => r.rank)
-        .filter((r): r is number => r !== null);
-      const afterRank = afterRanks.length > 0 ? Math.min(...afterRanks) : null;
-
-      const improved =
-        afterRank !== null && (beforeRank === null || afterRank < beforeRank);
-      const verdict = urlCited ? "cited" : improved ? "rank_up" : "not_yet";
-      const engineSummary = newResults.map((r) => r.engineName).join(" / ");
-
-      recordArticleVerification(art.id, {
-        verifiedAt: new Date().toISOString(),
-        engineName: engineSummary,
-        beforeRank,
-        afterRank,
-        urlCited,
-        verdict,
-        note:
-          verdict === "cited"
-            ? `复测命中信源域名（${urlDomain}），最优位次 #${afterRank ?? "—"}。`
-            : verdict === "rank_up"
-              ? `品牌推荐位次提升（${beforeRank ? `#${beforeRank}` : "未提及"} → #${afterRank}）。`
-              : `本次复测暂未检测到显著跃升（当前最优 ${afterRank ? `#${afterRank}` : "未提及"}），建议补充 1–2 篇高权信源或等待搜索引擎索引刷新。`,
-      });
+      recordArticleVerification(art.id, verification);
+      setNow(Date.now());
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "复测验证失败");
     } finally {
+      running.current = false;
       setVerifyingId(null);
     }
   };
@@ -207,7 +157,7 @@ export default function EffectPage() {
             稿件效果验证与月度复盘 SOP
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-3)]">
-            为每一篇已发布回填链接的 GEO 稿件执行定向复测，对比发稿前后排名与引用源，形成完整商业闭环
+            将页面引用与排名变化分开核验，逐条查看模型原话。仅同条件的实测可以比较。
           </p>
         </div>
         <ClientReportLink key={brand.id} brandId={brand.id} />
@@ -227,13 +177,13 @@ export default function EffectPage() {
             </div>
           </div>
           <div className="fg-card p-4">
-            <div className="text-xs text-[var(--ink-3)]">已完成效果复测</div>
+            <div className="text-xs text-[var(--ink-3)]">已有新版复测记录</div>
             <div className="mt-1.5 font-mono text-2xl font-medium text-[var(--ink-1)] tabular-nums">
               {stats.verifiedCount}
             </div>
           </div>
           <div className="fg-card p-4">
-            <div className="text-xs text-[var(--ink-3)]">验证被引用 / 排名提升</div>
+            <div className="text-xs text-[var(--ink-3)]">最新复测有同页引用</div>
             <div className="mt-1.5 font-mono text-2xl font-medium text-[var(--up)] tabular-nums">
               {stats.winCount}
             </div>
@@ -268,7 +218,7 @@ export default function EffectPage() {
             </div>
             {!roundComparison.ready ? (
               <p className="mt-2 text-[var(--ink-3)]">
-                当前记录了 {roundComparison.roundCount} 轮带条件指纹的探测。在「探测与监测题库」以相同问句、引擎与抽样次数完成第 2 轮探测后，系统将自动校核可比性并给出严格的变化结论。
+                当前记录了 {roundComparison.roundCount} 轮有轮次编号的实测。在「探测与监测题库」以相同问句、引擎与抽样次数完成第 2 轮探测后，系统将自动校核可比性并给出严格的变化结论。
               </p>
             ) : (
               <div className="mt-3 space-y-2">
@@ -282,7 +232,7 @@ export default function EffectPage() {
                     最新轮：{roundComparison.after.mentionRate}%（{roundComparison.after.samples} 样本 · 指纹{" "}
                     {roundComparison.after.protocolHash.slice(0, 8)}）
                   </span>
-                  <span
+                  {roundComparison.comparable && <span
                     className={`font-semibold ${
                       roundComparison.delta > 0
                         ? "text-[var(--up)]"
@@ -291,13 +241,13 @@ export default function EffectPage() {
                           : "text-[var(--ink-1)]"
                     }`}
                   >
-                    {roundComparison.delta >= 0 ? `+${roundComparison.delta}%` : `${roundComparison.delta}%`}
-                  </span>
+                    {roundComparison.delta >= 0 ? `+${roundComparison.delta} 个百分点` : `${roundComparison.delta} 个百分点`}
+                  </span>}
                 </div>
                 <p className="text-[11px] text-[var(--ink-3)]">
                   {roundComparison.comparable
                     ? "两轮问句、品牌口径、启用模型与联网条件完全一致（仍需注意模型服务端更新与随机波动，单轮变动不构成因果证明）。"
-                    : "两轮的监测问句、启用模型或抽样次数发生了变化，请勿据此直接断言优化成效，建议使用相同配置复测。"}
+                    : roundComparison.issue + "。请保持相同配置，完成两轮完整实测。"}
                 </p>
               </div>
             )}
@@ -345,7 +295,7 @@ export default function EffectPage() {
                 稿件发布效果验证台（一键定向复测目标问句）
               </h2>
               <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-                系统将向当前启用的 AI 引擎重新提问该稿件对应的问句，核验位次变化与信源域名引用情况
+                只有服务商返回的引用链接匹配登记页面，才算同页引用。单纯位次提升或同域链接均单列。
               </p>
             </div>
             <Link href="/content" className="text-xs text-[var(--accent)] hover:underline">
@@ -353,6 +303,14 @@ export default function EffectPage() {
             </Link>
           </div>
 
+          <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
+            <label>每题抽样 <select className="rounded border border-[var(--border)] p-1" value={samples} onChange={e=>setSamples(Number(e.target.value))}>
+              {[1,3,5].map(n=><option key={n} value={n}>{n} 次</option>)}
+            </select></label>
+            {configured.length>3 && <label><input type="checkbox" checked={allTargets} onChange={e=>setAllTargets(e.target.checked)} /> 使用全部目标（默认前 3 个）</label>}
+            <span>每篇 {targetEngines.length*samples} 个样本 · 可能产生 API 费用</span>
+            <span className="text-[var(--warn)]">{brandArticles.filter(a=>checkpoints(a,now).some(c=>c.due)).length} 篇到期</span>
+          </div>
           <div className="mt-4 space-y-3">
             {brandArticles.length === 0 ? (
               <div className="py-12 text-center text-xs text-[var(--ink-3)]">
@@ -360,7 +318,8 @@ export default function EffectPage() {
               </div>
             ) : (
               brandArticles.map((art) => {
-                const v = art.verification;
+
+                const orders = mediaOrders.filter(o=>o.articleId===art.id && o.brandId===brand.id && o.status!=="pending");
                 return (
                   <div
                     key={art.id}
@@ -375,6 +334,7 @@ export default function EffectPage() {
                           <span className="font-medium text-[var(--ink-1)]">{art.title}</span>
                         </div>
                         <div className="mt-1 text-[var(--ink-3)]">目标问句：{art.targetPrompt}</div>
+                        {orders.length>0 && <p className="mt-1 text-[var(--ink-3)]">关联媒体预算 ¥{orders.reduce((sum,o)=>sum+o.priceYuan,0).toFixed(2)} · {orders.length} 笔已提交订单</p>}
                         {art.publishedUrl ? (
                           <div className="mt-1 flex items-center gap-1 font-mono text-[11px] text-[var(--accent)]">
                             <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
@@ -389,7 +349,7 @@ export default function EffectPage() {
 
                       <button
                         onClick={() => handleVerifyArticle(art)}
-                        disabled={verifyingId === art.id}
+                        disabled={Boolean(verifyingId)}
                         className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-40"
                       >
                         {verifyingId === art.id ? (
@@ -401,31 +361,17 @@ export default function EffectPage() {
                       </button>
                     </div>
 
-                    {v && (
-                      <div
-                        className={`mt-3 rounded-lg border px-3.5 py-2.5 ${
-                          v.verdict === "cited" || v.verdict === "rank_up"
-                            ? "border-[var(--up)]/25 bg-[var(--up-soft)] text-[var(--up)]"
-                            : "border-[var(--border)] bg-white text-[var(--ink-2)]"
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
-                          <span className="flex items-center gap-1.5">
-                            <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                            结论：
-                            {v.verdict === "cited"
-                              ? "已被 AI 引擎引用信源"
-                              : v.verdict === "rank_up"
-                                ? "AI 推荐位次明显提升"
-                                : "暂未收录 / 建议持续观察"}
-                          </span>
-                          <span className="font-mono text-[11px] tabular-nums">
-                            位次：{v.beforeRank ? `#${v.beforeRank}` : "未提及"} →{" "}
-                            {v.afterRank ? `#${v.afterRank}` : "未提及"} · {v.engineName}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-[11px] opacity-90">{v.note}</p>
-                      </div>
+                    <VerificationEvidence article={art} probes={brandProbes} now={now} />
+                    {art.providerMode === "live" && art.linkRecordedAt && art.publishedUrl && pageKey(art.publishedUrl) && (
+                      <CheckpointWatch
+                        key={JSON.stringify([brand.id,art.id,art.linkRecordedAt,art.publishedUrl,art.targetPrompt,samples,targetEngines.map(e=>[e.id,e.model,e.retrievalMode])])}
+                        article={art} now={now} busy={Boolean(verifyingId)}
+                        requestCount={targetEngines.length*samples} onRun={()=>{
+                          if (running.current) return false;
+                          void handleVerifyArticle(art);
+                          return true;
+                        }}
+                      />
                     )}
                   </div>
                 );

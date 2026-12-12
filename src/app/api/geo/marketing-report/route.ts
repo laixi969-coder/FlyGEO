@@ -108,7 +108,7 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
     ...(body.topSourceDomains.length ? body.topSourceDomains.map((d) => `- ${d.domain} 在回答中出现 ${d.hits} 次。`) : ["本次回答未返回可提取的来源网址。"]),
     "", ...(peers.length ? peers.map((c) => `- 已跟踪的参照品牌「${c.name}」被提及 ${c.mentions} 次。`) : ["尚未登记可比较的品牌名单，竞对排名与声量占比暂缺。"]),
     "", "## 已有资产与后续行动", "",
-    `稿件共 ${articleSummary.total} 篇，已发布 ${articleSummary.published} 篇，记录到引用 ${articleSummary.indexed} 篇。工作台目前有 ${actions.length} 项待办或进行中的行动。`,
+    `稿件共 ${articleSummary.total} 篇，已发布 ${articleSummary.published} 篇，最新复测有服务商同页引用 ${articleSummary.indexed} 篇。工作台目前有 ${actions.length} 项待办或进行中的行动。`,
     ...articleSummary.items.map((a) => `- ${a.title}${a.publishedUrl ? " · " + a.publishedUrl : "（尚无发布链接）"}`), "",
     ...(body.plannedActions?.length ? body.plannedActions.map((a) => {
       const q = body.keywords?.find((row) => row.text === a.question);

@@ -84,6 +84,7 @@ async function handlePost(req: Request) {
 
     function* pendingJobs() {
       for (const pmt of selectedPrompts) {
+        const promptProtocol = computeProtocolHash({ brand, prompts: [pmt], engines: selectedEngines, samplesPerPrompt });
         for (const eng of selectedEngines) {
           for (let sampleIdx = 1; sampleIdx <= samplesPerPrompt; sampleIdx++) {
             yield async (): Promise<JobOutcome> => {
@@ -130,6 +131,9 @@ async function handlePost(req: Request) {
                       productPrompt: pmt.tier === "品牌词" && !brandMatcher?.test(pmt.text),
                       roundId,
                       protocolHash,
+                      plannedSamples: jobCount,
+                      promptProtocol,
+                      plannedPerPrompt: selectedEngines.length * samplesPerPrompt,
                       sampleIndex: sampleIdx,
                       providerMode: "live",
                       mentioned: analysis.mentioned,

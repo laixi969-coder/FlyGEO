@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmedCitation, pageKey } from "@/lib/geo/verification";
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import { scriptSafeJson } from "@/lib/geo/exportText";
 import React, { Suspense, useEffect, useState } from "react";
@@ -14,6 +15,15 @@ import type { EditorialCheck, EditorialDimensionKey, GeoArticle, GeoContentPlatf
 
 const CONTENT_PLATFORMS: GeoContentPlatform[] = PUBLISH_PORTALS.map((p) => p.platform);
 
+function platformSkill(platform: GeoContentPlatform) {
+  if (platform.startsWith("官网")) return "geo-faq-schema";
+  if (platform.startsWith("小红书")) return "geo-xhs-seeding";
+  if (platform.startsWith("微信")) return "geo-wechat-longform";
+  if (platform.startsWith("知乎")) return "geo-zhihu-authority";
+  if (platform.includes("出海") || platform.includes("LinkedIn")) return "geo-overseas-en";
+  return "geo-pr-baike";
+}
+
 function ContentStudioInner() {
   const searchParams = useSearchParams();
   const {
@@ -21,6 +31,7 @@ function ContentStudioInner() {
     activeBrandId,
     prompts,
     articles,
+    actionItems,
     engines,
     primaryEngineId,
     getAllSkills,
@@ -33,6 +44,7 @@ function ContentStudioInner() {
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
   const brandPrompts = prompts.filter((p) => p.brandId === brand?.id);
   const brandArticles = articles.filter((a) => a.brandId === brand?.id);
+  const action = actionItems.find(a => a.brandId === brand?.id && a.id === searchParams.get("action"));
   const allSkills = getAllSkills();
   const primaryEngine = engines.find((e) => e.id === primaryEngineId) || engines[0];
 
@@ -47,25 +59,19 @@ function ContentStudioInner() {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
-    const qPrompt = searchParams.get("prompt");
-    const qPlatform = searchParams.get("platform") as GeoContentPlatform | null;
-    const qSkill = searchParams.get("skill");
-    if (qPrompt) setTargetPrompt(qPrompt);
-    if (qPlatform && CONTENT_PLATFORMS.includes(qPlatform)) setPlatform(qPlatform);
-    if (qSkill) setSkillId(qSkill);
-  }, [searchParams]);
+    const target = action?.recommendedChannel ?? searchParams.get("platform") as GeoContentPlatform;
+    setTargetPrompt(action?.promptText ?? searchParams.get("prompt") ?? brandPrompts[0]?.text ?? "");
+    setExtraNotes(action?.reason ?? "");
+    if (target && CONTENT_PLATFORMS.includes(target)) setPlatform(target);
+    setSkillId(searchParams.get("skill") || platformSkill(target || platform));
+    setActiveArticleId(searchParams.get("article") || brandArticles[0]?.id || "");
+    setErrorMsg(null);
+    // Only initialize on brand or navigation changes, never overwrite edits on a store update.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, brand?.id, action?.id]);
 
   const activeArticle: GeoArticle | undefined =
     brandArticles.find((a) => a.id === activeArticleId) || brandArticles[0];
-
-  useEffect(() => {
-    setActiveArticleId(brandArticles[0]?.id || "");
-    if (!searchParams.get("prompt")) {
-      setTargetPrompt(brandPrompts[0]?.text || "");
-    }
-    setErrorMsg(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [brand?.id]);
 
   useEffect(() => {
     setBackfillUrl(activeArticle?.publishedUrl || "");
@@ -95,6 +101,7 @@ function ContentStudioInner() {
       if (!res.ok) throw new Error(data.error || "生成失败");
 
       const created = addArticle({
+        actionId: action?.promptText === targetPrompt.trim() ? action.id : undefined,
         brandId: brand.id,
         title: data.title,
         targetPrompt: targetPrompt.trim(),
@@ -153,6 +160,9 @@ function ContentStudioInner() {
               </span>
             </div>
 
+            {action && <p className="text-xs text-[var(--accent)]">
+              {action.promptText === targetPrompt.trim() ? "已关联行动 · 生成后可按稿件追踪复测" : "已修改目标问句，新稿将独立保存"}
+            </p>}
             <label className="block space-y-1.5 text-xs">
               <span className="font-medium text-[var(--ink-1)]">目标攻克问句</span>
               <textarea
@@ -183,7 +193,11 @@ function ContentStudioInner() {
               <span className="font-medium text-[var(--ink-1)]">发布目标平台</span>
               <select
                 value={platform}
-                onChange={(e) => setPlatform(e.target.value as GeoContentPlatform)}
+                onChange={(e) => {
+                  const format = e.target.value as GeoContentPlatform;
+                  setPlatform(format);
+                  setSkillId(platformSkill(format));
+                }}
                 className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
               >
                 {CONTENT_PLATFORMS.map((pl) => (
@@ -261,7 +275,7 @@ function ContentStudioInner() {
                         {art.status === "published"
                           ? "已发布回填"
                           : art.status === "indexed"
-                            ? "AI 已收录"
+                            ? (confirmedCitation(art) ? "服务商同页引用" : "历史或人工标记 · 待核")
                             : "草稿"}
                       </div>
                     </div>
@@ -501,6 +515,11 @@ function ContentStudioInner() {
                     />
                     <button
                       onClick={() => {
+                        if (backfillUrl.trim() && !pageKey(backfillUrl.trim())) {
+                          setErrorMsg("请填写有效的 HTTP 或 HTTPS 发布链接");
+                          return;
+                        }
+                        setErrorMsg(null);
                         updateArticle(activeArticle.id, {
                           publishedUrl: backfillUrl.trim(),
                           status: backfillUrl.trim() ? "published" : "draft",
@@ -514,7 +533,7 @@ function ContentStudioInner() {
                       onClick={() => updateArticle(activeArticle.id, { status: "indexed" })}
                       className="h-9 rounded-lg border border-[var(--border-strong)] bg-white px-3 text-xs font-medium text-[var(--up)] hover:bg-[var(--up-soft)]"
                     >
-                      标记 AI 已收录
+                      记录人工核验
                     </button>
                   </div>
                 </div>

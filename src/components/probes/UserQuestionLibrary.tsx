@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { CommunityQuestions } from "./CommunityQuestions";
+import { journey, unansweredVoices } from "@/lib/geo/opportunities";
 import { domesticCoverage } from "@/lib/geo/domesticCoverage";
 import { groupSources, parseSourceFile, questionKey, voiceChannels } from "@/lib/geo/userQuestions";
 import { useGeoStore } from "@/store/useGeoStore";
@@ -31,6 +32,7 @@ export function UserQuestionLibrary({brandId,busy,onExpand}: Props) {
   const currentDay = Date.parse(today());
   const groups = groupSources(sources.filter(s => period === "all" ||
     (Date.parse(s.observedOn) <= currentDay && currentDay-Date.parse(s.observedOn) < Number(period)*86400000)));
+  const candidates = unansweredVoices(groups.flatMap(g=>g.rows), prompts, brandId);
   const byText = useMemo(() => new Map(prompts.filter(q=>q.brandId===brandId).map(p=>[questionKey(p.text),p])),[prompts,brandId]);
   const keywordDepth = useMemo(() => {
     const groups = new Map<string, { term: string; questions: Set<string> }>();
@@ -79,6 +81,21 @@ export function UserQuestionLibrary({brandId,busy,onExpand}: Props) {
   return <section id="user-questions" className="fg-card space-y-3 p-5">
     <h2 className="font-semibold text-[var(--ink-1)]">用户原话库</h2>
     <p className="text-sm text-[var(--ink-2)]">记录客户当时怎么问、在哪里问。按核心词查看反复出现的需求，再决定哪些原题或追问进入监测。</p>
+    {candidates.length>0 && <details className="text-xs">
+      <summary className="cursor-pointer font-medium text-[var(--accent)]">未启用的真实问句 · {candidates.length} 题，查看来源数最多的 10 题</summary>
+      <p className="my-2 text-[var(--ink-3)]">按不同渠道和来源编号去重。加入候选后可在客户报表中显示，先确认原话已脱敏。</p>
+      {candidates.slice(0,10).map(({source,references})=>{
+        const existing = byText.get(questionKey(source.text));
+        return <div key={source.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] py-3">
+          <div className="min-w-0 flex-1 break-words"><b>{source.text}</b>
+            <p className="mt-1 text-[var(--ink-3)]">{journey(source.text)} · {references.size} 个来源 · 最近 {source.observedOn}</p>
+          </div>
+          <button type="button" className="text-[var(--accent)]" disabled={existing?.originalSources?.includes(source.id)} onClick={()=>useOriginal(source)}>
+            {existing?.originalSources?.includes(source.id)?"已关联候选题":existing?"关联已有问句":"加入候选"}
+          </button>
+        </div>
+      })}
+    </details>}
     <CommunityQuestions keywords={keywordDepth} onSelect={(keyword, topic) => {
       setCore(keyword); setLongTail(""); setText(topic.title);
       setChannel("公开社区"); setDay(topic.observedOn); setReference(topic.reference);

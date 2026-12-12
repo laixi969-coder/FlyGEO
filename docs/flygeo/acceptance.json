@@ -1,0 +1,79 @@
+{
+  "caseId": "GEO-01",
+  "synthetic": true,
+  "baseline": "3ca5f39",
+  "brand": {
+    "id": "fixture-qinglan", "name": "青岚", "aliases": ["Qinglan"],
+    "market": "domestic", "identity": "brand_owner", "region": "上海",
+    "categories": ["办公咖啡机"], "website": "", "summary": "合成验收品牌",
+    "competitors": ["浅湾"], "sources": [],
+    "createdAt": "2026-11-01T00:00:00Z", "updatedAt": "2026-11-01T00:00:00Z"
+  },
+  "prompts": [
+    {
+      "id": "q1", "brandId": "fixture-qinglan", "text": "小办公室咖啡机怎么选？",
+      "intent": "场景痛点", "tier": "长尾", "enabled": true, "createdAt": "2026-11-01T01:00:00Z"
+    },
+    {
+      "id": "q2", "brandId": "fixture-qinglan", "text": "青岚咖啡机怎么样？",
+      "intent": "口碑避坑", "tier": "品牌词", "enabled": true, "createdAt": "2026-11-01T01:00:00Z"
+    }
+  ],
+  "probes": [
+    {
+      "id": "a1", "brandId": "fixture-qinglan", "promptId": "q1", "promptText": "小办公室咖啡机怎么选？",
+      "engineId": "deepseek", "engineName": "DeepSeek", "model": "deepseek-chat", "providerMode": "live",
+      "observationChannel": "api", "roundId": "r1", "sampleIndex": 1, "createdAt": "2026-11-02T00:00:00Z",
+      "answerText": "1. 浅湾\n[资料](https://coffee.example/qinglan)", "citations": ["https://coffee.example/qinglan"],
+      "mentioned": false, "rank": null, "sentiment": "neutral", "competitorsMentioned": ["浅湾"], "latencyMs": 10
+    },
+    {
+      "id": "a2", "brandId": "fixture-qinglan", "promptId": "q1", "promptText": "小办公室咖啡机怎么选？",
+      "engineId": "deepseek", "engineName": "DeepSeek", "model": "deepseek-chat", "providerMode": "live",
+      "observationChannel": "api", "roundId": "r2", "sampleIndex": 1, "createdAt": "2026-11-03T00:00:00Z",
+      "answerText": "1. 青岚：适合小办公室。\n2. 浅湾\n来源 https://news.example/a", "citations": ["https://news.example/a"],
+      "providerCitations": ["https://news.example/a"], "searchEvidence": "confirmed",
+      "mentioned": true, "rank": 1, "sentiment": "positive", "competitorsMentioned": ["浅湾"], "latencyMs": 10
+    },
+    {
+      "id": "a3", "brandId": "fixture-qinglan", "promptId": "q2", "promptText": "青岚咖啡机怎么样？",
+      "engineId": "qwen", "engineName": "千问", "model": "qwen-plus", "providerMode": "live",
+      "observationChannel": "api", "roundId": "r3", "sampleIndex": 1, "createdAt": "2026-11-03T01:00:00Z",
+      "answerText": "青岚有这款产品，参数请核实。", "citations": [],
+      "mentioned": true, "rank": null, "sentiment": "neutral", "competitorsMentioned": [], "latencyMs": 10
+    },
+    {
+      "id": "a4", "brandId": "fixture-qinglan", "promptId": "q2", "promptText": "青岚咖啡机怎么样？",
+      "engineId": "deepseek", "engineName": "DeepSeek", "model": "deepseek-chat", "providerMode": "live",
+      "observationChannel": "api", "roundId": "r4", "sampleIndex": 1, "createdAt": "2026-11-03T02:00:00Z",
+      "answerText": "1. 海杉\n2. 碧丘\n3. 青岚：值得考虑。", "citations": [],
+      "mentioned": true, "rank": 3, "sentiment": "positive", "competitorsMentioned": [], "latencyMs": 10
+    },
+    {
+      "id": "a5", "brandId": "fixture-qinglan", "promptId": "q1", "promptText": "小办公室咖啡机怎么选？",
+      "engineId": "qwen", "engineName": "千问", "model": "qwen-plus", "providerMode": "demo",
+      "observationChannel": "api", "roundId": "demo", "sampleIndex": 1, "createdAt": "2026-11-04T00:00:00Z",
+      "answerText": "1. 青岚：推荐。", "citations": [],
+      "mentioned": true, "rank": 1, "sentiment": "positive", "competitorsMentioned": [], "latencyMs": 0
+    }
+  ],
+  "errors": [
+    { "engineName": "Kimi", "promptText": "小办公室咖啡机怎么选？", "message": "合成超时" }
+  ],
+  "reputations": [
+    {
+      "id": "rep1", "brandId": "fixture-qinglan", "platform": "知乎", "title": "合成反馈", "excerpt": "配送延误",
+      "sentiment": "negative", "aiRiskLevel": "medium", "topicTag": "配送", "publishedAt": "2026-11-03T00:00:00Z"
+    }
+  ],
+  "expected": {
+    "measuredIds": ["a1", "a2", "a3", "a4"],
+    "home": {
+      "score": 57, "mentionRate": 75, "top3Rate": 50, "rank1Rate": 25, "avgRank": 2,
+      "posRate": 50, "citationRate": 50, "sovRate": 60, "rankScore": 43
+    },
+    "instant": { "ids": ["a2", "a3", "a4"], "mentionRate": 100 },
+    "monthly": { "period": "2026-11", "total": 4, "hits": 3 },
+    "coverage": { "answered": 3, "target": 14 }
+  }
+}
