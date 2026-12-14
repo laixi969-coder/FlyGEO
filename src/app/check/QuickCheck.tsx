@@ -8,7 +8,6 @@ import {
   CircleDot,
   LoaderCircle,
   Printer,
-  ScanLine,
   Target,
 } from "lucide-react";
 import { api } from "@/lib/business/client";
@@ -368,14 +367,18 @@ export function QuickCheck() {
               <button type="button" className={styles.navLink} onClick={() => go("sample")}>
                 示例诊断单
               </button>
-              <button type="button" className={styles.navCta} onClick={focusCheckForm}>
-                立即免费测一次
-              </button>
             </nav>
 
-            <a className={styles.login} href="/">
-              客户工作台 <ArrowUpRight size={18} aria-hidden="true" />
-            </a>
+            <div className={styles.topActions}>
+              {navScrolled && (
+                <button type="button" className={styles.navCta} onClick={focusCheckForm}>
+                  立即免费测一次
+                </button>
+              )}
+              <a className={styles.login} href="/">
+                客户工作台 <ArrowUpRight size={15} aria-hidden="true" />
+              </a>
+            </div>
           </div>
         </header>
       ) : (
@@ -454,9 +457,8 @@ export function QuickCheck() {
                     ))}
                   </div>
                   <button className={styles.detectButton} type="submit" aria-describedby="check-note">
-                    <ScanLine size={26} aria-hidden="true" />
-                    生成检测问题
-                    <ArrowRight size={26} aria-hidden="true" />
+                    <span>生成检测问题</span>
+                    <ArrowRight size={18} aria-hidden="true" />
                   </button>
                   <p id="check-note" className={styles.formNote} role="status">
                     {session && !session.engines.length
@@ -486,14 +488,16 @@ export function QuickCheck() {
             </section>
 
             <section id="how-it-works" className={styles.method}>
-              <div>
+              <div className={styles.methodHeader}>
                 <h2 className={styles.sectionHeading}>产品不差，<span>为什么 AI 不提你？</span></h2>
-                <p className={styles.sectionLead}>
-                  客户直接问 AI 买哪家，你的品牌不在回答里，商机就没了。
-                </p>
-                <div className={styles.painSummaryBar}>
-                  <strong>只看真实模型原话</strong>
-                  <span>不编分数，不猜排名</span>
+                <div className={styles.methodMeta}>
+                  <p className={styles.sectionLead}>
+                    客户直接问 AI 买哪家，你的品牌不在回答里，商机就没了。
+                  </p>
+                  <div className={styles.painSummaryBar}>
+                    <strong>只看真实模型原话</strong>
+                    <span>不编分数，不猜排名</span>
+                  </div>
                 </div>
               </div>
 
@@ -526,7 +530,7 @@ export function QuickCheck() {
             </section>
 
             <section id="what-we-check" className={styles.diagnosis}>
-              <div>
+              <div className={styles.diagnosisCopy}>
                 <h2 className={styles.sectionHeading}>一份能直接<span>开工的诊断单</span></h2>
                 <p className={styles.sectionLead}>不搞黑箱评分，把原话、竞品和缺口一次摊开。</p>
 
@@ -549,23 +553,67 @@ export function QuickCheck() {
                   </div>
                 </div>
 
-                <button type="button" className={styles.secondary} onClick={() => go("sample")}>
-                  看一份示例诊断单 <ArrowRight size={16} aria-hidden="true" />
-                </button>
+                <div className={styles.diagnosisMeta}>
+                  <p>每句结论均标明实测模型与时间，本页 24 小时随时找回。</p>
+                  <a href="/" className={styles.reportLink}>
+                    想持续追踪排名与发稿复测？进入客户工作台 <ArrowRight size={16} aria-hidden="true" />
+                  </a>
+                </div>
               </div>
 
-              <div className={styles.reportNotes}>
-                <div>
-                  <h3>每句结论都有原文撑腰</h3>
-                  <p>标明实测模型与时间，本页 24 小时随时找回。</p>
+              <div className={styles.sampleCard} aria-label="示例诊断单切片">
+                <div className={styles.sampleHead}>
+                  <div>
+                    <span className={styles.sampleBrand}>{example.brand} · 虚构示例</span>
+                    <p className={styles.sampleQuestion}>“{example.question}”</p>
+                  </div>
+                  <button type="button" className={styles.sampleOpen} onClick={() => go("sample")}>
+                    查看完整示例 <ArrowUpRight size={15} aria-hidden="true" />
+                  </button>
                 </div>
 
-                <div>
-                  <h3>想持续抢回 AI 推荐位？</h3>
-                  <p>用工作台管事实卡、追多引擎排名、发稿自动复测。</p>
-                  <a href="/" className={styles.reportLink}>
-                    进入客户工作台 <ArrowRight size={16} aria-hidden="true" />
-                  </a>
+                <div className={styles.sampleSlots}>
+                  {example.slots.map((slot) => {
+                    const ans = slot.answer;
+                    if (!ans) return null;
+                    const hit = ans.verdict !== "未提及" ? ans.text.indexOf(example.brand) : -1;
+                    return (
+                      <article key={slot.id} className={styles.sampleSlot}>
+                        <div className={styles.sampleSlotRow}>
+                          <h3>{slot.name}</h3>
+                          <span
+                            className={
+                              ans.verdict === "未提及" ? styles.sampleBadgeMiss : styles.sampleBadgeHit
+                            }
+                          >
+                            {ans.verdict}
+                          </span>
+                        </div>
+                        <p className={styles.sampleQuote}>
+                          {hit < 0 ? (
+                            ans.text
+                          ) : (
+                            <>
+                              {ans.text.slice(0, hit)}
+                              <mark>{ans.text.slice(hit, hit + example.brand.length)}</mark>
+                              {ans.text.slice(hit + example.brand.length)}
+                            </>
+                          )}
+                        </p>
+                      </article>
+                    );
+                  })}
+                </div>
+
+                <div className={styles.sampleCompetitors}>
+                  <span>同屏抢单竞品</span>
+                  <div className={styles.sampleChips}>
+                    {summarizeCheck(example.slots).others.map((name) => (
+                      <span key={name} className={styles.sampleChip}>
+                        {name}
+                      </span>
+                    ))}
+                  </div>
                 </div>
               </div>
             </section>
