@@ -3,14 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
-  BriefcaseBusiness,
-  Building2,
+  ArrowUpRight,
   ChevronRight,
   CircleDot,
-  FileText,
   LoaderCircle,
-  MapPin,
   Printer,
+  ScanLine,
   Target,
 } from "lucide-react";
 import { api } from "@/lib/business/client";
@@ -22,7 +20,7 @@ import {
   type CheckReport,
   type CheckSlot,
 } from "@/lib/geo/quickCheck";
-import { OpticalSignalField } from "@/components/landing/OpticalSignalField";
+import { MeadowHero } from "./MeadowHero";
 import styles from "./check.module.css";
 
 type Step = "intro" | "confirm" | "report" | "sample" | "contact" | "done";
@@ -330,8 +328,11 @@ export function QuickCheck() {
   }
 
   const focusCheckForm = () => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    setTimeout(() => brandInputRef.current?.focus(), 360);
+    brandInputRef.current?.focus({ preventScroll: true });
+    brandInputRef.current?.closest("section")?.scrollIntoView({
+      block: "end",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
   };
 
   const summary = summarizeCheck(reportData?.slots ?? []);
@@ -357,23 +358,23 @@ export function QuickCheck() {
               FlyGEO
             </a>
 
-            <nav className={styles.navPill} aria-label="页面导航">
+            <nav className={styles.navLinks} aria-label="页面导航">
               <a href="#how-it-works" className={styles.navLink}>
                 为什么搜不到你
               </a>
               <a href="#what-we-check" className={styles.navLink}>
                 诊断能解决什么
               </a>
-              <button type="button" className={styles.navLink} onClick={() => go("sample")} style={{ border: "none", background: "transparent", minHeight: 36 }}>
+              <button type="button" className={styles.navLink} onClick={() => go("sample")}>
                 示例诊断单
               </button>
-              <button type="button" className={styles.navPillCta} onClick={focusCheckForm}>
+              <button type="button" className={styles.navCta} onClick={focusCheckForm}>
                 立即免费测一次
               </button>
             </nav>
 
             <a className={styles.login} href="/">
-              客户工作台 <ChevronRight size={16} aria-hidden="true" />
+              客户工作台 <ArrowUpRight size={18} aria-hidden="true" />
             </a>
           </div>
         </header>
@@ -398,32 +399,19 @@ export function QuickCheck() {
           <>
             <div ref={heroSentinelRef} style={{ position: "absolute", top: 0, height: 48, width: 1 }} aria-hidden="true" />
 
-            {/* ── Act 1: MotionSites-Inspired Full-Bleed Scenic Hero + Three.js Optical Signal Field ── */}
             <section className={styles.heroStage} aria-label="免费 AI 品牌检测">
-              <div className={styles.heroBackdrop}>
-                <img
-                  src="/images/hero-arch.jpg"
-                  alt="极简清水混凝土与金属立面建筑实景"
-                  className={styles.heroImage}
-                />
-              </div>
-              <div className={styles.heroScrim} aria-hidden="true" />
-              <OpticalSignalField className={styles.heroCanvas} tone="light" />
-
-              <div className={styles.heroInner}>
-                <p className={styles.heroBadge}>
-                  <span className={styles.heroBadgeDot} aria-hidden="true" />
-                  免费 AI 品牌实测
-                </p>
+              <MeadowHero />
+              <div className={styles.heroCopy}>
                 <h1 className={styles.heroTitle}>
                   客户问 AI 选哪家时，<em>正在把生意推给竞品吗？</em>
                 </h1>
-                <p className={styles.heroLead}>
-                  输入品牌与业务，1 分钟看清主流 AI 到底推荐了谁。
-                </p>
+                <p className={styles.heroLead}>输入品牌与业务，<span>1 分钟看清主流 AI 到底推荐了谁。</span></p>
+              </div>
 
+              <div className={styles.heroDock}>
                 <form
                   className={styles.checkForm}
+                  aria-label="品牌检测"
                   onSubmit={(e) => {
                     e.preventDefault();
                     const brand = form.brand.trim(),
@@ -437,46 +425,44 @@ export function QuickCheck() {
                     go("confirm");
                   }}
                 >
+                  <div className={styles.formHeader}>
+                    <h2>免费 AI 品牌实测</h2>
+                    <button className={styles.link} type="button" onClick={() => go("sample")}>
+                      查看示例诊断单 <ChevronRight size={16} aria-hidden="true" />
+                    </button>
+                  </div>
                   <div className={styles.fields}>
                     {(
                       [
-                        ["brand", "品牌名称", "如青岚空间", Building2],
-                        ["service", "主营业务", "办公室装修", BriefcaseBusiness],
-                        ["region", "目标地区", "厦门或全国", MapPin],
+                        ["brand", "品牌名称", "如青岚空间"],
+                        ["service", "主营业务", "办公室装修"],
+                        ["region", "目标地区", "厦门或全国"],
                       ] as const
-                    ).map(([key, label, placeholder, Icon]) => (
+                    ).map(([key, label, placeholder]) => (
                       <label key={key} className={styles.fieldLabel}>
                         {label}
-                        <span className={styles.inputWrap}>
-                          <Icon size={18} aria-hidden="true" />
-                          <input
-                            ref={key === "brand" ? brandInputRef : undefined}
-                            value={form[key]}
-                            onChange={(e) => change(key, e.target.value)}
-                            required
-                            minLength={key === "brand" ? 2 : 1}
-                            maxLength={key === "region" ? 24 : 48}
-                            placeholder={placeholder}
-                          />
-                        </span>
+                        <input
+                          ref={key === "brand" ? brandInputRef : undefined}
+                          value={form[key]}
+                          onChange={(e) => change(key, e.target.value)}
+                          required
+                          minLength={key === "brand" ? 2 : 1}
+                          maxLength={key === "region" ? 24 : 48}
+                          placeholder={placeholder}
+                        />
                       </label>
                     ))}
-                    <button className={styles.primary}>
-                      生成检测问题 <ArrowRight size={19} aria-hidden="true" />
-                    </button>
                   </div>
-
-                  <div className={styles.formFoot}>
-                    <span className={styles.formNote}>
-                      {session && !session.engines.length
-                        ? "模型实测暂未开放，可先生成问题或预约解读。"
-                        : "无需注册，确认问题后再向 AI 提问。"}
-                    </span>
-                    <button type="button" className={styles.example} onClick={() => go("sample")}>
-                      <FileText size={17} aria-hidden="true" /> 查看示例诊断单{" "}
-                      <ChevronRight size={16} aria-hidden="true" />
-                    </button>
-                  </div>
+                  <button className={styles.detectButton} type="submit" aria-describedby="check-note">
+                    <ScanLine size={26} aria-hidden="true" />
+                    生成检测问题
+                    <ArrowRight size={26} aria-hidden="true" />
+                  </button>
+                  <p id="check-note" className={styles.formNote} role="status">
+                    {session && !session.engines.length
+                      ? "模型实测暂未开放，可先生成问题或预约解读。"
+                      : "无需注册，确认问题后再向 AI 提问。"}
+                  </p>
 
                   {savedSession && (
                     <div className={styles.formFoot}>
@@ -499,151 +485,103 @@ export function QuickCheck() {
               </div>
             </section>
 
-            {/* ── Act 2: Full-Bleed Architectural Spiral Backdrop · Real GEO Scenarios ── */}
-            <section id="how-it-works" className={`${styles.sceneBand} ${styles.painBand}`}>
-              <div className={styles.sceneBackdrop}>
-                <img
-                  src="/images/band-spiral.jpg"
-                  alt="现代清水混凝土环形中庭与螺旋楼梯建筑实景"
-                  loading="lazy"
-                />
+            <section id="how-it-works" className={styles.method}>
+              <div>
+                <h2 className={styles.sectionHeading}>产品不差，<span>为什么 AI 不提你？</span></h2>
+                <p className={styles.sectionLead}>
+                  客户直接问 AI 买哪家，你的品牌不在回答里，商机就没了。
+                </p>
+                <div className={styles.painSummaryBar}>
+                  <strong>只看真实模型原话</strong>
+                  <span>不编分数，不猜排名</span>
+                </div>
               </div>
-              <div className={styles.painScrim} aria-hidden="true" />
 
-              <div className={`${styles.wrap} ${styles.sceneContent}`}>
-                <div className={styles.painLayout}>
-                  <div className={styles.painIntroCard}>
-                    <h2 className={styles.sectionHeading}>产品不差，为什么 AI 不提你？</h2>
-                    <p className={styles.sectionLead}>
-                      客户直接问 AI 买哪家，你的品牌不在回答里，商机就没了。
-                    </p>
-                    <div className={styles.painSummaryBar}>
-                      <strong>只看真实模型原话</strong>
-                      <span>不编分数，不猜排名</span>
-                    </div>
+              <ol className={styles.steps}>
+                <li>
+                  <span className={styles.stepIndex}>01</span>
+                  <div>
+                    <span className={styles.painTag}>AI 到底怎么介绍你</span>
+                    <h3>用客户真实问法直接摸底</h3>
+                    <p>不点名自家品牌，还原买家看到的第一屏答案。</p>
                   </div>
+                </li>
+                <li>
+                  <span className={styles.stepIndex}>02</span>
+                  <div>
+                    <span className={styles.painTag}>为什么总推荐同行</span>
+                    <h3>分清推荐、提及还是缺席</h3>
+                    <p>高亮品牌位置，直接揪出同屏抢单的竞品名单。</p>
+                  </div>
+                </li>
+                <li>
+                  <span className={styles.stepIndex}>03</span>
+                  <div>
+                    <span className={styles.painTag}>发了稿还是没收录</span>
+                    <h3>顺着引用源精准补缺口</h3>
+                    <p>核对 AI 参考的来源链接，一眼看出缺了哪块资料。</p>
+                  </div>
+                </li>
+              </ol>
+            </section>
 
-                  <ol className={styles.painStack}>
-                    <li className={styles.painCard}>
-                      <span className={styles.stepIndex}>01</span>
-                      <div>
-                        <span className={styles.painTag}>AI 到底怎么介绍你</span>
-                        <h3>用客户真实问法直接摸底</h3>
-                        <p>不点名自家品牌，还原买家看到的第一屏答案。</p>
-                      </div>
-                    </li>
-                    <li className={styles.painCard}>
-                      <span className={styles.stepIndex}>02</span>
-                      <div>
-                        <span className={styles.painTag}>为什么总推荐同行</span>
-                        <h3>分清推荐、提及还是缺席</h3>
-                        <p>高亮品牌位置，直接揪出同屏抢单的竞品名单。</p>
-                      </div>
-                    </li>
-                    <li className={styles.painCard}>
-                      <span className={styles.stepIndex}>03</span>
-                      <div>
-                        <span className={styles.painTag}>发了稿还是没收录</span>
-                        <h3>顺着引用源精准补缺口</h3>
-                        <p>核对 AI 参考的来源链接，一眼看出缺了哪块资料。</p>
-                      </div>
-                    </li>
-                  </ol>
+            <section id="what-we-check" className={styles.diagnosis}>
+              <div>
+                <h2 className={styles.sectionHeading}>一份能直接<span>开工的诊断单</span></h2>
+                <p className={styles.sectionLead}>不搞黑箱评分，把原话、竞品和缺口一次摊开。</p>
+
+                <div className={styles.deliverableGrid}>
+                  <div>
+                    <strong>丢单原因一眼看清</strong>
+                    <span>展开回答原文，高亮品牌位置。</span>
+                  </div>
+                  <div>
+                    <strong>抢单对手是谁</strong>
+                    <span>自动抽出同屏出现的同行名单。</span>
+                  </div>
+                  <div>
+                    <strong>AI 信了哪些网页</strong>
+                    <span>汇总引用域名，定向补齐内容。</span>
+                  </div>
+                  <div>
+                    <strong>汇报一键存 PDF</strong>
+                    <span>展开全部原话，直接打印传阅。</span>
+                  </div>
+                </div>
+
+                <button type="button" className={styles.secondary} onClick={() => go("sample")}>
+                  看一份示例诊断单 <ArrowRight size={16} aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className={styles.reportNotes}>
+                <div>
+                  <h3>每句结论都有原文撑腰</h3>
+                  <p>标明实测模型与时间，本页 24 小时随时找回。</p>
+                </div>
+
+                <div>
+                  <h3>想持续抢回 AI 推荐位？</h3>
+                  <p>用工作台管事实卡、追多引擎排名、发稿自动复测。</p>
+                  <a href="/" className={styles.reportLink}>
+                    进入客户工作台 <ArrowRight size={16} aria-hidden="true" />
+                  </a>
                 </div>
               </div>
             </section>
 
-            {/* ── Act 3: Full-Bleed Dark Glass Tower Facade Backdrop · Actionable Diagnosis Bento ── */}
-            <section id="what-we-check" className={`${styles.sceneBand} ${styles.deepBand}`}>
-              <div className={styles.sceneBackdrop}>
-                <img
-                  src="/images/band-glass.jpg"
-                  alt="现代几何玻璃幕墙写字楼立面与暖光窗格实景"
-                  loading="lazy"
-                />
-              </div>
-              <div className={styles.deepScrim} aria-hidden="true" />
-
-              <div className={`${styles.wrap} ${styles.sceneContent}`}>
-                <div className={styles.bentoGrid}>
-                  <div className={styles.bentoMain}>
-                    <div>
-                      <h2>一份能直接开工的诊断单</h2>
-                      <p>不搞黑箱评分，把原话、竞品和缺口一次摊开。</p>
-                    </div>
-
-                    <div className={styles.deliverableGrid}>
-                      <div className={styles.deliverableItem}>
-                        <strong>丢单原因一眼看清</strong>
-                        <span>展开回答原文，高亮品牌位置。</span>
-                      </div>
-                      <div className={styles.deliverableItem}>
-                        <strong>抢单对手是谁</strong>
-                        <span>自动抽出同屏出现的同行名单。</span>
-                      </div>
-                      <div className={styles.deliverableItem}>
-                        <strong>AI 信了哪些网页</strong>
-                        <span>汇总引用域名，定向补齐内容。</span>
-                      </div>
-                      <div className={styles.deliverableItem}>
-                        <strong>汇报一键存 PDF</strong>
-                        <span>展开全部原话，直接打印传阅。</span>
-                      </div>
-                    </div>
-
-                    <button type="button" className={styles.deepButton} onClick={() => go("sample")}>
-                      看一份示例诊断单 <ArrowRight size={16} aria-hidden="true" />
-                    </button>
-                  </div>
-
-                  <div className={styles.bentoSide}>
-                    <div className={styles.bentoCard}>
-                      <div>
-                        <h3>每句结论都有原文撑腰</h3>
-                        <p>标明实测模型与时间，本页 24 小时随时找回。</p>
-                      </div>
-                    </div>
-
-                    <div className={styles.bentoCard}>
-                      <div>
-                        <h3>想持续抢回 AI 推荐位？</h3>
-                        <p>用工作台管事实卡、追多引擎排名、发稿自动复测。</p>
-                      </div>
-                      <a href="/" className={styles.deepLink}>
-                        进入客户工作台 <ArrowRight size={16} aria-hidden="true" />
-                      </a>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* ── Act 4: Full-Bleed Architectural Glass Skylight Backdrop · Closing CTA ── */}
-            <section className={`${styles.sceneBand} ${styles.closingBand}`}>
-              <div className={styles.sceneBackdrop}>
-                <img
-                  src="/images/band-atrium.jpg"
-                  alt="仰视现代建筑对称钢结构玻璃天窗实景"
-                  loading="lazy"
-                />
-              </div>
-              <div className={styles.closingScrim} aria-hidden="true" />
-
-              <div className={`${styles.wrap} ${styles.sceneContent}`}>
-                <div className={styles.closingInner}>
-                  <h2 className={styles.sectionHeading}>别等客户问完竞品，才查一次 AI</h2>
-                  <p className={styles.sectionLead}>
-                    填上品牌与业务，1 分钟免费看清 AI 原话。
-                  </p>
-                  <div className={styles.closingActions}>
-                    <button type="button" className={styles.primary} onClick={focusCheckForm}>
-                      立即免费检测品牌 <ArrowRight size={18} aria-hidden="true" />
-                    </button>
-                    <a href="/" className={styles.secondary}>
-                      登录客户工作台
-                    </a>
-                  </div>
-                </div>
+            <section className={styles.closingBand}>
+              <h2 className={styles.sectionHeading}>别等客户问完竞品，<span>才查一次 AI</span></h2>
+              <p className={styles.sectionLead}>
+                填上品牌与业务，1 分钟免费看清 AI 原话。
+              </p>
+              <div className={styles.closingActions}>
+                <button type="button" className={styles.primary} onClick={focusCheckForm}>
+                  立即免费检测品牌 <ArrowRight size={18} aria-hidden="true" />
+                </button>
+                <a href="/" className={styles.secondary}>
+                  登录客户工作台 <ArrowUpRight size={18} aria-hidden="true" />
+                </a>
               </div>
             </section>
           </>
