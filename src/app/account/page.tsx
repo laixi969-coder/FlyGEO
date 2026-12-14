@@ -1,5 +1,6 @@
 "use client";
 
+import { ADMIN_WORKSPACE_ID } from "@/data/pricing";
 import { CustomerStatement, useAccountStatement } from "@/components/shell/CustomerStatement";
 import Link from "next/link";
 import { ArrowRight, Coins, CreditCard, FileText } from "lucide-react";
@@ -21,6 +22,7 @@ export default function AccountPage() {
   const workspace = statement === "workspace";
   const account = typeof statement === "object" ? statement : undefined;
   const activePlan = pricingPlans.find(p => p.id === (account?.planId ?? currentPlanId));
+  const personal = account?.id === ADMIN_WORKSPACE_ID;
   const usage = account?.usage;
   const counts = workspace ? {
     probes: probes.filter(p => p.providerMode === "live").length,
@@ -56,7 +58,7 @@ export default function AccountPage() {
               href="/pricing"
               className="fg-btn-primary inline-flex h-9 items-center gap-1.5 px-4 text-xs font-medium"
             >
-              <span>升级套餐 / 充值点数</span>
+              <span>{personal ? "查看客户套餐" : "升级套餐 / 充值点数"}</span>
               <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
             </Link>
 
@@ -77,14 +79,14 @@ export default function AccountPage() {
 
           <div className="fg-card p-5">
             <div className="flex items-center justify-between text-xs text-[var(--ink-3)]">
-              <span>可用算力点数余额</span>
+              <span>{personal ? "管理员用量" : "可用算力点数余额"}</span>
               <Coins className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.6} />
             </div>
             <div className="mt-3 font-mono text-2xl font-semibold text-[var(--accent)] tabular-nums">
-              {(account?.credits ?? currentUserCredits).toLocaleString()}
+              {personal ? "独立计量" : (account?.credits ?? currentUserCredits).toLocaleString()}
             </div>
             <div className="mt-1.5 text-xs text-[var(--ink-3)]">
-              当前账户可用余额
+              {personal ? "调用单独记录，不占用客户额度" : "当前账户可用余额"}
             </div>
           </div>
 
@@ -102,13 +104,14 @@ export default function AccountPage() {
           </div>
         </div>
 
-        {account && <CustomerStatement account={account} />}
+        {account && !personal && <CustomerStatement account={account} />}
         {/* Usage Breakdown Table */}
         <section className="fg-card overflow-hidden">
           <div className="border-b border-[var(--border)] px-5 py-3.5">
             <h2 className="text-sm font-semibold text-[var(--ink-1)]">用量与预算估算</h2>
             <p className="mt-1 text-xs text-[var(--ink-3)]">
               {workspace ? "按本机实测与真实生成记录估算，已排除演示数据。"
+                : personal ? `管理员累计 API 调用 ${usage?.calls.toLocaleString() ?? 0} 次，按平台参考单价单独统计成本。`
                 : usage ? `本账户累计 API 调用 ${usage.calls.toLocaleString()} 次。下表按服务端探测和撰稿模型回执及当前点数标准估算，实际余额以上方显示为准。`
                 : "暂无用量统计。"}
             </p>

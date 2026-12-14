@@ -6,7 +6,7 @@ import { useGeoStore } from "@/store/useGeoStore";
 import { compareUsage, formatCost as money, rateKey, serviceTargets, shiftCalendarDays, summarizeUsage, type UsageSummary, type UsageTarget, type UsageRates } from "@/lib/geo/apiUsage";
 import { useUsageReceiptsSince } from "@/lib/geo/usageLedger";
 import type { DailySamples } from "@/lib/geo/adminOverview";
-import { isCustomerAccount } from "@/data/pricing";
+import { ADMIN_WORKSPACE_ID, isCustomerAccount } from "@/data/pricing";
 import { MonthlyApiBudget } from "./MonthlyApiBudget";
 import { CustomerOperations } from "./CustomerOperations";
 import styles from "./AdminOverview.module.css";
@@ -204,6 +204,7 @@ export function ApiCostPanel({ days }: { days: DailySamples[] }) {
       <select className={styles.sort} value={customerId} onChange={e => selectCustomer(e.target.value)}>
         <option value="*">全部工作区</option>
         {tenants.map(t => <option key={t.id} value={t.id}>{t.companyName} · {t.email}</option>)}
+        <option value={ADMIN_WORKSPACE_ID}>管理员工作台</option>
         <option value="">未归属客户</option>
       </select>
       <small>新调用按发起时的客户登录账户归属。迁入的旧回执保留原归属，公共测试列为未归属。</small>

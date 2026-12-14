@@ -2,16 +2,23 @@
 
 import { ArrowRight, Target } from "lucide-react";
 import { useState } from "react";
+import { SUPER_ADMIN_EMAIL } from "@/data/pricing";
 import { api } from "@/lib/business/client";
 import { OpticalSignalField } from "@/components/landing/OpticalSignalField";
 
-export function WorkspaceLogin({ staff = false }: { staff?: boolean }) {
+export function WorkspaceLogin({ staff = false, office }: { staff?: boolean; office?: string }) {
+  const [adminEmail, setAdminEmail] = useState(false);
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fields = new FormData(e.currentTarget);
+    if (!staff && String(fields.get("email")).trim().toLowerCase() === SUPER_ADMIN_EMAIL) {
+      setAdminEmail(true);
+      setError("");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -154,38 +161,53 @@ export function WorkspaceLogin({ staff = false }: { staff?: boolean }) {
                 type="email"
                 autoComplete="username"
                 name="email"
+                onChange={e => {
+                  setAdminEmail(e.target.value.trim().toLowerCase() === SUPER_ADMIN_EMAIL);
+                  setError("");
+                }}
                 placeholder="name@company.com"
                 required
               />
             </label>
 
-            <label className="grid gap-1.5 text-sm font-medium text-[var(--ink-1)]">
-              密码
-              <input
-                className="min-h-12 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3.5 text-[15px] text-[var(--ink-1)] outline-none transition-colors focus:border-[var(--accent)] focus:bg-[var(--bg)]"
-                type="password"
-                autoComplete="current-password"
-                name="password"
-                placeholder="请输入密码"
-                required
-              />
-            </label>
+            {adminEmail ? (
+              <div role="status" className="grid gap-4 text-sm leading-relaxed text-[var(--ink-2)]">
+                <p>请使用超级管理员账号登录运营后台，点击「我的工作台」进入。</p>
+                {office && <a href={office + "/admin"} className="fg-btn-primary inline-flex min-h-12 items-center justify-center font-semibold">
+                  前往运营后台 <ArrowRight size={16} className="ml-2" />
+                </a>}
+              </div>
+            ) : (
+              <>
+                <label className="grid gap-1.5 text-sm font-medium text-[var(--ink-1)]">
+                  密码
+                  <input
+                    className="min-h-12 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3.5 text-[15px] text-[var(--ink-1)] outline-none transition-colors focus:border-[var(--accent)] focus:bg-[var(--bg)]"
+                    type="password"
+                    autoComplete="current-password"
+                    name="password"
+                    placeholder="请输入密码"
+                    required
+                  />
+                </label>
 
-            {error && (
-              <p
-                role="alert"
-                className="rounded-lg bg-[var(--down-soft)] px-3.5 py-2.5 text-sm text-[var(--down)]"
-              >
-                {error}
-              </p>
+                {error && (
+                  <p
+                    role="alert"
+                    className="rounded-lg bg-[var(--down-soft)] px-3.5 py-2.5 text-sm text-[var(--down)]"
+                  >
+                    {error}
+                  </p>
+                )}
+
+                <button
+                  className="fg-btn-primary mt-1 min-h-12 px-4 text-[15px] font-semibold disabled:opacity-50"
+                  disabled={busy}
+                >
+                  {busy ? "正在登录…" : "登录工作台"}
+                </button>
+              </>
             )}
-
-            <button
-              className="fg-btn-primary mt-1 min-h-12 px-4 text-[15px] font-semibold disabled:opacity-50"
-              disabled={busy}
-            >
-              {busy ? "正在登录…" : "登录工作台"}
-            </button>
           </form>
         </div>
       </section>

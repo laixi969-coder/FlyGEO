@@ -4,8 +4,13 @@ export async function productFetch(url: string, init?: RequestInit) {
   const customer = typeof document !== "undefined" && document.documentElement.dataset.customer;
   if (!customer || customer === "staff") return fetch(url, init);
   const headers = new Headers(init?.headers);
-  headers.set("x-flygeo-expected-customer", customer);
+  const preview = document.documentElement.dataset.view === "preview";
+  headers.set("x-flygeo-expected-customer", preview ? "preview:" + customer : customer);
   const response = await fetch(url, { ...init, headers });
+  if (response.status === 401 && document.documentElement.dataset.office) {
+    location.replace(document.documentElement.dataset.office + "/admin");
+    throw new Error("工作台已失效，请重新进入。");
+  }
   if (response.headers.get("x-flygeo-account-changed") === "1") {
     location.reload();
     throw new Error("登录账户已切换，请刷新后重试。");

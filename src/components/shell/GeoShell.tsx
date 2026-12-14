@@ -34,6 +34,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { WorkspaceViewBar } from "./WorkspaceViewBar";
 import { syncAccount } from "./CustomerStatement";
 import { useGeoStore, type UiTheme } from "@/store/useGeoStore";
 import { LlmHubModal } from "@/components/modals/LlmHubModal";
@@ -159,7 +160,8 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
   } = useGeoStore();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  useEffect(watchClientReports, []);
+  const preview = document.documentElement.dataset.view === "preview";
+  useEffect(() => preview ? undefined : watchClientReports(), [preview]);
   useEffect(() => {
     if (pathname === "/account" || !document.documentElement.dataset.customer) return;
     const refresh = () => { void syncAccount().catch(() => {}); };
@@ -170,11 +172,11 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
   useEffect(() => {
     document.documentElement.dataset.theme = uiTheme;
     try {
-      localStorage.setItem("flygeo-theme", uiTheme);
+      if (!preview) localStorage.setItem("flygeo-theme", uiTheme);
     } catch {
       // ignore storage errors
     }
-  }, [uiTheme]);
+  }, [uiTheme, preview]);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -293,15 +295,16 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
         </div>
       )}
 
-      <Link
+      {!preview && <Link
         href="/check"
+        target={document.documentElement.dataset.view ? "_blank" : undefined}
         title="免费 AI 品牌检测"
         aria-label="免费 AI 品牌检测"
         className="fg-btn-primary mx-3.5 mb-3 flex min-h-10 shrink-0 items-center justify-center gap-2 px-3 text-sm font-semibold"
       >
         <ScanSearch size={17} className="shrink-0" />
         {!collapsed && <>免费 AI 品牌检测 <ArrowUpRight size={15} /></>}
-      </Link>
+      </Link>}
 
       {/* Nav Groups */}
       <nav className="flex-1 overflow-y-auto px-3 py-1" aria-label="主导航">
@@ -425,6 +428,7 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
 
       {/* Content Column */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <WorkspaceViewBar />
         <header className="flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg)]/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             {!hideSidebar && (
@@ -462,7 +466,7 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
             </span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2.5">
+          {!preview && <div className="flex shrink-0 items-center gap-2.5">
             {hideSidebar && (
               <button
                 type="button"
@@ -494,15 +498,19 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
               <span className="hidden sm:inline">新建品牌</span>
               <span className="sm:hidden">建档</span>
             </Link>
-          </div>
+          </div>}
         </header>
 
         <main id="main-content" className="min-h-0 flex-1 overflow-y-auto">
-          {children}
+          {preview ? (
+            <fieldset disabled aria-label="客户工作台只读预览" className="min-w-0 border-0 p-0 disabled:cursor-default">
+              {children}
+            </fieldset>
+          ) : children}
         </main>
       </div>
 
-      <LlmHubModal />
+      {!preview && <LlmHubModal />}
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import type { AdminTenantRecord } from "@/types/geo";
-import { DEFAULT_CREDIT_COSTS, SUPER_ADMIN_EMAIL } from "@/data/pricing";
+import { ADMIN_WORKSPACE_ID, DEFAULT_CREDIT_COSTS, SUPER_ADMIN_EMAIL } from "@/data/pricing";
 import { billingKey, calendarDate, prepareBillingChange, type BillingEntry } from "@/lib/geo/customerBilling";
 import { validUsageRate, type UsageReceipt } from "@/lib/geo/apiUsage";
 
@@ -26,6 +26,11 @@ export function db() {
     CREATE TABLE IF NOT EXISTS credentials (subject TEXT PRIMARY KEY, hash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, subject TEXT NOT NULL, expires INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS sessions_subject ON sessions(subject);
+    CREATE TABLE IF NOT EXISTS workspace_views (
+      digest TEXT PRIMARY KEY, parent TEXT NOT NULL, target TEXT NOT NULL, office TEXT NOT NULL,
+      pending INTEGER NOT NULL, expires INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS views_parent ON workspace_views(parent);
     CREATE TABLE IF NOT EXISTS billing (id TEXT PRIMARY KEY, customer TEXT NOT NULL, data TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS billing_customer ON billing(customer);
     CREATE TABLE IF NOT EXISTS usage (id TEXT PRIMARY KEY, customer TEXT, at INTEGER NOT NULL, data TEXT NOT NULL);
@@ -200,8 +205,8 @@ export function recordReceipt(r: UsageReceipt) {
   const owner = r.tenantId || null;
   const written = db().prepare(`
     INSERT INTO usage (id, customer, at, data)
-    SELECT ?, ?, ?, ? WHERE ? IS NULL OR EXISTS (SELECT 1 FROM customers WHERE id=?)
-  `).run(r.id, owner, r.at, JSON.stringify(r), owner, owner);
+    SELECT ?, ?, ?, ? WHERE ? IS NULL OR ?=? OR EXISTS (SELECT 1 FROM customers WHERE id=?)
+  `).run(r.id, owner, r.at, JSON.stringify(r), owner, ADMIN_WORKSPACE_ID, owner, owner);
   if (!written.changes) throw new BusinessError("回执关联的客户不存在：" + r.id);
 }
 export const digest = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -209,6 +214,7 @@ export function secretEqual(a: string, b: string) {
   return timingSafeEqual(Buffer.from(digest(a)), Buffer.from(digest(b)));
 }
 function revoke(id: string) {
+  db().prepare("DELETE FROM workspace_views WHERE target=?").run(id);
   db().prepare("DELETE FROM sessions WHERE subject=?").run(id);
 }
 export function changePassword(id: string, password: string) {

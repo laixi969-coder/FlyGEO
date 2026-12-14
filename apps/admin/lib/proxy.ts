@@ -1,7 +1,7 @@
 import { readBodyBytes, BodyTooLarge } from "@/lib/server/boundedBody";
 
 // Only these versioned operations may cross from the staff host to the business API.
-const actions = new Set(["login", "leads", "state", "billing", "usage", "changes", "migration", "password", "logout"]);
+const actions = new Set(["login", "workspace", "leads", "state", "billing", "usage", "changes", "migration", "password", "logout"]);
 export async function forward(req: Request, action: string, geo = false) {
   const err = (error: string, status: number) =>
     Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
@@ -29,6 +29,17 @@ export async function forward(req: Request, action: string, geo = false) {
       return err("业务服务连接需要 HTTPS。", 503);
     url.search = new URL(req.url).search;
     const headers = new Headers({ "x-flygeo-bridge": bridge, "content-type": "application/json" });
+    let productOrigin: string | undefined;
+    if (!geo && action === "workspace") {
+      const office = protocol + "://" + host;
+      if (req.method !== "POST" || req.headers.get("origin") !== office)
+        return err("请从运营后台打开工作台。", 403);
+      const product = new URL(process.env.FLYGEO_PRODUCT_ORIGIN || base);
+      if (product.protocol !== "https:" && !(product.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(product.hostname)))
+        return err("请配置客户工作台的 HTTPS 地址。", 503);
+      productOrigin = product.origin;
+      headers.set("x-flygeo-office-origin", office);
+    }
     const token = req.headers.get("cookie")?.match(/(?:^|;\s*)(flygeo_staff=[a-f0-9]{64})(?:;|$)/)?.[1];
     if (!token && action !== "login") return err("请登录运营后台。", 401);
     if (token) headers.set("cookie", token);
@@ -43,6 +54,10 @@ export async function forward(req: Request, action: string, geo = false) {
       redirect: "error",
       cache: "no-store",
     });
+    if (productOrigin && response.ok) {
+      const { ticket } = await response.json();
+      return Response.json({ ticket, productOrigin }, { headers: { "Cache-Control": "no-store" } });
+    }
     const result = new Response(response.body, {
       status: response.status,
       headers: { "content-type": "application/json", "Cache-Control": "private, no-store" },

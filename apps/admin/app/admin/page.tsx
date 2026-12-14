@@ -20,6 +20,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
+import { OpenWorkspace } from "./OpenWorkspace";
 import { OfficeWorkspace } from "./workspace";
 import { api } from "@/lib/business/client";
 import { LegacyMigration } from "./migration";
@@ -132,6 +133,7 @@ function AdminWorkspace() {
           </div>
 
           <div className="flex items-center gap-2">
+            <OpenWorkspace />
             <button
               type="button"
               onClick={handleLogout}
@@ -618,6 +620,9 @@ function AdminWorkspace() {
               </div>
 
               <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)]">
+                {!adminTenants.length && (
+                  <p className="px-4 py-5 text-sm text-[var(--ink-3)]">新增客户后，可在这里只读查看客户工作台，无需客户密码。</p>
+                )}
                 {(focusedCustomer ? [focusedCustomer] : adminTenants).map((t) => (
                   <div
                     key={t.id}
@@ -628,6 +633,7 @@ function AdminWorkspace() {
                       <div className="font-mono text-[11px] text-[var(--ink-3)]">{t.email}</div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      {isCustomerAccount(t) && <OpenWorkspace customer={t} />}
                       <button className="text-[var(--accent)]" onClick={() => {setPasswordFor(t.id); setTenantPassword("");}}>设置登录密码</button>
                       {passwordFor === t.id && <form onSubmit={async e => {
                         e.preventDefault();

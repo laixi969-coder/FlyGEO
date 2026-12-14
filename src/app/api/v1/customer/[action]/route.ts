@@ -1,8 +1,9 @@
-import { DEFAULT_CREDIT_COSTS } from "@/data/pricing";
+import { ADMIN_WORKSPACE_ID, DEFAULT_CREDIT_COSTS, SUPER_ADMIN_EMAIL } from "@/data/pricing";
 import { requestPlan } from "@/lib/business/leads";
-import { checkPageAccount, recheckSession } from "@/lib/business/access";
+import { endView, viewCookie, viewToken } from "@/lib/business/workspaceView";
+import { checkPageAccount, productAccess, recheckSession } from "@/lib/business/access";
 import { configuredMediaChannels, publicGateways } from "@/lib/business/gateways";
-import { customerPlans, instantReportsUsed } from "@/lib/business/entitlements";
+import { adminPlan, customerPlans, instantReportsUsed } from "@/lib/business/entitlements";
 import {
   bills,
   BusinessError,
@@ -23,11 +24,20 @@ async function handle(req: Request, ctx: Context) {
     const { action } = await ctx.params;
     if (req.method === "POST" && action === "login") {
       const body = await payload(req, 4096);
-      return sessionResponse(req, "customer", login("customer", body.email, body.password));
+      const response = sessionResponse(req, "customer", login("customer", body.email, body.password));
+      if (viewToken(req)) {
+        endView(req);
+        response.headers.append("Set-Cookie", viewCookie + "=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0");
+      }
+      return response;
     }
-    const id = subject(req, "customer");
+    const view = viewToken(req) ? productAccess(req) : null;
+    if (view instanceof Response) return view;
+    if (view && (view.role !== "view" || req.method !== "GET"))
+      throw new BusinessError("管理员工作台不能代客户提交操作。", 403);
+    const id = view?.customerId ?? subject(req, "customer");
     if (!id) throw new BusinessError("请登录客户账户。", 401);
-    const changed = checkPageAccount(req, id);
+    const changed = checkPageAccount(req, view?.identity ?? id);
     if (changed) return changed;
     if (req.method === "POST" && action === "apply") {
       const body = await payload(req, 2048);
@@ -39,7 +49,10 @@ async function handle(req: Request, ctx: Context) {
       return sessionResponse(req, "customer", "");
     }
     if (req.method === "GET" && action === "account") {
-      const t = customer(id);
+      const personal = id === ADMIN_WORKSPACE_ID;
+      const t = personal
+        ? { email: SUPER_ADMIN_EMAIL, companyName: "管理员工作台", planId: adminPlan.id, credits: adminPlan.includedCredits }
+        : customer(id);
       return json({
         id,
         email: t.email,
@@ -49,7 +62,7 @@ async function handle(req: Request, ctx: Context) {
         instantReportUsedCount: instantReportsUsed(id),
         ...(new URL(req.url).searchParams.get("includeUsage") === "1" && { usage: customerUsageCounts(id) }),
         settings: {
-          pricingPlans: customerPlans(),
+          pricingPlans: personal ? [...customerPlans(), adminPlan] : customerPlans(),
           creditPacks: readSetting("creditPacks"),
           creditCosts: readSetting("creditCosts") ?? DEFAULT_CREDIT_COSTS,
           mediaChannels: configuredMediaChannels(),

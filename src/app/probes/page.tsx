@@ -519,10 +519,11 @@ export default function ProbesPage() {
                 filteredProbes.map((prb) => {
                   const hr = prb.humanReview ? HUMAN_VERDICT_META[prb.humanReview.verdict] : null;
                   return (
-                    <button
+                    <a
                       key={prb.id}
-                      onClick={() => setSelectedProbeId(prb.id)}
-                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-left transition-colors duration-150 hover:border-[var(--accent)]/40 hover:bg-[var(--bg)]"
+                      href={"#answer-" + prb.id}
+                      onClick={event => { event.preventDefault(); setSelectedProbeId(prb.id); }}
+                      className="block w-full rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-left transition-colors duration-150 hover:border-[var(--accent)]/40 hover:bg-[var(--bg)]"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="text-xs font-medium text-[var(--ink-1)]">{prb.promptText}</div>
@@ -553,7 +554,7 @@ export default function ProbesPage() {
                         {prb.sampleIndex && prb.sampleIndex > 1 && <span>抽样 #{prb.sampleIndex}</span>}
                         {prb.citations.length > 0 && <span>{prb.citations.length} 个来源链接</span>}
                       </div>
-                    </button>
+                    </a>
                   );
                 })
               )}
@@ -686,13 +687,19 @@ export default function ProbesPage() {
                   {selectedProbe.promptText}
                 </h3>
               </div>
-              <button
-                onClick={() => setSelectedProbeId(null)}
+              <a
+                href="#probe-results"
+                onClick={event => {
+                  event.preventDefault();
+                  if (location.hash.startsWith("#answer-")) history.replaceState(history.state, "", location.pathname + location.search);
+                  openedAnswerHash.current = "";
+                  setSelectedProbeId(null);
+                }}
                 aria-label="关闭回答原文"
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--panel-2)]"
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
-              </button>
+              </a>
             </div>
 
             <div className="flex-1 space-y-5 overflow-y-auto p-4 text-sm sm:p-6">

@@ -1,3 +1,4 @@
+import { issueHandoff } from "@/lib/business/workspaceView";
 import { isDeepStrictEqual } from "node:util";
 import { recheckSession } from "@/lib/business/access";
 import {
@@ -48,6 +49,7 @@ async function handle(req: Request, ctx: Context) {
       const body = await payload(req, action === "migration" ? 128 * 1024 * 1024 : undefined);
       const expired = recheckSession(req, { role: "staff" });
       if (expired) return expired;
+      if (action === "workspace") return json(issueHandoff(req, body));
       if (action === "leads") return json(updateLead(body));
       if (action === "logout") {
         logout(req, "staff");

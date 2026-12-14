@@ -17,10 +17,16 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const customer = (await headers()).get("x-flygeo-customer");
+  const h = await headers();
+  const customer = h.get("x-flygeo-customer");
+  const raw = h.get("x-flygeo-view");
+  const view = raw ? JSON.parse(decodeURIComponent(raw)) : null;
   return (
     <html
       data-customer={customer || undefined}
+      data-view={view ? (view.preview ? "preview" : "personal") : undefined}
+      data-view-name={view?.name}
+      data-office={view?.office}
       lang="zh-CN"
       data-theme="instrument"
       suppressHydrationWarning

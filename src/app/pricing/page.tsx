@@ -26,6 +26,7 @@ export default function PricingPage() {
   const [toast, setToast] = useState<string | null>(null);
 
   const live = typeof document !== "undefined" && !!document.documentElement.dataset.customer;
+  const personal = typeof document !== "undefined" && document.documentElement.dataset.view === "personal";
   const [applying, setApplying] = useState(false);
   async function applyFor(name: string, body: object) {
     if (applying || !window.confirm("提交「" + name + "」申请？顾问将通过账户邮箱与你联系，不会自动扣款。")) return;
@@ -187,7 +188,7 @@ export default function PricingPage() {
                 <div className="mt-6 pt-2">
                   <button
                     type="button"
-                    disabled={isCurrent || applying}
+                    disabled={personal || isCurrent || applying}
                     onClick={() => {
                       if (live) { void applyFor(plan.name + cycleUnit, { plan: plan.id, cycle }); return; }
                       setCurrentPlanId(plan.id);
@@ -210,7 +211,7 @@ export default function PricingPage() {
                           : "fg-btn-secondary"
                     }`}
                   >
-                    {isCurrent ? "当前生效方案" : live ? "申请开通" : price === 0 ? "切换至免费版" : "立即开通 / 切换"}
+                    {personal ? "仅供客户申请" : isCurrent ? "当前生效方案" : live ? "申请开通" : price === 0 ? "切换至免费版" : "立即开通 / 切换"}
                   </button>
                 </div>
               </article>
@@ -250,6 +251,7 @@ export default function PricingPage() {
                   </div>
                   <button
                     type="button"
+                    disabled={personal}
                     onClick={() => {
                       if (live) { void applyFor(pk.name, { pack: pk.id }); return; }
                       const total = pk.credits + pk.bonusCredits;
@@ -258,7 +260,7 @@ export default function PricingPage() {
                     }}
                     className="fg-btn-primary h-8 shrink-0 px-3.5 font-mono text-xs font-medium tabular-nums"
                   >
-                    ¥{pk.priceYuan} {live ? "申请充值" : "充值"}
+                    ¥{pk.priceYuan} {personal ? "客户专享" : live ? "申请充值" : "充值"}
                   </button>
                 </div>
               ))}

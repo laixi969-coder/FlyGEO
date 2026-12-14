@@ -3,6 +3,7 @@
 import { confirmedCitation } from "@/lib/geo/verification";
 
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
+import { ADMIN_WORKSPACE_ID } from "@/data/pricing";
 import { syncAccount } from "@/components/shell/CustomerStatement";
 import { csvCell } from "@/lib/geo/exportText";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -200,6 +201,7 @@ export function MarketingReportCenter() {
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
   const currentPlan = pricingPlans.find((p) => p.id === currentPlanId) || pricingPlans[0];
+  const personal = currentPlanId === ADMIN_WORKSPACE_ID;
   const instantQuota = currentPlan?.instantReportQuota ?? 3;
   const instantRemaining = Math.max(0, instantQuota - instantReportUsedCount);
   const monthlyIncluded = currentPlan?.monthlyReportIncluded ?? true;
@@ -320,7 +322,7 @@ export function MarketingReportCenter() {
       setFeedback("所选期间没有实测回答。请选择已有实测的月份，或先完成探测。");
       return;
     }
-    if (reportType === "instant" && instantRemaining <= 0) {
+    if (!personal && reportType === "instant" && instantRemaining <= 0) {
       setFeedback(`当前套餐「${currentPlan?.name}」的即时营销报告赠送次数（${instantQuota} 次）已用完，请前往价格页升级或由超管在后台调整配额`);
       return;
     }
@@ -411,13 +413,14 @@ export function MarketingReportCenter() {
 
       if (typeof data.instantReportUsedCount === "number") {
         useGeoStore.setState({ instantReportUsedCount: data.instantReportUsedCount });
-      } else if (reportType === "instant") {
+      } else if (!personal && reportType === "instant") {
         incrementInstantReportUsed();
       }
       setExpandedReportId(created.id);
       setFeedback(
         reportType === "monthly"
           ? `已生成「${periodLabel}」月度营销报告（含完整排名与竞对名单），可直接导出 Markdown / Word / PDF`
+          : personal ? "已生成即时营销报告"
           : `已生成即时营销报告（剩余免费赠送额度 ${Math.max(0, instantQuota - useGeoStore.getState().instantReportUsedCount)}/${instantQuota} 次）`
       );
     } catch (err) {
@@ -465,14 +468,14 @@ export function MarketingReportCenter() {
 
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
           <span className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)] px-2.5 py-1 font-mono text-[var(--ink-2)] tabular-nums">
-            即时报告赠额：<strong className="text-[var(--accent)]">{instantRemaining}</strong> / {instantQuota} 次
+            {personal ? "即时报告不限次数" : <>即时报告赠额：<strong className="text-[var(--accent)]">{instantRemaining}</strong> / {instantQuota} 次</>}
           </span>
           <span className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)] px-2.5 py-1 text-[var(--ink-2)]">
             月度营销报告：{monthlyIncluded ? <strong className="text-[var(--up)]">已包含</strong> : "需升级套餐"}
           </span>
-          <Link href="/pricing" className="text-xs font-medium text-[var(--accent)] hover:underline">
+          {!personal && <Link href="/pricing" className="text-xs font-medium text-[var(--accent)] hover:underline">
             升级配额
-          </Link>
+          </Link>}
         </div>
       </div>
 
@@ -510,7 +513,7 @@ export function MarketingReportCenter() {
             ) : (
               <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
             )}
-            <span>生成即时营销报告（余 {instantRemaining} 次）</span>
+            <span>生成即时营销报告{!personal && `（余 ${instantRemaining} 次）`}</span>
           </button>
         </div>
 

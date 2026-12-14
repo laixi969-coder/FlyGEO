@@ -5,7 +5,7 @@ import { productFetch } from "@/lib/business/client";
 import type { UsageRates, UsageRate } from "@/lib/geo/apiUsage";
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import type {
   ActionItem,
   AdminAuditEntry,
@@ -712,6 +712,24 @@ export interface GeoState {
   incrementSkillUsage: (id: string) => void;
 }
 
+const preview = typeof document !== "undefined" && document.documentElement.dataset.view === "preview";
+
+// Read only the selected customer's local work, never their connections or credentials.
+// Even automatic hydration, account refresh and background effects cannot persist preview data.
+function previewState(raw: string | null) {
+  if (!raw) return null;
+  const { version, state } = JSON.parse(raw);
+  const keys = [
+    "activeBrandId", "prompts", "questionSources", "probes", "reputations", "articles",
+    "actionItems", "siteAudits", "customSkills", "keywordPools", "keywordAssets",
+    "keywordImportBatches", "marketingReports", "mediaOrders", "creatorInquiries",
+    "aiReferralEvents", "reputationCommentRounds", "uiTheme",
+  ];
+  const safe = Object.fromEntries(keys.filter(key => Object.hasOwn(state, key)).map(key => [key, state[key]]));
+  safe.brands = state.brands?.map(({ alertWebhook, ...brand }: BrandProfile) => brand);
+  return JSON.stringify({ version, state: safe });
+}
+
 export const useGeoStore = create<GeoState>()(
   persist(
     (set, get) => ({
@@ -797,7 +815,7 @@ export const useGeoStore = create<GeoState>()(
         if (typeof document !== "undefined") {
           document.documentElement.dataset.theme = theme;
           try {
-            localStorage.setItem("flygeo-theme", theme);
+            if (!preview) localStorage.setItem("flygeo-theme", theme);
           } catch {
             // ignore storage errors
           }
@@ -1757,6 +1775,11 @@ export const useGeoStore = create<GeoState>()(
     {
       name: typeof document !== "undefined" && document.documentElement.dataset.customer
         ? "flygeo-customer-v1-" + document.documentElement.dataset.customer : "flygeo-studio-v1",
+      ...(preview && { storage: createJSONStorage(() => ({
+        getItem: (key) => previewState(localStorage.getItem(key)),
+        setItem: () => {},
+        removeItem: () => {},
+      })) }),
       version: 2,
       merge: (persistedState, currentState) => {
         const persisted = (persistedState || {}) as Partial<GeoState>;

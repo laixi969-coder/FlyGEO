@@ -104,7 +104,7 @@ export function AiReferralAnalyticsCard() {
     ];
     const pick = sampleReferrers[Math.floor(Math.random() * sampleReferrers.length)];
     try {
-      const res = await fetch("/api/geo/referral", {
+      const res = await productFetch("/api/geo/referral", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

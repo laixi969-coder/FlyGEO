@@ -1,3 +1,5 @@
+import { viewToken } from "@/lib/business/workspaceView";
+import { productAccess } from "@/lib/business/access";
 import { digest } from "@/lib/business/database";
 import { readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -81,6 +83,10 @@ async function getStats(req: Request, customerId?: string) {
 export const GET = workspaceGet(getStats);
 
 export async function POST(req: Request) {
+  if (viewToken(req) || req.headers.has("x-flygeo-expected-customer")) {
+    const session = productAccess(req);
+    if (session instanceof Response) return session;
+  }
   try {
     const raw = (await readBodyBytes(req, 16 * 1024)).toString("utf8");
     const body = (raw ? JSON.parse(raw) : {}) as {

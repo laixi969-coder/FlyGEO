@@ -6,6 +6,8 @@ import type {
   PricingPlan,
 } from "@/types/geo";
 
+// Customer IDs are restricted to letters, digits, "-" and "_".
+export const ADMIN_WORKSPACE_ID = "@admin";
 export const SUPER_ADMIN_EMAIL = "66445039@qq.com";
 
 export function isCustomerAccount(account: Pick<AdminTenantRecord, "email">) {

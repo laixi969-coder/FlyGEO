@@ -3,15 +3,19 @@ import { BusinessError } from "./database";
 export function json(value: unknown, status = 200) {
   return Response.json(value, { status, headers: { "Cache-Control": "private, no-store" } });
 }
-export function originCheck(req: Request) {
+export function transportCheck(req: Request) {
   const host = req.headers.get("host") || new URL(req.url).host;
   const proto = req.headers.get("x-forwarded-proto") || new URL(req.url).protocol.slice(0, -1);
   if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(host) && proto !== "https")
     throw new BusinessError("远程连接需要 HTTPS。", 403);
+  return proto + "://" + host;
+}
+export function originCheck(req: Request) {
+  const site = transportCheck(req);
   const origin = req.headers.get("origin");
   if (
     req.method !== "GET" &&
-    (req.headers.get("sec-fetch-site") === "cross-site" || (origin && origin !== proto + "://" + host))
+    (req.headers.get("sec-fetch-site") === "cross-site" || (origin && origin !== site))
   )
     throw new BusinessError("请从当前应用提交。", 403);
 }

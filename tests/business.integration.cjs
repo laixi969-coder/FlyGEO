@@ -163,6 +163,65 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
   assert.deepEqual(await (await client("usage?tenantId=customer-a", undefined, cb)).json(), []);
   assert.equal((await (await client("usage", undefined, ca)).json()).length, 1);
   assert.equal((await (await client("account", undefined, cb)).json()).billing[0].reference, "b-only");
+  if (previous === officeScript) await t.test("staff handoff opens an independent workspace or a read-only customer view", async () => {
+    const parent = await token(await admin("login", { email: "66445039@qq.com", password }));
+    const personal = { mode: "personal" };
+    const preview = { mode: "preview", customerId: a.id };
+    const grant = (input, cookie = parent) => admin("workspace", input, cookie);
+    const exchange = (ticket, origin = office.origin) => fetch(product.origin + "/api/v1/workspace", {
+      method: "POST", redirect: "manual", body: new URLSearchParams({ ticket }), headers: { origin },
+    });
+    async function enter(input) {
+      const response = await grant(input);
+      assert.equal(response.status, 200);
+      const { ticket, productOrigin } = await response.json();
+      assert.equal(productOrigin, product.origin);
+      assert.equal((await exchange(ticket, product.origin)).status, 403);
+      const result = await exchange(ticket);
+      assert.equal(result.status, 303);
+      assert.equal(result.headers.get("location"), "/");
+      assert.match(result.headers.get("set-cookie"), /^flygeo_view=.*HttpOnly/);
+      assert.equal((await exchange(ticket)).status, 403);
+      return result.headers.get("set-cookie").split(";")[0];
+    }
+    assert.equal((await grant(personal, ca)).status, 401);
+    assert.equal((await grant({ mode: "preview", customerId: "missing" })).status, 403);
+    assert.equal((await grant({ mode: "preview", customerId: "@admin" })).status, 403);
+    const own = await enter(personal);
+    const self = await (await client("account", undefined, own)).json();
+    assert.equal(self.id, "@admin");
+    assert.deepEqual(self.billing, []);
+    assert.equal((await admin("state", undefined, own)).status, 401);
+    assert.equal((await (await admin("state", undefined, parent)).json()).customers.length, 2);
+    const bound = (path, cookie, identity, method = "POST") => fetch(product.origin + path, {
+      method, headers: { cookie, origin: product.origin, "content-type": "application/json", "x-flygeo-expected-customer": identity },
+      body: method === "POST" ? JSON.stringify({ action: "enable", brand: "fixture" }) : undefined,
+    });
+    assert.equal((await bound("/api/geo/retests", own, self.id)).status, 200);
+    assert.equal((await bound("/api/v1/customer/apply", own, self.id)).status, 403);
+    const view = await enter(preview);
+    const cookies = view + "; " + cb;
+    const account = await (await client("account", undefined, cookies)).json();
+    assert.equal(account.id, a.id);
+    assert.equal(account.billing.length, 3);
+    const html = await (await send(product.origin + "/", undefined, cookies)).text();
+    assert.match(html, /data-view="preview"/);
+    assert.match(html, /data-customer="customer-a"/);
+    assert.equal((await bound("/api/v1/customer/account", cookies, a.id, "GET")).status, 409);
+    for (const path of ["/api/geo/probe", "/api/geo/retests", "/api/geo/publish-media", "/api/geo/referral",
+      "/api/client-reports/manage", "/api/v1/customer/apply", "/api/v1/customer/logout"]) {
+      assert.equal((await send(product.origin + path, {}, cookies)).status, 403, path);
+    }
+    assert.equal((await bound("/api/v1/workspace", cookies, "preview:" + a.id, "DELETE")).status, 200);
+    assert.equal((await client("account", undefined, view)).status, 401);
+    assert.equal((await (await client("account", undefined, cb)).json()).id, b.id);
+    const active = await enter(preview);
+    const { ticket } = await (await grant(personal)).json();
+    assert.equal((await admin("logout", {}, parent)).status, 200);
+    assert.equal((await client("account", undefined, active)).status, 401);
+    assert.equal((await client("account", undefined, own)).status, 401);
+    assert.equal((await exchange(ticket)).status, 403);
+  });
   await t.test("a stale page cannot read or write through a newly selected account", async () => {
     const stale = (path, method = "GET", expected = a.id) => fetch(product.origin + path, {
       method, headers: { cookie: cb, origin: product.origin, "x-flygeo-expected-customer": expected,

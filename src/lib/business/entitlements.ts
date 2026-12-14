@@ -1,4 +1,4 @@
-import { DEFAULT_PRICING_PLANS } from "@/data/pricing";
+import { ADMIN_WORKSPACE_ID, DEFAULT_PRICING_PLANS } from "@/data/pricing";
 import type { PricingPlan } from "@/types/geo";
 import { atomic, BusinessError, customer, db, readSetting } from "./database";
 
@@ -20,7 +20,16 @@ export function customerPlans() {
   });
 }
 
+// A private, non-saleable plan. No customer row or customer credentials are created.
+export const adminPlan = {
+  ...DEFAULT_PRICING_PLANS.find(p => p.id === "cn-pro")!,
+  id: ADMIN_WORKSPACE_ID, name: "管理员专属", enabled: false, monthlyPrice: 0,
+  includedCredits: 0, instantReportQuota: 0, commentAuditPerRound: 30, competitorIdentityPairs: 20,
+  monthlyReportIncluded: true,
+};
+
 export function customerPlan(id: string) {
+  if (id === ADMIN_WORKSPACE_ID) return adminPlan;
   const account = customer(id);
   if (account?.status !== "active") throw new BusinessError("请登录客户账户。", 401);
   const plan = customerPlans().find(p => p.id === account.planId);
@@ -36,7 +45,7 @@ export function instantReportsUsed(customerId: string) {
 export async function withReportAllowance<T extends object>(
   customerId: string | undefined, type: "instant" | "monthly", generate: () => Promise<T>,
 ) {
-  if (!customerId) return generate();
+  if (!customerId || customerId === ADMIN_WORKSPACE_ID) return generate();
   if (type === "monthly") {
     if (!customerPlan(customerId).monthlyReportIncluded) throw new BusinessError("当前套餐未包含月度营销报告。", 403);
     return generate();

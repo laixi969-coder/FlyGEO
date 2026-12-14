@@ -68,7 +68,7 @@ export function CustomerStatement({ account }: { account: Account }) {
             {account.companyName} · {account.email}
           </p>
         </div>
-        <button
+        {!document.documentElement.dataset.view && <button
           className="fg-btn-secondary px-3"
           onClick={async () => {
             try {
@@ -81,7 +81,7 @@ export function CustomerStatement({ account }: { account: Account }) {
           }}
         >
           退出账户
-        </button>
+        </button>}
       </header>
       {account.billing.length ? (
         <div className="overflow-x-auto">

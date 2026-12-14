@@ -333,7 +333,7 @@ p {
   .fg-overview-metrics > .fg-card { padding: 1.125rem; min-width: 0; }
 }
 @media (max-width: 639px) {
-  #main-content > div.mx-auto { padding-inline: 16px; }
+  #main-content > div.mx-auto, #main-content > fieldset > div.mx-auto { padding-inline: 16px; }
   #main-content :is(.fg-btn-primary, .fg-btn-secondary),
   #question-bank :is(button, input:not([type=checkbox])),
   #probe-results select, #domestic-coverage :is(button, summary, a) {
