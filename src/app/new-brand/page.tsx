@@ -507,7 +507,7 @@ export default function NewBrandPage() {
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left Live Brand Profile Preview Card */}
-          <aside className="lg:col-span-4">
+          <aside className="order-last lg:order-first lg:col-span-4">
             <div className="fg-card sticky top-6 p-6">
               <div className="flex items-center justify-between">
                 <div>
@@ -628,7 +628,7 @@ export default function NewBrandPage() {
             {step === 1 ? (
               <>
                 {!formOnly && (
-                  <div className="rounded-2xl border border-[var(--border)] bg-white p-6">
+                  <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-6">
                     <div className="flex items-center justify-between border-b border-[var(--border)] pb-4">
                       <div>
                         <h1 className="text-base font-medium text-[var(--ink-1)]">品牌资料顾问</h1>
@@ -654,7 +654,7 @@ export default function NewBrandPage() {
                           type="button"
                           onClick={() => setHasWebsite(true)}
                           className={`h-7 rounded-md px-3 text-xs ${
-                            hasWebsite ? "bg-white font-medium text-[var(--ink-1)] shadow-xs" : "text-[var(--ink-3)]"
+                            hasWebsite ? "bg-[var(--bg)] font-medium text-[var(--ink-1)] shadow-xs" : "text-[var(--ink-3)]"
                           }`}
                         >
                           有官网
@@ -663,7 +663,7 @@ export default function NewBrandPage() {
                           type="button"
                           onClick={() => setHasWebsite(false)}
                           className={`h-7 rounded-md px-3 text-xs ${
-                            !hasWebsite ? "bg-white font-medium text-[var(--ink-1)] shadow-xs" : "text-[var(--ink-3)]"
+                            !hasWebsite ? "bg-[var(--bg)] font-medium text-[var(--ink-1)] shadow-xs" : "text-[var(--ink-3)]"
                           }`}
                         >
                           没有官网
@@ -683,10 +683,10 @@ export default function NewBrandPage() {
                     <form onSubmit={handleAskAdvisor} className="mt-4 space-y-3">
                       <textarea
                         rows={3}
-                        value={chatInput}
+                        aria-label="品牌名称和业务介绍" value={chatInput}
                         onChange={(e) => setChatInput(e.target.value)}
                         placeholder="例：我做的是杭州本地高端月子中心「云栖母婴」，面向中产产后妈妈，主打独栋院落与三甲护士 1v1 护理，想做豆包和 DeepSeek 曝光监测"
-                        className="w-full resize-none rounded-xl border border-[var(--border-strong)] bg-[var(--panel-2)] p-3.5 text-sm text-[var(--ink-1)] placeholder-[var(--ink-3)] outline-none focus:border-[var(--accent)] focus:bg-white"
+                        className="w-full resize-none rounded-xl border border-[var(--border-strong)] bg-[var(--panel-2)] p-3.5 text-sm text-[var(--ink-1)] placeholder-[var(--ink-3)] outline-none focus:border-[var(--accent)] focus:bg-[var(--bg)]"
                       />
                       <div className="flex items-center justify-between">
                         <span className="text-xs text-[var(--ink-3)]">
@@ -742,7 +742,7 @@ export default function NewBrandPage() {
 
                 {/* Editable Evidence-Backed Profile Card */}
                 {(hasDraftCard || formOnly) && (
-                  <div className="rounded-2xl border border-[var(--border)] bg-white p-6">
+                  <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-6">
                     <div className="flex items-center justify-between border-b border-[var(--border)] pb-4">
                       <div>
                         <h2 className="text-base font-medium text-[var(--ink-1)]">
@@ -771,7 +771,7 @@ export default function NewBrandPage() {
                             className={`rounded-xl border p-3 text-left transition-colors duration-150 ${
                               draft.market === "domestic"
                                 ? "border-[var(--accent)] bg-[var(--accent-soft)]"
-                                : "border-[var(--border)] bg-white hover:bg-[var(--panel-2)]"
+                                : "border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--panel-2)]"
                             }`}
                           >
                             <div className="font-medium text-[var(--ink-1)]">国内市场</div>
@@ -783,7 +783,7 @@ export default function NewBrandPage() {
                             className={`rounded-xl border p-3 text-left transition-colors duration-150 ${
                               draft.market === "global"
                                 ? "border-[var(--accent)] bg-[var(--accent-soft)]"
-                                : "border-[var(--border)] bg-white hover:bg-[var(--panel-2)]"
+                                : "border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--panel-2)]"
                             }`}
                           >
                             <div className="font-medium text-[var(--ink-1)]">海外市场</div>
@@ -813,7 +813,7 @@ export default function NewBrandPage() {
                               className={`rounded-xl border p-3 text-left transition-colors duration-150 ${
                                 draft.identity === item.id
                                   ? "border-[var(--accent)] bg-[var(--accent-soft)]"
-                                  : "border-[var(--border)] bg-white hover:bg-[var(--panel-2)]"
+                                  : "border-[var(--border)] bg-[var(--bg)] hover:bg-[var(--panel-2)]"
                               }`}
                             >
                               <div className="font-medium text-[var(--ink-1)]">{item.title}</div>
@@ -942,7 +942,7 @@ export default function NewBrandPage() {
                                 }
                               }}
                               placeholder="添加品类词"
-                              className="h-8 w-32 rounded-lg border border-[var(--border-strong)] bg-white px-2.5 text-xs outline-none focus:border-[var(--accent)]"
+                              className="h-8 w-32 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-xs outline-none focus:border-[var(--accent)]"
                             />
                             <button
                               type="button"
@@ -1003,7 +1003,7 @@ export default function NewBrandPage() {
                                 }
                               }}
                               placeholder="添加竞品"
-                              className="h-8 w-32 rounded-lg border border-[var(--border-strong)] bg-white px-2.5 text-xs outline-none focus:border-[var(--accent)]"
+                              className="h-8 w-32 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-xs outline-none focus:border-[var(--accent)]"
                             />
                             <button
                               type="button"
@@ -1033,7 +1033,7 @@ export default function NewBrandPage() {
                           value={draft.summary}
                           onChange={(e) => setDraft({ ...draft, summary: e.target.value })}
                           placeholder="描述目标客群、主营产品与商业模式"
-                          className="w-full resize-none rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] p-3 text-sm text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-white"
+                          className="w-full resize-none rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] p-3 text-sm text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-[var(--bg)]"
                         />
                         <div className="flex items-center gap-1.5 text-[11px] text-[var(--ink-3)]">
                           <ShieldAlert className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
@@ -1061,7 +1061,7 @@ export default function NewBrandPage() {
               </>
             ) : (
               /* STEP 2: Select Monitoring Prompts */
-              <div className="rounded-2xl border border-[var(--border)] bg-white p-6">
+              <div className="rounded-2xl border border-[var(--border)] bg-[var(--bg)] p-6">
                 <div className="flex items-center justify-between border-b border-[var(--border)] pb-4">
                   <div>
                     <h2 className="text-base font-medium text-[var(--ink-1)]">
@@ -1086,7 +1086,7 @@ export default function NewBrandPage() {
                       className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors duration-150 ${
                         pmt.selected
                           ? "border-[var(--accent)]/40 bg-[var(--accent-soft)]"
-                          : "border-[var(--border)] bg-white"
+                          : "border-[var(--border)] bg-[var(--bg)]"
                       }`}
                     >
                       <label className="flex flex-1 cursor-pointer items-center gap-3">
@@ -1147,7 +1147,7 @@ export default function NewBrandPage() {
                     value={customPromptText}
                     onChange={(e) => setCustomPromptText(e.target.value)}
                     placeholder="添加自定义消费者问句"
-                    className="h-9 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-white"
+                    className="h-9 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-[var(--bg)]"
                   />
                   <button
                     type="button"
@@ -1159,7 +1159,7 @@ export default function NewBrandPage() {
                       ]);
                       setCustomPromptText("");
                     }}
-                    className="h-9 rounded-lg border border-[var(--border-strong)] bg-white px-3.5 text-xs font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
+                    className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3.5 text-xs font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
                   >
                     添加问句
                   </button>

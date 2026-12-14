@@ -75,6 +75,7 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
     FLYGEO_RETEST_ENABLED: "1",
     FLYGEO_RETEST_DAILY_SAMPLES: "100",
     DEEPSEEK_API_KEY: "fixture",
+    FLYGEO_CHECK_ENGINES: "",
     FLYGEO_ADMIN_BRIDGE_KEY: bridge,
     FLYGEO_ADMIN_PASSWORD: password,
     FLYGEO_REPORT_DIR: join(dir, "reports"),
@@ -169,7 +170,7 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
       body: method === "POST" ? "{}" : undefined,
     });
     for (const [path, method] of [
-      ["/api/v1/customer/account"], ["/api/v1/customer/usage"], ["/api/v1/customer/logout", "POST"],
+      ["/api/v1/customer/apply", "POST"], ["/api/v1/customer/account"], ["/api/v1/customer/usage"], ["/api/v1/customer/logout", "POST"],
       ["/api/geo/referral?brandId=shared"], ["/api/geo/test-engine", "POST"],
       ["/api/client-reports/manage?brand=shared"], ["/api/client-reports/manage", "POST"],
     ]) {
@@ -301,6 +302,32 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
   await office.stop();
   assert.equal((await client("account", undefined, ca)).status, 200);
   office = await launch(officeScript, adminPort, vars);
+  await t.test("public quick check, consent-only lead and customer plan request are isolated", async () => {
+    assert.equal((await send(product.origin + "/check")).status, 200);
+    assert.equal((await admin("leads", undefined, ca)).status, 401);
+    assert.equal((await send(product.origin + "/api/v1/office/leads", undefined, staff)).status, 403);
+    const url = product.origin + "/api/check";
+    const init = await send(url, { action: "visit", source: "test" });
+    const browser = init.headers.get("set-cookie").split(";")[0];
+    const session = await init.json();
+    assert.deepEqual(session.engines, []);
+    const form = { token: session.token, brand: "测试空间", region: "厦门", service: "办公室装修",
+      question: "厦门有哪些值得推荐的装修公司？", contact: "guest@example.test" };
+    assert.equal((await send(url, { ...form, action: "start" }, browser)).status, 503);
+    assert.equal((await send(url, { ...form, action: "book" }, browser)).status, 400);
+    assert.equal((await send(url, { ...form, action: "book", consent: true }, browser)).status, 200);
+    const choice = { plan: "cn-entry", cycle: "monthly", customerId: b.id };
+    assert.equal((await client("apply", choice)).status, 401);
+    assert.equal((await client("apply", choice, ca)).status, 200);
+    assert.equal((await client("apply", choice, ca)).status, 200);
+    const { leads } = await (await admin("leads", undefined, staff)).json();
+    assert.equal(leads.length, 2);
+    assert.equal(leads.find(l => !l.report).customerId, a.id);
+    assert.equal(leads.find(l => l.report).report.slots.length, 0);
+    const updated = await client("account", undefined, ca);
+    assert.equal((await updated.json()).planId, a.planId);
+    assert.doesNotMatch(JSON.stringify(await (await admin("state", undefined, staff)).json()), /guest@example/);
+  });
   const revision = { ...refund, reference: "after-upgrade", cents: 500 };
   assert.equal((await admin("billing", { rows: [revision] }, staff)).status, 200);
   await office.stop();

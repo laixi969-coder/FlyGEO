@@ -262,3 +262,26 @@ p {
     animation-duration: 0.01ms !important;
   }
 }
+
+@media (max-width: 1023px) {
+  .fg-overview-metrics > :first-child { grid-column: 1 / -1; }
+  .fg-overview-metrics > .fg-card { padding: 1rem; min-width: 0; }
+}
+@media (max-width: 639px) {
+  #main-content > div.mx-auto { padding-inline: 16px; }
+  #main-content :is(.fg-btn-primary, .fg-btn-secondary),
+  #question-bank :is(button, input:not([type=checkbox])),
+  #probe-results select, #domestic-coverage :is(button, summary, a) {
+    min-height: 44px; font-size: 14px;
+  }
+  #question-bank input:not([type=checkbox]) { font-size: 16px; }
+  #question-bank .flex:has(> input[aria-label="拓展核心词"]) { flex-wrap: wrap; }
+  #domestic-coverage :is(table,tbody,tr,th,td) { display: block; width: 100%; }
+  #domestic-coverage thead { display: none; }
+  #domestic-coverage tr { padding-block: 12px; }
+  #domestic-coverage :is(th,td) { padding: 3px 0; font-size: 14px; overflow-wrap: anywhere; }
+  #domestic-coverage :is(summary,a) { line-height: 44px; }
+  #domestic-coverage a { display: inline-block; }
+  #domestic-coverage th { font-weight: 650; font-size: 16px; }
+  #probe-results button { overflow-wrap: anywhere; }
+}

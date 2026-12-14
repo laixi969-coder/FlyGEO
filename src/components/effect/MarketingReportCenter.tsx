@@ -480,7 +480,7 @@ export function MarketingReportCenter() {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--panel-2)]/50 p-3.5 text-xs">
         <div className="flex flex-wrap items-center gap-2">
           <input
-            type="month"
+            aria-label="月报月份" type="month"
             value={monthValue}
             onChange={(e) => setMonthValue(e.target.value)}
             className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 font-mono text-xs text-[var(--ink-1)] outline-none"

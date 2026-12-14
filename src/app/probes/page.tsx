@@ -97,7 +97,7 @@ export default function ProbesPage() {
   const openedAnswerHash = useRef("");
 
   useEffect(() => {
-    setSelectedProbeId(null);
+    setSelectedProbeId(previous => previous && probes.some(p => p.id === previous && p.brandId === brand?.id) ? previous : null);
     setProbeError(null);
   }, [brand?.id]);
 
@@ -283,18 +283,18 @@ export default function ProbesPage() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)]">
-              多引擎 AI 探测与跨模型诊断
+              问题监测与回答核验
             </h1>
             <p className="mt-1 text-sm text-[var(--ink-3)]">
-              支持联网 / 不联网双侧跨模型对照、多次抽样消除随机波动、词表批量导入与 AI 原话 5 态人工核验
+              先选客户会问的问题，再对比各模型回答。重复抽样有助于观察结果波动。
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 max-sm:[&>*]:min-h-11">
             <select
               value={samplesPerPrompt}
               onChange={(e) => setSamplesPerPrompt(Number(e.target.value) as 1 | 3 | 5)}
               title="每题每引擎重复抽样次数"
-              className="h-9 rounded-lg border border-[var(--border-strong)] bg-white px-2.5 text-xs font-medium text-[var(--ink-1)] outline-none"
+              className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-xs font-medium text-[var(--ink-1)] outline-none"
             >
               <option value={1}>每题抽样 1 次</option>
               <option value={3}>每题抽样 3 次（去波动）</option>
@@ -303,7 +303,7 @@ export default function ProbesPage() {
             <button
               onClick={() => handleRunProbe("fast")}
               disabled={running || enabledPrompts.length === 0}
-              className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-white px-3.5 text-xs font-medium text-[var(--ink-1)] transition-colors duration-150 hover:bg-[var(--panel-2)] disabled:opacity-40"
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3.5 text-xs font-medium text-[var(--ink-1)] transition-colors duration-150 hover:bg-[var(--panel-2)] disabled:opacity-40"
             >
               <Zap className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.5} />
               <span>{fastIsLive ? "极速实测" : "模拟检测"}（{fastEngine.shortName} × {Math.min(5, enabledPrompts.length)} 题）</span>
@@ -333,10 +333,237 @@ export default function ProbesPage() {
           </div>
         )}
 
-        {brand?.market === "domestic" && <DomesticCoveragePanel key={brand.id} brand={brand} samples={samplesPerPrompt} running={running} onRunning={setRunning} />}
+        <nav aria-label="监测页快捷入口" className="flex flex-wrap gap-x-5 text-sm font-medium text-[var(--accent)]">
+          <a className="inline-flex min-h-11 items-center" href="#question-bank">监测问题</a>
+          <a className="inline-flex min-h-11 items-center" href="#probe-results">回答原文</a>
+          <a className="inline-flex min-h-11 items-center" href="#probe-engines">选择模型</a>
+          {brand?.market === "domestic" && <a className="inline-flex min-h-11 items-center" href="#domestic-coverage">七家覆盖</a>}
+          <a className="inline-flex min-h-11 items-center" href="#voice-library">用户原话</a>
+        </nav>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Prompt Manager */}
+          <section id="question-bank" className="fg-card min-w-0 p-4 lg:col-span-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-medium text-[var(--ink-1)]">
+                监测问句库（{brandPrompts.length}）
+              </h2>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input aria-label="拓展核心词" placeholder="拓展核心词（可选）" value={expansionKeyword} onChange={e => setExpansionKeyword(e.target.value)} className="fg-input h-7 w-36 text-xs" />
+                <button
+                  onClick={() => setImportOpen(true)}
+                  className="flex h-7 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-[11px] font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
+                >
+                  <Upload className="h-3 w-3 text-[var(--ink-3)]" strokeWidth={1.5} />
+                  <span>导入词表</span>
+                </button>
+                <button
+                  onClick={() => handleAiDraftMore()}
+                  disabled={draftingPrompts}
+                  className="flex h-7 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-[11px] font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)] disabled:opacity-40"
+                >
+                  {draftingPrompts ? (
+                    <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.5} />
+                  ) : (
+                    <PenLine className="h-3.5 w-3.5 text-[var(--ink-3)]" strokeWidth={1.5} />
+                  )}
+                  <span>拓展候选问法</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {(["all", "头部", "中部", "长尾", "品牌词"] as const).map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setTierFilter(t)}
+                  className={`h-7 rounded-md px-2.5 text-[11px] font-medium transition-colors duration-150 ${
+                    tierFilter === t
+                      ? "bg-[var(--accent)] text-white"
+                      : "bg-[var(--panel-2)] text-[var(--ink-2)] hover:text-[var(--ink-1)]"
+                  }`}
+                >
+                  {t === "all" ? "全部" : t}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-3 grid grid-cols-[1fr_auto] gap-2 sm:flex sm:flex-wrap">
+              <select
+                aria-label="问题层级" value={newTier}
+                onChange={(e) => setNewTier(e.target.value as PromptTier)}
+                className="h-11 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2 text-xs sm:h-9 text-[var(--ink-1)] outline-none"
+              >
+                <option value="头部">头部</option>
+                <option value="中部">中部</option>
+                <option value="长尾">长尾</option>
+                <option value="品牌词">品牌词</option>
+              </select>
+              <select
+                aria-label="提问意图" value={newIntent}
+                onChange={(e) => setNewIntent(e.target.value as PromptIntent)}
+                className="h-11 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2 text-xs sm:h-9 text-[var(--ink-1)] outline-none"
+              >
+                <option value="品类推荐">品类推荐</option>
+                <option value="场景痛点">场景痛点</option>
+                <option value="对比评测">对比评测</option>
+                <option value="口碑避坑">口碑避坑</option>
+              </select>
+              <input
+                value={newText}
+                onChange={(e) => setNewText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && newText.trim() && brand) {
+                    addPrompt(brand.id, newText, newIntent, newTier);
+                    setNewText("");
+                  }
+                }}
+                aria-label="新监测问句" placeholder="输入新监测问句"
+                className="h-9 min-w-[140px] flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs outline-none focus:border-[var(--accent)] focus:bg-[var(--bg)]"
+              />
+              <button
+                onClick={() => {
+                  if (!newText.trim() || !brand) return;
+                  addPrompt(brand.id, newText, newIntent, newTier);
+                  setNewText("");
+                }}
+                aria-label="添加监测问题" className="flex h-11 w-11 items-center justify-center rounded-lg bg-[var(--accent)] text-white sm:h-9 sm:w-9"
+              >
+                <Plus className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2">
+              {visiblePrompts.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex items-start justify-between gap-2.5 rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 text-xs"
+                >
+                  <label className="flex flex-1 cursor-pointer items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      checked={p.enabled}
+                      onChange={() => togglePrompt(p.id)}
+                      className="mt-0.5 h-3.5 w-3.5 accent-[var(--accent)]"
+                    />
+                    <div>
+                      <div className="text-[var(--ink-1)]">{p.text}</div>
+                      {(p.coreKeyword || p.longTailKeyword) && <p className="mt-1 text-[var(--ink-3)]">{[p.coreKeyword, p.longTailKeyword].filter(Boolean).join(" · ")}</p>}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        {!!p.originalSources?.length && <span>有用户原话记录 · {p.originalSources.length} 条</span>}
+                        {!!p.expansionSources?.length && <span>依据原话拓展</span>}
+                        {p.tier && (
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                              p.tier === "头部"
+                                ? "bg-[var(--accent)] text-white"
+                                : p.tier === "中部"
+                                  ? "bg-[var(--panel-3)] text-[var(--ink-1)]"
+                                  : "bg-[var(--panel-2)] text-[var(--ink-3)]"
+                            }`}
+                          >
+                            {p.tier}
+                          </span>
+                        )}
+                        <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] text-[var(--accent)]">
+                          {p.intent}
+                        </span>
+                        {typeof p.heatScore === "number" && (
+                          <span className="font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
+                            题库参考分 {p.heatScore}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </label>
+                  <button
+                    onClick={() => deletePrompt(p.id)}
+                    className="text-[var(--ink-3)] hover:text-[var(--down)]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Probe Results Matrix */}
+          <section id="probe-results" className="fg-card min-w-0 p-4 lg:col-span-7">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-medium text-[var(--ink-1)]">
+                模型回答 · 点击核对原文
+              </h2>
+              <button className="fg-btn-secondary h-8 px-3 text-xs" disabled={!brand || !liveAnswers.length} onClick={() => {
+                if (!brand) return;
+                const evidence = { version: 2, brand: brand.name, questions: brandPrompts, exportedAt: new Date().toISOString(), answers: liveAnswers };
+                const url = URL.createObjectURL(new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" }));
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `${brand.name}-实测证据.json`;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              }}>导出实测证据</button>
+              <select
+                aria-label="按引擎筛选回答" value={engineFilter}
+                onChange={(e) => setEngineFilter(e.target.value)}
+                className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs text-[var(--ink-1)] outline-none"
+              >
+                <option value="all">全部引擎 ({brandProbes.length})</option>
+                {[...new Map(brandProbes.map((p) => [p.engineId, p.engineName]))].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+              </select>
+            </div>
+
+            <div className="mt-4 space-y-2.5">
+              {filteredProbes.length === 0 ? (
+                <div className="py-12 text-center text-xs text-[var(--ink-3)]">暂无探测结果</div>
+              ) : (
+                filteredProbes.map((prb) => {
+                  const hr = prb.humanReview ? HUMAN_VERDICT_META[prb.humanReview.verdict] : null;
+                  return (
+                    <button
+                      key={prb.id}
+                      onClick={() => setSelectedProbeId(prb.id)}
+                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-left transition-colors duration-150 hover:border-[var(--accent)]/40 hover:bg-[var(--bg)]"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="text-xs font-medium text-[var(--ink-1)]">{prb.promptText}</div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {hr && (
+                            <span className={`rounded px-2 py-0.5 text-[11px] font-medium ${hr.tone}`}>
+                              人工：{hr.label}
+                            </span>
+                          )}
+                          <span
+                            className={`rounded px-2 py-0.5 font-mono text-[11px] tabular-nums ${
+                              prb.mentioned
+                                ? "bg-[var(--up-soft)] text-[var(--up)]"
+                                : "bg-[var(--down-soft)] text-[var(--down)]"
+                            }`}
+                          >
+                            {prb.rank !== null ? `推荐位 #${prb.rank}` : prb.mentioned ? "已提及" : "未提及"}
+                          </span>
+                        </div>
+                      </div>
+                      <p className="mt-2 line-clamp-2 text-xs text-[var(--ink-2)]">{prb.answerText}</p>
+                      <div className="mt-2.5 flex flex-wrap items-center gap-2.5 font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
+                        <span className="font-sans font-medium text-[var(--ink-1)]">{prb.engineName}</span>
+                        <span>{prb.providerMode === "live" ? "实测" : "本地模拟"}</span>
+                        <span>{searchLabel(prb)}</span>
+                        <span>{prb.model}</span>
+                        {prb.observationChannel === "official_web" ? <span>官方网页取样</span> : <span>{prb.latencyMs}ms</span>}
+                        {prb.sampleIndex && prb.sampleIndex > 1 && <span>抽样 #{prb.sampleIndex}</span>}
+                        {prb.citations.length > 0 && <span>{prb.citations.length} 个来源链接</span>}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        </div>
+        {brand?.market === "domestic" && <DomesticCoveragePanel key={"coverage-" + brand.id} brand={brand} samples={samplesPerPrompt} running={running} onRunning={setRunning} />}
 
         {/* Engine Selection Strip */}
-        <section className="fg-card p-4">
+        <section id="probe-engines" className="fg-card p-4">
           <div className="mb-3 flex items-center justify-between text-xs">
             <span className="font-medium text-[var(--ink-2)]">参与本次探测的文字大模型（含联网 / 不联网侧）</span>
             <span className="text-[11px] text-[var(--ink-3)]">
@@ -353,7 +580,7 @@ export default function ProbesPage() {
                   onClick={() => updateEngine(e.id, { enabledForProbe: !e.enabledForProbe })}
                   className={`flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs transition-colors duration-150 ${
                     e.enabledForProbe
-                      ? "border-black/[0.2] bg-white font-medium text-[var(--ink-1)] shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+                      ? "border-black/[0.2] bg-[var(--bg)] font-medium text-[var(--ink-1)] shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
                       : "border-dashed border-[var(--border-strong)] bg-transparent text-[var(--ink-3)] hover:border-black/[0.24] hover:text-[var(--ink-1)]"
                   }`}
                 >
@@ -369,8 +596,8 @@ export default function ProbesPage() {
             })}
           </div>
           {(options.length > 0 || extraTargets.length > 0) && <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-3 text-xs">
-            <label>同一服务商追加模型 <select value={extraChoice} onChange={(e) => setExtraChoice(e.target.value)}
-              className="h-8 max-w-full rounded-lg border border-[var(--border)] bg-white px-2">
+            <label>同一服务商追加模型 <select aria-label="附加模型" value={extraChoice} onChange={(e) => setExtraChoice(e.target.value)}
+              className="h-8 max-w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2">
               <option value="">选择已同步的模型</option>
               {options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
             </select></label>
@@ -442,233 +669,13 @@ export default function ProbesPage() {
           </section>
         )}
 
-        <UserQuestionLibrary key={brand.id} brandId={brand.id} busy={draftingPrompts} onExpand={handleAiDraftMore} />
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-          {/* Prompt Manager */}
-          <section id="question-bank" className="fg-card p-5 lg:col-span-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-medium text-[var(--ink-1)]">
-                监测问句库（{brandPrompts.length}）
-              </h2>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <input aria-label="拓展核心词" placeholder="拓展核心词（可选）" value={expansionKeyword} onChange={e => setExpansionKeyword(e.target.value)} className="fg-input h-7 w-36 text-xs" />
-                <button
-                  onClick={() => setImportOpen(true)}
-                  className="flex h-7 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-white px-2.5 text-[11px] font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)]"
-                >
-                  <Upload className="h-3 w-3 text-[var(--ink-3)]" strokeWidth={1.5} />
-                  <span>导入词表</span>
-                </button>
-                <button
-                  onClick={() => handleAiDraftMore()}
-                  disabled={draftingPrompts}
-                  className="flex h-7 items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-[11px] font-medium text-[var(--ink-1)] hover:bg-[var(--panel-2)] disabled:opacity-40"
-                >
-                  {draftingPrompts ? (
-                    <Loader2 className="h-3 w-3 animate-spin" strokeWidth={1.5} />
-                  ) : (
-                    <PenLine className="h-3.5 w-3.5 text-[var(--ink-3)]" strokeWidth={1.5} />
-                  )}
-                  <span>拓展候选问法</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {(["all", "头部", "中部", "长尾", "品牌词"] as const).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setTierFilter(t)}
-                  className={`h-7 rounded-md px-2.5 text-[11px] font-medium transition-colors duration-150 ${
-                    tierFilter === t
-                      ? "bg-[var(--accent)] text-white"
-                      : "bg-[var(--panel-2)] text-[var(--ink-2)] hover:text-[var(--ink-1)]"
-                  }`}
-                >
-                  {t === "all" ? "全部" : t}
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-3 flex flex-wrap gap-2">
-              <select
-                value={newTier}
-                onChange={(e) => setNewTier(e.target.value as PromptTier)}
-                className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2 text-xs text-[var(--ink-1)] outline-none"
-              >
-                <option value="头部">头部</option>
-                <option value="中部">中部</option>
-                <option value="长尾">长尾</option>
-                <option value="品牌词">品牌词</option>
-              </select>
-              <select
-                value={newIntent}
-                onChange={(e) => setNewIntent(e.target.value as PromptIntent)}
-                className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2 text-xs text-[var(--ink-1)] outline-none"
-              >
-                <option value="品类推荐">品类推荐</option>
-                <option value="场景痛点">场景痛点</option>
-                <option value="对比评测">对比评测</option>
-                <option value="口碑避坑">口碑避坑</option>
-              </select>
-              <input
-                value={newText}
-                onChange={(e) => setNewText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && newText.trim() && brand) {
-                    addPrompt(brand.id, newText, newIntent, newTier);
-                    setNewText("");
-                  }
-                }}
-                placeholder="输入新监测问句"
-                className="h-9 min-w-[140px] flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs outline-none focus:border-[var(--accent)] focus:bg-white"
-              />
-              <button
-                onClick={() => {
-                  if (!newText.trim() || !brand) return;
-                  addPrompt(brand.id, newText, newIntent, newTier);
-                  setNewText("");
-                }}
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent)] text-white"
-              >
-                <Plus className="h-4 w-4" strokeWidth={1.75} />
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-2">
-              {visiblePrompts.map((p) => (
-                <div
-                  key={p.id}
-                  className="flex items-start justify-between gap-2.5 rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 text-xs"
-                >
-                  <label className="flex flex-1 cursor-pointer items-start gap-2.5">
-                    <input
-                      type="checkbox"
-                      checked={p.enabled}
-                      onChange={() => togglePrompt(p.id)}
-                      className="mt-0.5 h-3.5 w-3.5 accent-[var(--accent)]"
-                    />
-                    <div>
-                      <div className="text-[var(--ink-1)]">{p.text}</div>
-                      {(p.coreKeyword || p.longTailKeyword) && <p className="mt-1 text-[var(--ink-3)]">{[p.coreKeyword, p.longTailKeyword].filter(Boolean).join(" · ")}</p>}
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        {!!p.originalSources?.length && <span>有用户原话记录 · {p.originalSources.length} 条</span>}
-                        {!!p.expansionSources?.length && <span>依据原话拓展</span>}
-                        {p.tier && (
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                              p.tier === "头部"
-                                ? "bg-[var(--accent)] text-white"
-                                : p.tier === "中部"
-                                  ? "bg-[var(--panel-3)] text-[var(--ink-1)]"
-                                  : "bg-[var(--panel-2)] text-[var(--ink-3)]"
-                            }`}
-                          >
-                            {p.tier}
-                          </span>
-                        )}
-                        <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] text-[var(--accent)]">
-                          {p.intent}
-                        </span>
-                        {typeof p.heatScore === "number" && (
-                          <span className="font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
-                            题库参考分 {p.heatScore}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </label>
-                  <button
-                    onClick={() => deletePrompt(p.id)}
-                    className="text-[var(--ink-3)] hover:text-[var(--down)]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* Probe Results Matrix */}
-          <section className="fg-card p-5 lg:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-medium text-[var(--ink-1)]">
-                探测答案透视（点击查看原文并做 5 态人工核验）
-              </h2>
-              <button className="fg-btn-secondary h-8 px-3 text-xs" disabled={!brand || !liveAnswers.length} onClick={() => {
-                if (!brand) return;
-                const evidence = { version: 2, brand: brand.name, questions: brandPrompts, exportedAt: new Date().toISOString(), answers: liveAnswers };
-                const url = URL.createObjectURL(new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" }));
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = `${brand.name}-实测证据.json`;
-                a.click();
-                setTimeout(() => URL.revokeObjectURL(url), 1000);
-              }}>导出实测证据</button>
-              <select
-                value={engineFilter}
-                onChange={(e) => setEngineFilter(e.target.value)}
-                className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-2.5 text-xs text-[var(--ink-1)] outline-none"
-              >
-                <option value="all">全部引擎 ({brandProbes.length})</option>
-                {[...new Map(brandProbes.map((p) => [p.engineId, p.engineName]))].map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-              </select>
-            </div>
-
-            <div className="mt-4 space-y-2.5">
-              {filteredProbes.length === 0 ? (
-                <div className="py-12 text-center text-xs text-[var(--ink-3)]">暂无探测结果</div>
-              ) : (
-                filteredProbes.map((prb) => {
-                  const hr = prb.humanReview ? HUMAN_VERDICT_META[prb.humanReview.verdict] : null;
-                  return (
-                    <button
-                      key={prb.id}
-                      onClick={() => setSelectedProbeId(prb.id)}
-                      className="w-full rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-left transition-colors duration-150 hover:border-[var(--accent)]/40 hover:bg-white"
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="text-xs font-medium text-[var(--ink-1)]">{prb.promptText}</div>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          {hr && (
-                            <span className={`rounded px-2 py-0.5 text-[11px] font-medium ${hr.tone}`}>
-                              人工：{hr.label}
-                            </span>
-                          )}
-                          <span
-                            className={`rounded px-2 py-0.5 font-mono text-[11px] tabular-nums ${
-                              prb.mentioned
-                                ? "bg-[var(--up-soft)] text-[var(--up)]"
-                                : "bg-[var(--down-soft)] text-[var(--down)]"
-                            }`}
-                          >
-                            {prb.rank !== null ? `推荐位 #${prb.rank}` : prb.mentioned ? "已提及" : "未提及"}
-                          </span>
-                        </div>
-                      </div>
-                      <p className="mt-2 line-clamp-2 text-xs text-[var(--ink-2)]">{prb.answerText}</p>
-                      <div className="mt-2.5 flex flex-wrap items-center gap-2.5 font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
-                        <span className="font-sans font-medium text-[var(--ink-1)]">{prb.engineName}</span>
-                        <span>{prb.providerMode === "live" ? "实测" : "本地模拟"}</span>
-                        <span>{searchLabel(prb)}</span>
-                        <span>{prb.model}</span>
-                        {prb.observationChannel === "official_web" ? <span>官方网页取样</span> : <span>{prb.latencyMs}ms</span>}
-                        {prb.sampleIndex && prb.sampleIndex > 1 && <span>抽样 #{prb.sampleIndex}</span>}
-                        {prb.citations.length > 0 && <span>{prb.citations.length} 个来源链接</span>}
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </section>
-        </div>
+        <div id="voice-library"><UserQuestionLibrary key={brand.id} brandId={brand.id} busy={draftingPrompts} onExpand={handleAiDraftMore} /></div>
       </div>
 
       {/* Verbatim Answer Drawer with 5-State Human Verification */}
       {selectedProbe && (
         <div className="fixed inset-0 z-50 flex justify-end bg-[var(--accent)]/40 backdrop-blur-[2px]">
-          <div className="flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
+          <div className="flex h-full w-full max-w-xl flex-col bg-[var(--bg)] shadow-2xl">
             <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
               <div>
                 <div className="font-mono text-xs text-[var(--ink-3)]">
@@ -682,14 +689,14 @@ export default function ProbesPage() {
               <button
                 onClick={() => setSelectedProbeId(null)}
                 aria-label="关闭回答原文"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--panel-2)]"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--panel-2)]"
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
               </button>
             </div>
 
-            <div className="flex-1 space-y-5 overflow-y-auto p-6 text-xs">
-              <div className="grid grid-cols-3 gap-3">
+            <div className="flex-1 space-y-5 overflow-y-auto p-4 text-sm sm:p-6">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <div className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3">
                   <div className="text-[var(--ink-3)]">自动解析位次</div>
                   <div className="mt-1 font-mono text-base font-medium text-[var(--ink-1)]">
@@ -706,9 +713,9 @@ export default function ProbesPage() {
                         : "中性"}
                   </div>
                 </div>
-                <div className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3">
+                <div className="col-span-2 rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 sm:col-span-1">
                   <div className="text-[var(--ink-3)]">同屏竞品</div>
-                  <div className="mt-1 truncate text-sm font-medium text-[var(--ink-1)]">
+                  <div className="mt-1 break-words text-sm font-medium text-[var(--ink-1)]">
                     {selectedProbe.competitorsMentioned.join("、") || "无"}
                   </div>
                 </div>
@@ -740,7 +747,7 @@ export default function ProbesPage() {
                       className={`h-7 rounded-md border px-2.5 text-[11px] font-medium transition-colors duration-150 ${
                         reviewVerdict === v
                           ? "border-[var(--accent)] bg-[var(--accent)] text-white"
-                          : "border-[var(--border-strong)] bg-white text-[var(--ink-2)]"
+                          : "border-[var(--border-strong)] bg-[var(--bg)] text-[var(--ink-2)]"
                       }`}
                     >
                       {HUMAN_VERDICT_META[v].label}
@@ -752,7 +759,7 @@ export default function ProbesPage() {
                     value={reviewNote}
                     onChange={(e) => setReviewNote(e.target.value)}
                     placeholder="记录核验依据或事实错误点（如：AI 把按杯单价说错了）"
-                    className="h-8 flex-1 rounded-lg border border-[var(--border-strong)] bg-white px-2.5 text-xs outline-none focus:border-[var(--accent)]"
+                    className="h-8 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-xs outline-none focus:border-[var(--accent)]"
                   />
                   <button
                     type="button"
@@ -780,7 +787,7 @@ export default function ProbesPage() {
                     {selectedProbe.citations.map((url) => (
                       <div
                         key={url}
-                        className="truncate rounded-lg border border-[var(--border)] bg-white px-3 py-2 font-mono text-[11px] text-[var(--accent)]"
+                        className="truncate rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-[11px] text-[var(--accent)]"
                       >
                         {selectedProbe.providerCitations?.includes(url) ? "服务商引用" : "回答中的网址"} · {url}
                       </div>
@@ -847,7 +854,7 @@ export default function ProbesPage() {
                 <button
                   type="button"
                   onClick={() => setImportOpen(false)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--panel-2)]"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[var(--ink-3)] hover:bg-[var(--panel-2)]"
                 >
                   <X className="h-4 w-4" strokeWidth={1.5} />
                 </button>
@@ -891,7 +898,7 @@ export default function ProbesPage() {
                     value={importText}
                     onChange={(e) => setImportText(e.target.value)}
                     placeholder={"核心词,长尾词,场景问法\n门店推广,餐饮门店短视频推广,餐厅只有菜品照片，怎样做成一周的推广短视频？"}
-                    className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--panel-2)] p-3 font-mono text-xs outline-none focus:border-[var(--accent)] focus:bg-white"
+                    className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--panel-2)] p-3 font-mono text-xs outline-none focus:border-[var(--accent)] focus:bg-[var(--bg)]"
                   />
 
                   <label className="flex items-center gap-2 text-xs">

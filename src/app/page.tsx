@@ -14,10 +14,11 @@ import {
   Target,
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
-import { DEMO_BRAND_ID, getBrandMeasurements } from "@/lib/geo/measurements";
+import { DEMO_BRAND_ID, getBrandMeasurements, latestModelBatches } from "@/lib/geo/measurements";
 import { isEngineConfigured, selectedProbeTargets } from "@/data/engines";
 import { useGeoStore } from "@/store/useGeoStore";
 import { EngineScope } from "@/components/charts/EngineScope";
+import { buildEntityMatcher } from "@/lib/geo/diagnostics";
 import { RankMark } from "@/components/ui/ScopeMark";
 
 export default function GeoDashboardPage() {
@@ -148,11 +149,15 @@ export default function GeoDashboardPage() {
 
   // Exposure Gaps (unmentioned or rank > 2)
   const exposureGaps = useMemo(() => {
-    return brandProbes
-      .filter((p) => !p.mentioned || (p.rank !== null && p.rank >= 3))
+    const matcher = brand && buildEntityMatcher([brand.name, ...(brand.aliases || [])]);
+    return latestModelBatches(brandProbes)
+      .filter(p => !p.brandedPrompt && !p.productPrompt && !matcher?.test(p.promptText))
+      .filter(p => !p.mentioned || (p.rank !== null && p.rank >= 3))
+      .sort((a, b) => Number(a.mentioned) - Number(b.mentioned) || b.createdAt.localeCompare(a.createdAt))
       .slice(0, 5);
-  }, [brandProbes]);
+  }, [brandProbes, brand]);
 
+  const priority = exposureGaps[0];
   const highRiskCount = brandReps.filter((r) => r.aiRiskLevel === "high").length;
 
   const handleQuickProbeAll = async () => {
@@ -229,7 +234,7 @@ export default function GeoDashboardPage() {
               <span>{brand.categories.slice(0, 3).join(" · ")}</span>
             </div>
             <h1 className="mt-2 text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)]">
-              {brand.name} GEO 曝光总览
+              {brand.name} · 品牌概要
             </h1>
           </div>
 
@@ -248,6 +253,29 @@ export default function GeoDashboardPage() {
             </button>
           </div>
         </div>
+
+        {brandProbes.length > 0 && <section className="fg-card grid gap-5 p-5 sm:p-6 lg:grid-cols-[1fr_auto] lg:items-center">
+          <div className="min-w-0">
+            <p className="mb-2 text-sm font-medium text-[var(--accent)]">
+              {brandProbes[0].providerMode === "demo" ? "本地示例 · " : ""}
+              {priority ? "优先核查这条客户问题" : "下一步 · 检查更多购买场景"}
+            </p>
+            <h2 className="text-xl font-semibold leading-snug [overflow-wrap:anywhere] sm:text-2xl">
+              {priority?.promptText || "继续检查其他购买场景"}
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
+              {priority ? priority.engineName + (priority.mentioned ? " 的回答中，品牌位于第 " + priority.rank + " 位。" : " 的回答未提到你的品牌。") +
+                (priority.competitorsMentioned.length ? "同一回答出现了" + priority.competitorsMentioned.slice(0, 3).join("、") + "。" : "") + "先核对原文，再决定是否补充内容。"
+              : "检查问句是否覆盖客户采购时关心的价格、交付或服务范围。"}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link className="fg-btn-primary inline-flex min-h-11 items-center gap-2 px-4 text-sm font-medium" href={priority ? "/probes#answer-" + priority.id : "/probes#question-bank"}>
+              {priority ? "查看回答依据" : "检查监测问题"} <ArrowRight size={16}/>
+            </Link>
+            <Link href="/actions" className="fg-btn-secondary inline-flex min-h-11 items-center px-4 text-sm font-medium">查看行动</Link>
+          </div>
+        </section>}
 
         {untrackedCompetitors.length > 0 && (
           <div className="fg-card flex flex-wrap items-center justify-between gap-3 border-[var(--accent)]/25 bg-[var(--accent-soft)]/50 px-4 py-3 text-xs">
@@ -292,7 +320,7 @@ export default function GeoDashboardPage() {
             </p>
           </section>
         ) : (<div
-          className="fg-enter grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-[1.45fr_1fr_1fr_1fr_1fr]"
+          className="fg-enter fg-overview-metrics grid grid-cols-2 gap-3 lg:grid-cols-[1.45fr_1fr_1fr_1fr_1fr]"
           style={{ ["--stagger" as string]: 0 }}
         >
           {/* Hero KPI Tile — 4-Dimension Breakdown (曝光 / 排名 / 口碑 / 信源) */}
@@ -556,8 +584,8 @@ export default function GeoDashboardPage() {
           <section className="fg-card flex flex-col p-5 lg:col-span-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-semibold text-[var(--ink-1)]">优先修复的曝光缺口</h2>
-                <p className="mt-1 text-xs text-[var(--ink-3)]">未提及或排名靠后的高意图问句</p>
+                <h2 className="text-sm font-semibold text-[var(--ink-1)]">近期曝光缺口</h2>
+                <p className="mt-1 text-xs text-[var(--ink-3)]">自然提问中未提及或排名靠后的回答</p>
               </div>
             </div>
 
@@ -586,7 +614,7 @@ export default function GeoDashboardPage() {
                         onClick={() =>
                           router.push(`/content?prompt=${encodeURIComponent(gap.promptText)}`)
                         }
-                        className="shrink-0 whitespace-nowrap font-medium text-[var(--accent)] hover:underline"
+                        className="min-h-11 shrink-0 whitespace-nowrap text-sm font-medium text-[var(--accent)] hover:underline"
                       >
                         生成优化稿件
                       </button>

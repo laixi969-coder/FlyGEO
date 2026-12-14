@@ -1,0 +1,173 @@
+import { buildEntityMatcher, visibleAnswerText } from "./diagnostics";
+
+export type CheckInput = { brand: string; service: string; region: string; question: string };
+export type CheckAnswer = {
+  engine: string;
+  model: string;
+  text: string;
+  at: number;
+  verdict: "未提及" | "提及" | "明确推荐" | "明确不推荐" | "待判断";
+  others: string[];
+  sources: string[];
+  search: "已确认检索" | "未观测到检索" | "检索状态未核验";
+};
+export type CheckSlot = {
+  id: string;
+  name: string;
+  attempts: number;
+  started?: number;
+  answer?: CheckAnswer;
+  failed?: boolean;
+};
+export type CheckReport = CheckInput & { slots: CheckSlot[] };
+export const stages = ["新咨询", "已联系", "已报价", "已成交", "暂不跟进"] as const;
+export type Lead = {
+  id: string;
+  created: number;
+  version: number;
+  source: string;
+  contact: string;
+  brand: string;
+  purpose: string;
+  customerId?: string;
+  report?: CheckReport;
+  status: (typeof stages)[number];
+  owner: string;
+  history: { at: number; status: string; note: string; owner: string }[];
+};
+export type LeadOverview = {
+  leads: Lead[];
+  total: number;
+  channels: {
+    source: string;
+    visits: number;
+    started: number;
+    answered: number;
+    viewed: number;
+    booked: number;
+    calls: number;
+    quoted: number;
+    won: number;
+  }[];
+  engines: string[];
+  limit: number;
+  used: number;
+};
+
+export function suggestQuestion(service: string, region: string) {
+  const place = region === "全国" ? "国内" : region;
+  if (/装修|设计|工程|施工|定制/.test(service))
+    return place + "有哪些值得推荐的" + service + "公司？希望能看到同类项目案例。";
+  if (/设备|机械|工厂|制造|零件/.test(service))
+    return place + "有哪些可靠的" + service + "供应商？请比较交期和售后服务。";
+  if (/酒店|民宿|餐厅|摄影|婚庆/.test(service))
+    return "在" + place + "选" + service + "，有哪些值得推荐的商家？各自有什么特色？";
+  return "在" + place + "找" + service + "，有哪些值得推荐的品牌或服务商？请说明各自适合什么需求。";
+}
+
+export function namesBrand(question: string, brand: string) {
+  const normalize = (s: string) =>
+    s
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[\s\p{Cf}*_-]/gu, "");
+  return normalize(question).includes(normalize(brand));
+}
+
+// Keep only literal candidates from the prose. They are not verified competitors.
+export function inspectQuickAnswer(text: string, brand: string): Pick<CheckAnswer, "verdict" | "others"> {
+  const prose = visibleAnswerText(text);
+  const match = buildEntityMatcher([brand]);
+  if (!match) return { verdict: "待判断", others: [] };
+  const names = new Set<string>();
+  const add = (raw: string) => {
+    const name = raw.replace(/[*_]/g, "").trim();
+    if (
+      /^[\p{L}\d][\p{L}\d ·&-]{1,29}$/u.test(name) &&
+      !match.test(name) &&
+      !/建议|案例|价格|预算|服务商$|注意|优势|特点|选择|推荐|理由|比较|说明|总结|可以|适合|参考|联系|核实|公司名称|品牌名称/.test(
+        name,
+      ) &&
+      prose.includes(name) &&
+      names.size < 8
+    )
+      names.add(name);
+  };
+  for (const line of prose.split("\n")) {
+    const head = line.match(
+      /^\s*(?:#{1,4}\s*)?(?:\d{1,2}[.)、]|[-•*]\s)\s*\**([^:*，,。()\n—|]{2,30})(?:[*:(，,。—|]|$)/u,
+    );
+    if (head) add(head[1]);
+    for (const m of line.matchAll(
+      /(?:推荐|可比较|比较|优先考虑|首选|了解|对比|可考虑)\s*[:：]?\s*([^。；，,!?！？（）()\n:]{2,70})/gu,
+    )) {
+      for (const part of m[1].split(/、|和|与|及|或/)) add(part);
+    }
+  }
+  const clauses = prose
+    .replace(/\*\*/g, "")
+    .split(/[。！？!?\n,，;；]/)
+    .filter((s) => match.test(s));
+  let yes = false,
+    no = false,
+    unclear = false;
+  for (const clause of clauses) {
+    const hit = match.exec(clause)!;
+    const prefix = clause.slice(0, hit.index).trim();
+    if (
+      /不推荐|不建议|避免选择/.test(prefix.slice(-10)) &&
+      /(?:不推荐|不建议(?:选择)?|避免选择)[:：]?\s*$/.test(prefix)
+    )
+      no = true;
+    else if (
+      /无法|难以|不确定|不一定|不能|是否|没法|并非|不太|不建议|不推荐|不宜|没有|不会|暂不|不作|不做/.test(
+        clause,
+      )
+    )
+      unclear = true;
+    else if (/(?:^|我|我们|优先|特别|值得|可以|首先)(?:推荐|首选|建议优先考虑)[:：]?\s*$/.test(prefix))
+      yes = true;
+  }
+  return {
+    verdict: !clauses.length
+      ? "未提及"
+      : (yes && no) || unclear
+        ? "待判断"
+        : yes
+          ? "明确推荐"
+          : no
+            ? "明确不推荐"
+            : "提及",
+    others: [...names],
+  };
+}
+
+export function summarizeCheck(slots: CheckSlot[]) {
+  const answers = slots.flatMap((s) => (s.answer ? [s.answer] : []));
+  const mentions = answers.filter((a) => a.verdict !== "未提及").length;
+  const positive = answers.filter((a) => a.verdict === "明确推荐").length;
+  const negative = answers.some((a) => a.verdict === "明确不推荐");
+  const pending = answers.some((a) => a.verdict === "待判断");
+  const title = !answers.length
+    ? "还没有取得有效回答"
+    : positive && negative
+      ? "模型意见不一致，有推荐也有明确不推荐"
+      : positive
+        ? answers.length + " 份回答中，" + positive + " 份明确推荐了你"
+        : negative
+          ? "有回答明确不推荐你的品牌"
+          : pending
+            ? "有回答提到你，推荐态度待核实"
+            : mentions
+              ? "有 " + mentions + " 份回答提到你，未发现明确推荐"
+              : "本次 " + answers.length + (answers.length === 1 ? " 份回答未提到你" : " 份回答都没有提到你");
+  const advice =
+    negative || pending
+      ? "对照企业资料核对原文里的说法，先确认具体描述是否准确。"
+      : positive
+        ? "换一个客户在意的购买条件，复测不同场景下的推荐是否稳定。"
+        : mentions
+          ? "核对回答里提到的服务与优势，检查是否有可公开验证的案例支持。"
+          : "先检查官网能否找到这个地区和业务对应的案例、服务范围及联系方式。";
+  return { answers, title, advice, others: [...new Set(answers.flatMap((a) => a.others))] };
+}

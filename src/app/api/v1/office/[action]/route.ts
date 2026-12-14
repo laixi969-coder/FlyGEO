@@ -19,6 +19,7 @@ import {
   writeSetting,
 } from "@/lib/business/database";
 import { failure, json, payload, sessionResponse } from "@/lib/business/http";
+import { getLeads, updateLead } from "@/lib/business/leads";
 import { runMigration } from "@/lib/business/migration";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,11 @@ async function handle(req: Request, ctx: Context) {
     }
     if (!subject(req, "staff")) throw new BusinessError("请登录运营后台。", 401);
     if (req.method === "GET") {
+      if (action === "leads") {
+        const page = Number(new URL(req.url).searchParams.get("page") || 0);
+        if (!Number.isSafeInteger(page) || page < 0 || page > 1000000) throw new BusinessError("页码无效。");
+        return json(getLeads(page, new URL(req.url).searchParams.get("status") || ""));
+      }
       if (action === "state") return json({ customers: customers(), settings: settings() });
       if (action === "billing") return json(bills());
       if (action === "usage") return json(usageSince(Number(new URL(req.url).searchParams.get("since") || 0)));
@@ -42,6 +48,7 @@ async function handle(req: Request, ctx: Context) {
       const body = await payload(req, action === "migration" ? 128 * 1024 * 1024 : undefined);
       const expired = recheckSession(req, { role: "staff" });
       if (expired) return expired;
+      if (action === "leads") return json(updateLead(body));
       if (action === "logout") {
         logout(req, "staff");
         return sessionResponse(req, "staff", "");

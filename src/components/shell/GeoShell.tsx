@@ -6,10 +6,13 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity,
+  ArrowUpRight,
+  ScanSearch,
   BarChart3,
   Bell,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   ClipboardCheck,
   CreditCard,
   Database,
@@ -75,18 +78,24 @@ const THEME_OPTIONS: Array<{ id: UiTheme; label: string; dot: string }> = [
 
 const NAV_GROUPS = [
   {
-    label: "雷达",
+    label: "概要",
     items: [
-      { href: "/", label: "品牌雷达总览", icon: Activity },
+      { href: "/", label: "品牌概要", icon: Activity },
+    ],
+  },
+  {
+    label: "监测",
+    items: [
       { href: "/probes", label: "探测与监测题库", icon: Radar },
       { href: "/keywords", label: "关键词雷达", icon: Flame },
     ],
   },
   {
-    label: "解读",
+    label: "诊断",
     items: [
       { href: "/competitors", label: "竞品声量格局", icon: BarChart3 },
       { href: "/sources", label: "AI 信源图谱", icon: Globe2 },
+      { href: "/audit", label: "官网与抖音体检", icon: ClipboardCheck },
       { href: "/reputation", label: "全网口碑雷达", icon: MessageSquareWarning },
     ],
   },
@@ -97,15 +106,14 @@ const NAV_GROUPS = [
       { href: "/content", label: "稿件工坊与核对台", icon: FilePenLine },
       { href: "/media", label: "媒体发稿", icon: Newspaper },
       { href: "/creators", label: "达人合作", icon: Users },
-      { href: "/audit", label: "官网与抖音体检", icon: ClipboardCheck },
     ],
   },
   {
-    label: "效果",
+    label: "报告",
     items: [{ href: "/effect", label: "效果验证与月报", icon: CheckCircle2 }],
   },
   {
-    label: "知识库",
+    label: "品牌管理",
     items: [
       { href: "/library", label: "品牌事实卡", icon: Database },
       { href: "/skills", label: "GEO 技能库", icon: SlidersHorizontal },
@@ -113,7 +121,7 @@ const NAV_GROUPS = [
     ],
   },
   {
-    label: "管理与账单",
+    label: "账户与设置",
     items: [
       { href: "/settings/api", label: "API 设置", icon: SlidersHorizontal },
       { href: "/pricing", label: "价格与套餐", icon: CreditCard },
@@ -221,6 +229,7 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
     return { group: "工作台", page: "FlyGEO" };
   }, [pathname]);
 
+  const [menuState, setMenuState] = useState<Record<string, boolean>>({});
   const toggleTheme = () => {
     setUiTheme(uiTheme === "instrument" ? "editorial" : "instrument");
   };
@@ -284,50 +293,52 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
         </div>
       )}
 
+      <Link
+        href="/check"
+        title="免费 AI 品牌检测"
+        aria-label="免费 AI 品牌检测"
+        className="fg-btn-primary mx-3 mb-3 flex min-h-12 shrink-0 items-center justify-center gap-2 px-3 text-[15px] font-semibold"
+      >
+        <ScanSearch size={21} className="shrink-0" />
+        {!collapsed && <>免费 AI 品牌检测 <ArrowUpRight size={17} /></>}
+      </Link>
+
       {/* Nav Groups */}
       <nav className="flex-1 overflow-y-auto px-3 py-1" aria-label="主导航">
-        {NAV_GROUPS.map((group, gi) => (
-          <div key={group.label} className={gi > 0 ? "mt-5" : ""}>
-            {!collapsed && (
-              <div className="mb-1.5 px-2.5 text-[11px] font-medium text-[var(--ink-3)]">
-                {group.label}
+        {NAV_GROUPS.map((group, gi) => {
+          const first = group.items[0];
+          const Icon = first.icon;
+          const current = group.label === currentCrumb.group;
+          const open = menuState[group.label] ?? current;
+          const toggle = () => setMenuState(prev => ({ ...prev, [group.label]: !open }));
+          const tone = current ? "bg-[var(--sidebar-active)] text-[var(--accent)]" : "text-[var(--ink-2)] hover:bg-[var(--sidebar-hover)]";
+          return <div key={group.label} className={gi === 5 ? "mt-5 border-t border-[var(--border)] pt-3" : "mt-1"}>
+            <div className={`flex items-center rounded-lg ${tone}`}>
+              <Link href={first.href} title={group.label} aria-label={group.label}
+                aria-current={pathname === first.href ? "page" : undefined}
+                className="flex min-h-11 flex-1 items-center gap-3 px-3 text-sm font-medium">
+                <Icon className="h-[18px] w-[18px]" strokeWidth={1.7}/>{!collapsed && group.label}
+              </Link>
+              {!collapsed && group.items.length > 1 && (
+                <button type="button" aria-label={group.label+"子菜单"} aria-expanded={open}
+                  onClick={toggle}
+                  className="grid h-11 w-11 place-items-center rounded-lg enabled:hover:bg-[var(--sidebar-hover)]">
+                  <ChevronDown className={open?"rotate-180":""} size={15}/>
+                </button>
+              )}
+            </div>
+            {!collapsed && open && group.items.length > 1 && (
+              <div className="ml-5 border-l border-[var(--border-strong)] pl-2">
+                {group.items.map(item => (
+                  <Link key={item.href} href={item.href} aria-current={pathname===item.href?"page":undefined}
+                    className={`flex min-h-11 items-center rounded-lg px-3 text-[13px] hover:bg-[var(--sidebar-hover)] md:min-h-9 ${pathname===item.href?"font-semibold text-[var(--accent)]":"text-[var(--ink-2)]"}`}>
+                    {item.label}
+                  </Link>
+                ))}
               </div>
             )}
-            <div className="space-y-0.5">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const active =
-                  item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    title={collapsed ? item.label : undefined}
-                    className={`relative flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] transition-colors duration-150 ${
-                      active
-                        ? "bg-[var(--sidebar-active)] font-medium text-[var(--ink-1)]"
-                        : "text-[var(--ink-2)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--ink-1)]"
-                    }`}
-                  >
-                    {active && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-[var(--accent)]"
-                      />
-                    )}
-                    <Icon
-                      className={`h-4 w-4 shrink-0 ${
-                        active ? "text-[var(--accent)]" : "text-[var(--ink-3)]"
-                      }`}
-                      strokeWidth={active ? 1.8 : 1.5}
-                    />
-                    {!collapsed && <span className="truncate">{item.label}</span>}
-                  </Link>
-                );
-              })}
-            </div>
-          </div>
-        ))}
+          </div>;
+        })}
       </nav>
 
       {/* Footer: Theme Switcher (A: 冷石青 / B: 暖骨陶) */}
@@ -419,7 +430,7 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="打开导航菜单"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--ink-2)] hover:bg-[var(--panel-2)] md:hidden"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--ink-2)] hover:bg-[var(--panel-2)] md:hidden"
               >
                 <Menu className="h-4 w-4" strokeWidth={1.6} />
               </button>
@@ -464,7 +475,7 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
 
             <Link
               href="/settings/api"
-              className="fg-btn-secondary flex h-9 items-center gap-2 px-3 text-xs font-medium"
+              className="fg-btn-secondary hidden h-9 items-center gap-2 px-3 text-xs font-medium sm:flex"
             >
               <ScopeDot live={liveCount > 0} />
               <span>API 设置</span>
@@ -475,10 +486,10 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
 
             <Link
               href="/new-brand"
-              className="fg-btn-primary flex h-9 items-center gap-1.5 px-3.5 text-xs font-medium"
+              className="fg-btn-primary flex h-11 items-center gap-1.5 px-3.5 sm:h-9 text-xs font-medium"
             >
               <Plus className="h-3.5 w-3.5" strokeWidth={2} />
-              <span className="hidden sm:inline">新建品牌建档</span>
+              <span className="hidden sm:inline">新建品牌</span>
               <span className="sm:hidden">建档</span>
             </Link>
           </div>

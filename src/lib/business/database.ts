@@ -48,6 +48,17 @@ export function db() {
       owner TEXT NOT NULL, brand TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
       since INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(owner,brand)
     );
+    CREATE TABLE IF NOT EXISTS quick_visits (
+      id TEXT PRIMARY KEY, visitor TEXT NOT NULL, source TEXT NOT NULL, created INTEGER NOT NULL,
+      data TEXT, viewed INTEGER NOT NULL DEFAULT 0, answered INTEGER NOT NULL DEFAULT 0,
+      booked INTEGER NOT NULL DEFAULT 0, started INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS quick_recent ON quick_visits(created);
+    CREATE TABLE IF NOT EXISTS quick_calls (visit TEXT NOT NULL, visitor TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS quick_budget ON quick_calls(at);
+    CREATE INDEX IF NOT EXISTS quick_calls_visit ON quick_calls(visit);
+    CREATE TABLE IF NOT EXISTS sales_leads (id TEXT PRIMARY KEY, created INTEGER NOT NULL, data TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS leads_recent ON sales_leads(created);
     CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY, data TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS attempts (account TEXT PRIMARY KEY, failures INTEGER NOT NULL, until INTEGER NOT NULL);`);
   connection = sql;

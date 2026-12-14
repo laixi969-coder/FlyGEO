@@ -1,7 +1,7 @@
 import { readBodyBytes, BodyTooLarge } from "@/lib/server/boundedBody";
 
 // Only these versioned operations may cross from the staff host to the business API.
-const actions = new Set(["login", "state", "billing", "usage", "changes", "migration", "password", "logout"]);
+const actions = new Set(["login", "leads", "state", "billing", "usage", "changes", "migration", "password", "logout"]);
 export async function forward(req: Request, action: string, geo = false) {
   const err = (error: string, status: number) =>
     Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });

@@ -1,5 +1,6 @@
 import { DEFAULT_CREDIT_COSTS } from "@/data/pricing";
-import { checkPageAccount } from "@/lib/business/access";
+import { requestPlan } from "@/lib/business/leads";
+import { checkPageAccount, recheckSession } from "@/lib/business/access";
 import { configuredMediaChannels, publicGateways } from "@/lib/business/gateways";
 import { customerPlans, instantReportsUsed } from "@/lib/business/entitlements";
 import {
@@ -28,6 +29,11 @@ async function handle(req: Request, ctx: Context) {
     if (!id) throw new BusinessError("请登录客户账户。", 401);
     const changed = checkPageAccount(req, id);
     if (changed) return changed;
+    if (req.method === "POST" && action === "apply") {
+      const body = await payload(req, 2048);
+      const expired = recheckSession(req, { role: "customer", customerId: id });
+      return expired ?? json(requestPlan(id, body));
+    }
     if (req.method === "POST" && action === "logout") {
       logout(req, "customer");
       return sessionResponse(req, "customer", "");

@@ -159,13 +159,14 @@ export default function EffectPage() {
       <div className="mx-auto max-w-[1360px] space-y-6 px-6 py-7 lg:px-8">
         <div>
           <h1 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)]">
-            稿件效果验证与月度复盘 SOP
+            报告与效果验证
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-3)]">
             将页面引用与排名变化分开核验，逐条查看模型原话。仅同条件的实测可以比较。
           </p>
         </div>
-        <ClientReportLink key={brand.id} brandId={brand.id} />
+        <ClientReportLink key={"share-" + brand.id} brandId={brand.id} />
+        <MarketingReportCenter />
 
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -415,8 +416,6 @@ export default function EffectPage() {
           </div>
         </section>
 
-        {/* Full Ranking + Competitor Export + Monthly & Instant Marketing Reports */}
-        <MarketingReportCenter />
 
         {/* Live AI Referral Visitor Attribution & Analytics Dashboard */}
         <AiReferralAnalyticsCard />

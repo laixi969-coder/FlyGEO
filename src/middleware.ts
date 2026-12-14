@@ -4,7 +4,7 @@ export function middleware(req: Request) {
   const path = new URL(req.url).pathname;
   const h = new Headers(req.headers);
   h.delete("x-flygeo-customer");
-  if (path === "/login" || path === "/admin" || path.startsWith("/admin/")) return NextResponse.next({ request: { headers: h } });
+  if (path === "/check" || path === "/login" || path === "/admin" || path.startsWith("/admin/")) return NextResponse.next({ request: { headers: h } });
   const session = productAccess(req);
   if (session instanceof Response && session.status === 401 && customerMode()) {
     const host = req.headers.get("host") || new URL(req.url).host;

@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { Check, Coins, ShieldCheck, Sparkles } from "lucide-react";
+import { api } from "@/lib/business/client";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { MarketScope } from "@/types/geo";
@@ -23,6 +24,18 @@ export default function PricingPage() {
   const [market, setMarket] = useState<MarketScope>("domestic");
   const [cycle, setCycle] = useState<BillingCycle>("monthly");
   const [toast, setToast] = useState<string | null>(null);
+
+  const live = typeof document !== "undefined" && !!document.documentElement.dataset.customer;
+  const [applying, setApplying] = useState(false);
+  async function applyFor(name: string, body: object) {
+    if (applying || !window.confirm("提交「" + name + "」申请？顾问将通过账户邮箱与你联系，不会自动扣款。")) return;
+    setApplying(true);
+    try {
+      await api("/api/v1/customer/apply", body);
+      setToast("已登记「" + name + "」申请，请留意账户邮箱。");
+    } catch (e) { setToast(e instanceof Error ? e.message : "申请失败，请重试。"); }
+    finally { setApplying(false); document.getElementById("main-content")?.scrollTo(0, 0); }
+  }
 
   const visiblePlans = pricingPlans.filter((p) => p.enabled && p.market === market);
   const visiblePacks = creditPacks.filter((pk) => pk.enabled);
@@ -53,7 +66,7 @@ export default function PricingPage() {
         </div>
 
         {toast && (
-          <div className="rounded-xl border border-[var(--up)]/25 bg-[var(--up-soft)] px-4 py-3 text-xs font-medium text-[var(--up)]">
+          <div role="status" className="rounded-xl border border-[var(--up)]/25 bg-[var(--up-soft)] px-4 py-3 text-xs font-medium text-[var(--up)]">
             {toast}
           </div>
         )}
@@ -174,9 +187,9 @@ export default function PricingPage() {
                 <div className="mt-6 pt-2">
                   <button
                     type="button"
-                    disabled={isCurrent}
+                    disabled={isCurrent || applying}
                     onClick={() => {
-                      if (document.documentElement.dataset.customer) {setToast("请联系客户经理确认套餐并开通。"); return;}
+                      if (live) { void applyFor(plan.name + cycleUnit, { plan: plan.id, cycle }); return; }
                       setCurrentPlanId(plan.id);
                       if (plan.includedCredits > 0) {
                         adjustCurrentUserCredits(plan.includedCredits);
@@ -197,7 +210,7 @@ export default function PricingPage() {
                           : "fg-btn-secondary"
                     }`}
                   >
-                    {isCurrent ? "当前生效方案" : price === 0 ? "切换至免费版" : "立即开通 / 切换"}
+                    {isCurrent ? "当前生效方案" : live ? "申请开通" : price === 0 ? "切换至免费版" : "立即开通 / 切换"}
                   </button>
                 </div>
               </article>
@@ -238,14 +251,14 @@ export default function PricingPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      if (document.documentElement.dataset.customer) {setToast("请联系客户经理登记付款并发放点数。"); return;}
+                      if (live) { void applyFor(pk.name, { pack: pk.id }); return; }
                       const total = pk.credits + pk.bonusCredits;
                       adjustCurrentUserCredits(total);
                       setToast(`已模拟充值「${pk.name}」，账户到账 +${total.toLocaleString()} 点`);
                     }}
                     className="fg-btn-primary h-8 shrink-0 px-3.5 font-mono text-xs font-medium tabular-nums"
                   >
-                    ¥{pk.priceYuan} 充值
+                    ¥{pk.priceYuan} {live ? "申请充值" : "充值"}
                   </button>
                 </div>
               ))}
