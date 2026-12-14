@@ -413,13 +413,13 @@ export function QuickCheck() {
               <div className={styles.heroInner}>
                 <p className={styles.heroBadge}>
                   <span className={styles.heroBadgeDot} aria-hidden="true" />
-                  免费 AI 品牌实测 · 1 分钟摸底
+                  免费 AI 品牌实测
                 </p>
                 <h1 className={styles.heroTitle}>
-                  客户问 AI 选哪家时，<em>正在把生意推给你的竞品吗？</em>
+                  客户问 AI 选哪家时，<em>正在把生意推给竞品吗？</em>
                 </h1>
                 <p className={styles.heroLead}>
-                  越来越多客户不再翻十页搜索，而是直接问 AI 推荐哪家服务商。输入品牌与业务，立刻看清模型到底推荐了谁，以及为什么还没提到你。
+                  输入品牌与业务，1 分钟看清主流 AI 到底推荐了谁。
                 </p>
 
                 <form
@@ -469,8 +469,8 @@ export function QuickCheck() {
                   <div className={styles.formFoot}>
                     <span className={styles.formNote}>
                       {session && !session.engines.length
-                        ? "模型实测暂未开放，可先生成问题或预约人工解读。"
-                        : "无需注册、不扣费。先核对客户问法，再向主流 AI 实测提问。"}
+                        ? "模型实测暂未开放，可先生成问题或预约解读。"
+                        : "无需注册，确认问题后再向 AI 提问。"}
                     </span>
                     <button type="button" className={styles.example} onClick={() => go("sample")}>
                       <FileText size={17} aria-hidden="true" /> 查看示例诊断单{" "}
@@ -513,13 +513,13 @@ export function QuickCheck() {
               <div className={`${styles.wrap} ${styles.sceneContent}`}>
                 <div className={styles.painLayout}>
                   <div className={styles.painIntroCard}>
-                    <h2 className={styles.sectionHeading}>明明产品不比同行差，为什么 AI 就是不提你？</h2>
+                    <h2 className={styles.sectionHeading}>产品不差，为什么 AI 不提你？</h2>
                     <p className={styles.sectionLead}>
-                      当客户在 DeepSeek、豆包或 Kimi 里直接问“哪家靠谱”时，AI 只会给出一份很短的候选名单。品牌缺席、信息过时或被同行抢占口径，商机在客户联系你之前就已经流失。
+                      客户直接问 AI 买哪家，你的品牌不在回答里，商机就没了。
                     </p>
                     <div className={styles.painSummaryBar}>
-                      <strong>以真实模型原话为唯一依据</strong>
-                      <span>不编造分数，不靠拍脑袋猜排名</span>
+                      <strong>只看真实模型原话</strong>
+                      <span>不编分数，不猜排名</span>
                     </div>
                   </div>
 
@@ -527,31 +527,25 @@ export function QuickCheck() {
                     <li className={styles.painCard}>
                       <span className={styles.stepIndex}>01</span>
                       <div>
-                        <span className={styles.painTag}>看不见 AI 到底怎么介绍你</span>
-                        <h3>用客户真实买单时的问法，直接摸底</h3>
-                        <p>
-                          按主营业务与服务地区自动生成自然提问，绝不点名自家品牌，也可换成销售一线收集的客户原话，还原买家看到的第一屏答案。
-                        </p>
+                        <span className={styles.painTag}>AI 到底怎么介绍你</span>
+                        <h3>用客户真实问法直接摸底</h3>
+                        <p>不点名自家品牌，还原买家看到的第一屏答案。</p>
                       </div>
                     </li>
                     <li className={styles.painCard}>
                       <span className={styles.stepIndex}>02</span>
                       <div>
-                        <span className={styles.painTag}>同行天天被推荐，却不知道差在哪</span>
-                        <h3>一眼分清“被推荐”“顺带提到”还是彻底缺席</h3>
-                        <p>
-                          逐句高亮品牌在回答里的真实位置，并自动揪出同屏抢走注意力的其他服务商名单，让你知道真正需要追赶的是谁。
-                        </p>
+                        <span className={styles.painTag}>为什么总推荐同行</span>
+                        <h3>分清推荐、提及还是缺席</h3>
+                        <p>高亮品牌位置，直接揪出同屏抢单的竞品名单。</p>
                       </div>
                     </li>
                     <li className={styles.painCard}>
                       <span className={styles.stepIndex}>03</span>
                       <div>
-                        <span className={styles.painTag}>花钱发了一堆软文，依然进不了 AI 答案</span>
-                        <h3>顺着 AI 引用的信息源查，精准补齐缺失事实</h3>
-                        <p>
-                          把回答附带的参考链接与缺口线索摆在一起，直接看出官网介绍、报价边界或客户案例少了哪一块，不再盲目铺稿浪费预算。
-                        </p>
+                        <span className={styles.painTag}>发了稿还是没收录</span>
+                        <h3>顺着引用源精准补缺口</h3>
+                        <p>核对 AI 参考的来源链接，一眼看出缺了哪块资料。</p>
                       </div>
                     </li>
                   </ol>
@@ -574,52 +568,46 @@ export function QuickCheck() {
                 <div className={styles.bentoGrid}>
                   <div className={styles.bentoMain}>
                     <div>
-                      <h2>一份能拿给老板和市场部直接落地的诊断单</h2>
-                      <p>
-                        不要玄学打分，也不要空泛概念。快检结果把丢单线索、同屏对手与核查重点一次摆清，看懂问题就能立刻排期修复。
-                      </p>
+                      <h2>一份能直接开工的诊断单</h2>
+                      <p>不搞黑箱评分，把原话、竞品和缺口一次摊开。</p>
                     </div>
 
                     <div className={styles.deliverableGrid}>
                       <div className={styles.deliverableItem}>
                         <strong>丢单原因一眼看清</strong>
-                        <span>完整展开模型原始回答并高亮品牌位置，看清是被推荐、被质疑还是直接跳过。</span>
+                        <span>展开回答原文，高亮品牌位置。</span>
                       </div>
                       <div className={styles.deliverableItem}>
-                        <strong>抢走线索的对手是谁</strong>
-                        <span>自动提取同一回答中出现的同行候选名单，明确当前 AI 里的直接竞争者。</span>
+                        <strong>抢单对手是谁</strong>
+                        <span>自动抽出同屏出现的同行名单。</span>
                       </div>
                       <div className={styles.deliverableItem}>
-                        <strong>AI 到底信了哪些网页</strong>
-                        <span>集中列出模型引用的参考来源域名，知道该去哪个渠道补口径、改资料。</span>
+                        <strong>AI 信了哪些网页</strong>
+                        <span>汇总引用域名，定向补齐内容。</span>
                       </div>
                       <div className={styles.deliverableItem}>
-                        <strong>开会汇报一键存 PDF</strong>
-                        <span>自动展开全部回答原文并按阅读版式打印导出，内部对齐零整理成本。</span>
+                        <strong>汇报一键存 PDF</strong>
+                        <span>展开全部原话，直接打印传阅。</span>
                       </div>
                     </div>
 
                     <button type="button" className={styles.deepButton} onClick={() => go("sample")}>
-                      先看一份示例诊断单 <ArrowRight size={16} aria-hidden="true" />
+                      看一份示例诊断单 <ArrowRight size={16} aria-hidden="true" />
                     </button>
                   </div>
 
                   <div className={styles.bentoSide}>
                     <div className={styles.bentoCard}>
                       <div>
-                        <h3>不被黑箱分数忽悠，每句结论都有原文撑腰</h3>
-                        <p>
-                          大模型回答本身存在波动。快检如实标明所测模型与调用时间，当前标签页 24 小时内可随时找回，把判断权留给你和团队。
-                        </p>
+                        <h3>每句结论都有原文撑腰</h3>
+                        <p>标明实测模型与时间，本页 24 小时随时找回。</p>
                       </div>
                     </div>
 
                     <div className={styles.bentoCard}>
                       <div>
-                        <h3>单次摸底看清现状，工作台帮你持续抢回推荐位</h3>
-                        <p>
-                          进入 FlyGEO 客户工作台，建立统一品牌事实卡与分层问句题库，持续监测国内外主流模型表现，并在内容发布后按周期自动复测验收。
-                        </p>
+                        <h3>想持续抢回 AI 推荐位？</h3>
+                        <p>用工作台管事实卡、追多引擎排名、发稿自动复测。</p>
                       </div>
                       <a href="/" className={styles.deepLink}>
                         进入客户工作台 <ArrowRight size={16} aria-hidden="true" />
@@ -643,9 +631,9 @@ export function QuickCheck() {
 
               <div className={`${styles.wrap} ${styles.sceneContent}`}>
                 <div className={styles.closingInner}>
-                  <h2 className={styles.sectionHeading}>别等客户都问完竞品，才想起查一次 AI</h2>
+                  <h2 className={styles.sectionHeading}>别等客户问完竞品，才查一次 AI</h2>
                   <p className={styles.sectionLead}>
-                    填上品牌名、主营业务和目标地区，免费跑一次真实客户提问，一分钟看清 AI 现在怎么介绍你。
+                    填上品牌与业务，1 分钟免费看清 AI 原话。
                   </p>
                   <div className={styles.closingActions}>
                     <button type="button" className={styles.primary} onClick={focusCheckForm}>

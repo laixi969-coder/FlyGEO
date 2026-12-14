@@ -114,15 +114,15 @@ export function WorkspaceLogin({ staff = false }: { staff?: boolean }) {
             <span className="text-[var(--accent)]">正在把生意推给竞品吗？</span>
           </h2>
           <p className="mt-4 max-w-md text-base leading-relaxed text-[#243d38]">
-            别等商机流向同行才发现品牌缺席。登录客户工作台，持续监测主流模型推荐位、竞品占位与信源出处，并按周期复测优化效果。
+            持续监测主流模型推荐位、竞品占位与发稿复测效果。
           </p>
         </div>
 
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/40 bg-[#fbfdfc]/85 px-5 py-4 backdrop-blur-md">
           <div>
-            <p className="text-sm font-semibold text-[#0f2420]">想先看看 AI 现在怎么介绍你？</p>
+            <p className="text-sm font-semibold text-[#0f2420]">还没测过你的品牌？</p>
             <p className="mt-0.5 text-[13px] text-[#4b655f]">
-              用客户真实购买问题免费摸底一次，无需注册、1 分钟出结果。
+              无需注册，1 分钟看清 AI 原话。
             </p>
           </div>
           <a
