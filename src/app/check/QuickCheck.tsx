@@ -402,8 +402,8 @@ export function QuickCheck() {
             <section className={styles.heroStage} aria-label="免费 AI 品牌检测">
               <div className={styles.heroBackdrop}>
                 <img
-                  src="/images/hero-valley.jpg"
-                  alt="晨光笼罩的翠绿山谷与拱桥全景"
+                  src="/images/hero-arch.jpg"
+                  alt="极简清水混凝土与金属立面建筑实景"
                   className={styles.heroImage}
                 />
               </div>
@@ -499,12 +499,12 @@ export function QuickCheck() {
               </div>
             </section>
 
-            {/* ── Act 2: Full-Bleed Sunlit Valley Backdrop · Real GEO Scenarios ── */}
+            {/* ── Act 2: Full-Bleed Architectural Spiral Backdrop · Real GEO Scenarios ── */}
             <section id="how-it-works" className={`${styles.sceneBand} ${styles.painBand}`}>
               <div className={styles.sceneBackdrop}>
                 <img
-                  src="/images/studio-horizon.jpg"
-                  alt="晨光洒满的金色山谷、薄雾河面与草甸全景"
+                  src="/images/band-spiral.jpg"
+                  alt="现代清水混凝土环形中庭与螺旋楼梯建筑实景"
                   loading="lazy"
                 />
               </div>
@@ -553,12 +553,12 @@ export function QuickCheck() {
               </div>
             </section>
 
-            {/* ── Act 3: Full-Bleed Twilight Skyline Backdrop · Actionable Diagnosis Bento ── */}
+            {/* ── Act 3: Full-Bleed Dark Glass Tower Facade Backdrop · Actionable Diagnosis Bento ── */}
             <section id="what-we-check" className={`${styles.sceneBand} ${styles.deepBand}`}>
               <div className={styles.sceneBackdrop}>
                 <img
-                  src="/images/band-skyline.jpg"
-                  alt="暮光下的现代商业城市天际线与河面倒影"
+                  src="/images/band-glass.jpg"
+                  alt="现代几何玻璃幕墙写字楼立面与暖光窗格实景"
                   loading="lazy"
                 />
               </div>
@@ -618,12 +618,12 @@ export function QuickCheck() {
               </div>
             </section>
 
-            {/* ── Act 4: Full-Bleed Sunlit Meadow Backdrop · Pain-Driven Closing CTA ── */}
+            {/* ── Act 4: Full-Bleed Architectural Glass Skylight Backdrop · Closing CTA ── */}
             <section className={`${styles.sceneBand} ${styles.closingBand}`}>
               <div className={styles.sceneBackdrop}>
                 <img
-                  src="/images/band-meadow.jpg"
-                  alt="晴朗阳光下的翠绿山谷与蜿蜒河道全景"
+                  src="/images/band-atrium.jpg"
+                  alt="仰视现代建筑对称钢结构玻璃天窗实景"
                   loading="lazy"
                 />
               </div>

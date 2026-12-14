@@ -69,9 +69,9 @@ export function OpticalSignalField({ className, tone = "light" }: OpticalSignalF
 
         // 1. Concentric tilted 3D orbital signal rings (architectural optical precision)
         const ringSpecs = [
-          { radius: 3.1, tiltX: 1.18, tiltY: 0.24, opacity: isLight ? 0.2 : 0.22, color: primaryHex },
-          { radius: 4.65, tiltX: 1.24, tiltY: -0.18, opacity: isLight ? 0.14 : 0.16, color: secondaryHex },
-          { radius: 6.3, tiltX: 1.12, tiltY: 0.32, opacity: isLight ? 0.09 : 0.11, color: primaryHex },
+          { radius: 3.1, tiltX: 1.16, tiltY: 0.26, opacity: isLight ? 0.34 : 0.32, color: primaryHex },
+          { radius: 4.65, tiltX: 1.24, tiltY: -0.2, opacity: isLight ? 0.24 : 0.24, color: secondaryHex },
+          { radius: 6.35, tiltX: 1.1, tiltY: 0.34, opacity: isLight ? 0.16 : 0.16, color: primaryHex },
         ];
 
         const ringGroups: InstanceType<typeof THREE.Group>[] = [];
@@ -99,11 +99,11 @@ export function OpticalSignalField({ className, tone = "light" }: OpticalSignalF
 
         // 2. Orbiting beacon nodes gliding along the 3D rings
         const beaconData = [
-          { group: ringGroups[0], radius: 3.1, phase: 0.4, speed: 0.22, size: 0.075 },
-          { group: ringGroups[0], radius: 3.1, phase: 3.55, speed: 0.22, size: 0.06 },
-          { group: ringGroups[1], radius: 4.65, phase: 1.25, speed: -0.15, size: 0.08 },
-          { group: ringGroups[1], radius: 4.65, phase: 4.4, speed: -0.15, size: 0.06 },
-          { group: ringGroups[2], radius: 6.3, phase: 2.1, speed: 0.1, size: 0.075 },
+          { group: ringGroups[0], radius: 3.1, phase: 0.4, speed: 0.52, size: 0.09 },
+          { group: ringGroups[0], radius: 3.1, phase: 3.55, speed: 0.52, size: 0.075 },
+          { group: ringGroups[1], radius: 4.65, phase: 1.25, speed: -0.36, size: 0.095 },
+          { group: ringGroups[1], radius: 4.65, phase: 4.4, speed: -0.36, size: 0.075 },
+          { group: ringGroups[2], radius: 6.35, phase: 2.1, speed: 0.24, size: 0.09 },
         ];
         const beaconGeo = new THREE.SphereGeometry(1, 14, 14);
         const beaconMat = new THREE.MeshBasicMaterial({
@@ -163,7 +163,7 @@ export function OpticalSignalField({ className, tone = "light" }: OpticalSignalF
             uDpr: { value: dpr },
             uColorA: { value: new THREE.Color(primaryHex) },
             uColorB: { value: new THREE.Color(highlightHex) },
-            uOpacity: { value: isLight ? 0.52 : 0.68 },
+            uOpacity: { value: isLight ? 0.72 : 0.78 },
           },
           vertexShader: `
             uniform float uTime;
@@ -257,11 +257,14 @@ export function OpticalSignalField({ className, tone = "light" }: OpticalSignalF
         io.observe(container);
 
         const updateSceneAt = (elapsed: number) => {
-          particleMat.uniforms.uTime.value = elapsed;
+          particleMat.uniforms.uTime.value = elapsed * 1.4;
 
-          ringGroups[0].rotation.z = elapsed * 0.075;
-          ringGroups[1].rotation.z = -elapsed * 0.05;
-          ringGroups[2].rotation.z = elapsed * 0.032;
+          // Smooth camera dolly push-in & pull-back synchronized with the architectural backdrop
+          camera.position.z = 11.4 - Math.sin(elapsed * 0.66) * 1.35;
+
+          ringGroups[0].rotation.z = elapsed * 0.18;
+          ringGroups[1].rotation.z = -elapsed * 0.12;
+          ringGroups[2].rotation.z = elapsed * 0.08;
 
           for (const b of beacons) {
             const theta = b.phase + elapsed * b.speed;
@@ -269,10 +272,10 @@ export function OpticalSignalField({ className, tone = "light" }: OpticalSignalF
             b.holder.lookAt(camera.position);
           }
 
-          pointerCurrent.x += (pointerTarget.x - pointerCurrent.x) * 0.05;
-          pointerCurrent.y += (pointerTarget.y - pointerCurrent.y) * 0.05;
-          rig.rotation.y = pointerCurrent.x * 0.14;
-          rig.rotation.x = pointerCurrent.y * 0.08;
+          pointerCurrent.x += (pointerTarget.x - pointerCurrent.x) * 0.06;
+          pointerCurrent.y += (pointerTarget.y - pointerCurrent.y) * 0.06;
+          rig.rotation.y = pointerCurrent.x * 0.2;
+          rig.rotation.x = pointerCurrent.y * 0.11;
         };
 
         const startTime = performance.now();

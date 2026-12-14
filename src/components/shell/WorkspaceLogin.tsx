@@ -81,8 +81,8 @@ export function WorkspaceLogin({ staff = false }: { staff?: boolean }) {
       {/* Left Panoramic Visual Stage (harmonized with /check landing page) */}
       <section className="relative isolate flex flex-col justify-between overflow-hidden px-7 py-8 sm:px-12 sm:py-12 lg:px-14">
         <img
-          src="/images/hero-valley.jpg"
-          alt="晨光笼罩的翠绿山谷全景"
+          src="/images/hero-arch.jpg"
+          alt="极简清水混凝土与金属立面建筑实景"
           className="fg-camera-push pointer-events-none absolute inset-0 -z-20 h-full w-full object-cover object-center"
         />
         <div
