@@ -499,12 +499,12 @@ export function QuickCheck() {
               </div>
             </section>
 
-            {/* ── Act 2: Full-Bleed Alpine Lake Backdrop · Real GEO Pain Points ── */}
+            {/* ── Act 2: Full-Bleed Sunlit Valley Backdrop · Real GEO Scenarios ── */}
             <section id="how-it-works" className={`${styles.sceneBand} ${styles.painBand}`}>
               <div className={styles.sceneBackdrop}>
                 <img
                   src="/images/studio-horizon.jpg"
-                  alt="清澈高山湖面荡开同心涟漪与雪山倒影"
+                  alt="晨光洒满的金色山谷、薄雾河面与草甸全景"
                   loading="lazy"
                 />
               </div>
@@ -527,7 +527,7 @@ export function QuickCheck() {
                     <li className={styles.painCard}>
                       <span className={styles.stepIndex}>01</span>
                       <div>
-                        <span className={styles.painTag}>痛点：看不见 AI 到底怎么介绍你</span>
+                        <span className={styles.painTag}>看不见 AI 到底怎么介绍你</span>
                         <h3>用客户真实买单时的问法，直接摸底</h3>
                         <p>
                           按主营业务与服务地区自动生成自然提问，绝不点名自家品牌，也可换成销售一线收集的客户原话，还原买家看到的第一屏答案。
@@ -537,7 +537,7 @@ export function QuickCheck() {
                     <li className={styles.painCard}>
                       <span className={styles.stepIndex}>02</span>
                       <div>
-                        <span className={styles.painTag}>痛点：同行天天被推荐，却不知道差在哪</span>
+                        <span className={styles.painTag}>同行天天被推荐，却不知道差在哪</span>
                         <h3>一眼分清“被推荐”“顺带提到”还是彻底缺席</h3>
                         <p>
                           逐句高亮品牌在回答里的真实位置，并自动揪出同屏抢走注意力的其他服务商名单，让你知道真正需要追赶的是谁。
@@ -547,7 +547,7 @@ export function QuickCheck() {
                     <li className={styles.painCard}>
                       <span className={styles.stepIndex}>03</span>
                       <div>
-                        <span className={styles.painTag}>痛点：花钱发了一堆软文，依然进不了 AI 答案</span>
+                        <span className={styles.painTag}>花钱发了一堆软文，依然进不了 AI 答案</span>
                         <h3>顺着 AI 引用的信息源查，精准补齐缺失事实</h3>
                         <p>
                           把回答附带的参考链接与缺口线索摆在一起，直接看出官网介绍、报价边界或客户案例少了哪一块，不再盲目铺稿浪费预算。

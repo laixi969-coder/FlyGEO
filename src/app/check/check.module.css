@@ -264,12 +264,21 @@
   pointer-events: none;
 }
 
-@keyframes heroBreath {
-  from {
-    transform: scale(1.06);
+@keyframes cameraPushIn {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
   }
-  to {
-    transform: scale(1);
+  100% {
+    transform: scale(1.11) translate3d(0, -1.4%, 0);
+  }
+}
+
+@keyframes cameraPushScene {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.1) translate3d(-0.8%, -1.2%, 0);
   }
 }
 
@@ -279,8 +288,9 @@
   object-fit: cover;
   object-position: center 54%;
   display: block;
-  transform: scale(1);
-  animation: heroBreath 2.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform;
+  transform-origin: center 52%;
+  animation: cameraPushIn 22s ease-in-out infinite alternate;
 }
 
 /* Luminous upper sky veil + serene horizon vignette for crisp typography contrast */
@@ -550,6 +560,7 @@
   position: absolute;
   inset: 0;
   z-index: 0;
+  overflow: hidden;
   pointer-events: none;
 }
 
@@ -558,6 +569,20 @@
   height: 100%;
   object-fit: cover;
   display: block;
+  will-change: transform;
+  transform-origin: center center;
+  animation: cameraPushScene 24s ease-in-out infinite alternate;
+}
+
+.deepBand .sceneBackdrop img {
+  object-position: center 42%;
+  animation-duration: 26s;
+  animation-direction: alternate-reverse;
+}
+
+.closingBand .sceneBackdrop img {
+  object-position: center 72%;
+  animation-duration: 21s;
 }
 
 .sceneContent {
@@ -1221,6 +1246,7 @@
 /* ── Reduced Motion & Print Support ──────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   .heroImage,
+  .sceneBackdrop img,
   .heroBadge,
   .heroTitle,
   .heroLead,

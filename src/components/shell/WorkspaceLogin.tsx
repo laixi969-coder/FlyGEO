@@ -83,7 +83,7 @@ export function WorkspaceLogin({ staff = false }: { staff?: boolean }) {
         <img
           src="/images/hero-valley.jpg"
           alt="晨光笼罩的翠绿山谷全景"
-          className="pointer-events-none absolute inset-0 -z-20 h-full w-full object-cover object-center"
+          className="fg-camera-push pointer-events-none absolute inset-0 -z-20 h-full w-full object-cover object-center"
         />
         <div
           aria-hidden="true"

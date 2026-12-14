@@ -194,6 +194,20 @@ p {
   border-color: var(--accent);
 }
 
+@keyframes fgCameraPush {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.1) translate3d(0, -1.2%, 0);
+  }
+}
+
+.fg-camera-push {
+  will-change: transform;
+  animation: fgCameraPush 22s ease-in-out infinite alternate;
+}
+
 @keyframes fgFadeUp {
   from {
     opacity: 0;
@@ -300,7 +314,8 @@ p {
   html {
     scroll-behavior: auto;
   }
-  .fg-enter {
+  .fg-enter,
+  .fg-camera-push {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
