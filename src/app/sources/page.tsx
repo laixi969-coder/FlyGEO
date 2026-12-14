@@ -93,31 +93,31 @@ export default function SourcesPage() {
           <SourceTrail key={brand?.id} rows={brandProbes} prompts={prompts.filter(p=>p.brandId===brand?.id)} />
         </React.Suspense>
         <section className="overflow-hidden fg-card">
-          <div className="border-b border-[var(--border)] px-5 py-3.5 text-sm font-medium text-[var(--ink-1)]">
+          <div className="border-b border-[var(--border)] px-6 py-4 text-base font-semibold text-[var(--ink-1)]">
             回答链接域名排行 · 全部样本（共识别 {domainStats.length} 个信源域）
           </div>
           {domainStats.length === 0 ? (
-            <div className="py-16 text-center text-xs text-[var(--ink-3)]">
+            <div className="py-16 text-center text-sm text-[var(--ink-3)]">
               暂无引文记录，接入 Perplexity 或执行带引用探测后将自动归类
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] text-left text-xs">
+              <table className="w-full min-w-[760px] text-left text-sm">
                 <thead className="border-b border-[var(--border)] bg-[var(--panel-2)] text-[var(--ink-3)]">
                   <tr>
-                    <th className="px-5 py-3 font-medium">引用域名 / 平台</th>
+                    <th className="px-6 py-3 font-medium">引用域名 / 平台</th>
                     <th className="px-4 py-3 font-medium">信源类型</th>
                     <th className="px-4 py-3 font-medium">链接次数 / 占比</th>
                     <th className="px-4 py-3 font-medium">品牌覆盖状态</th>
-                    <th className="px-4 py-3 text-right font-medium">优化动作</th>
+                    <th className="px-6 py-3 text-right font-medium">优化动作</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border)]">
                   {domainStats.map((d) => (
                     <tr key={d.domain} className="hover:bg-[var(--panel-2)]">
-                      <td className="px-5 py-3.5">
+                      <td className="px-6 py-3.5">
                         <div className="font-medium text-[var(--ink-1)]">{d.platformName}</div>
-                        <div className="mt-0.5 flex items-center gap-1 font-mono text-[11px] text-[var(--ink-3)]">
+                        <div className="mt-0.5 flex items-center gap-1 font-mono text-xs text-[var(--ink-3)]">
                           <span>{d.domain}</span>
                           <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
                         </div>

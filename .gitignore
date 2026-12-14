@@ -18,3 +18,4 @@ next-env.d.ts
 .flygeo-business/
 apps/admin/.next/
 apps/admin/.env*.local
+.finesse/

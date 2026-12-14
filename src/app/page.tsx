@@ -221,19 +221,19 @@ export default function GeoDashboardPage() {
 
   return (
     <GeoShell>
-      <div className="mx-auto max-w-[1360px] space-y-5 px-6 py-6 lg:px-8">
+      <div className="mx-auto max-w-[1380px] space-y-6 px-6 py-7 lg:px-8">
         {/* Page Header */}
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-3)]">
-              <span className="rounded-md bg-[var(--panel-2)] px-2 py-0.5 font-medium text-[var(--ink-2)]">
+            <div className="flex flex-wrap items-center gap-2 text-[13px] text-[var(--ink-3)]">
+              <span className="rounded-md bg-[var(--panel-2)] px-2.5 py-0.5 font-medium text-[var(--ink-2)]">
                 {brand.market === "global" ? "海外市场" : "国内市场"}
               </span>
               <span>{brand.region}</span>
               <span className="text-[var(--border-strong)]">/</span>
               <span>{brand.categories.slice(0, 3).join(" · ")}</span>
             </div>
-            <h1 className="mt-2 text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)]">
+            <h1 className="mt-2 text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)] sm:text-[28px]">
               {brand.name} · 品牌概要
             </h1>
           </div>
@@ -242,7 +242,7 @@ export default function GeoDashboardPage() {
             <button
               onClick={handleQuickProbeAll}
               disabled={probing}
-              className="fg-btn-primary flex h-9 items-center gap-2 px-4 text-xs font-medium disabled:opacity-50"
+              className="fg-btn-primary flex h-10 items-center gap-2 px-4 text-sm font-medium disabled:opacity-50"
             >
               {probing ? (
                 <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.6} />
@@ -313,27 +313,27 @@ export default function GeoDashboardPage() {
         )}
 
         {brandProbes.length === 0 ? (
-          <section className="fg-card p-5">
-            <h2 className="text-sm font-semibold text-[var(--ink-1)]">尚未建立实测基线</h2>
-            <p className="mt-1 text-sm text-[var(--ink-3)]">
+          <section className="fg-card p-6">
+            <h2 className="text-base font-semibold text-[var(--ink-1)]">尚未建立实测基线</h2>
+            <p className="mt-1.5 text-sm text-[var(--ink-3)]">
               已启用 {brandPrompts.length} 道监测问题。首次取得模型实测回答后，这里会显示提及率、推荐位次和引用来源。
             </p>
           </section>
         ) : (<div
-          className="fg-enter fg-overview-metrics grid grid-cols-2 gap-3 lg:grid-cols-[1.45fr_1fr_1fr_1fr_1fr]"
+          className="fg-enter fg-overview-metrics grid grid-cols-2 gap-4 lg:grid-cols-[1.45fr_1fr_1fr_1fr_1fr]"
           style={{ ["--stagger" as string]: 0 }}
         >
           {/* Hero KPI Tile — 4-Dimension Breakdown (曝光 / 排名 / 口碑 / 信源) */}
           <div className="fg-card fg-card-interactive flex flex-col justify-between p-5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
                   <Activity className="h-4 w-4" strokeWidth={1.75} />
                 </span>
-                <span className="text-xs font-medium text-[var(--ink-2)]">AI 可见度综合分</span>
+                <span className="text-[13.5px] font-medium text-[var(--ink-2)]">AI 可见度综合分</span>
               </div>
               <span
-                className="rounded-md px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums"
+                className="rounded-md px-2.5 py-0.5 font-mono text-xs font-medium tabular-nums"
                 style={{
                   backgroundColor: metrics.score >= 60 ? "var(--up-soft)" : "var(--warn-soft)",
                   color: metrics.score >= 60 ? "var(--up)" : "var(--warn)",
@@ -343,14 +343,14 @@ export default function GeoDashboardPage() {
               </span>
             </div>
 
-            <div className="mt-3 flex items-baseline gap-2">
-              <span className="font-mono text-[34px] font-semibold leading-none tracking-[-0.03em] text-[var(--ink-1)] tabular-nums">
+            <div className="mt-3.5 flex items-baseline gap-2">
+              <span className="font-mono text-[38px] font-semibold leading-none tracking-[-0.03em] text-[var(--ink-1)] tabular-nums">
                 {metrics.score}
               </span>
               <span className="font-mono text-xs text-[var(--ink-3)]">/ 100</span>
             </div>
 
-            <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+            <div className="mt-3.5 grid grid-cols-2 gap-x-3.5 gap-y-2 text-xs">
               {[
                 { label: "曝光", val: metrics.mentionRate },
                 { label: "排名", val: metrics.rankScore },
@@ -358,14 +358,14 @@ export default function GeoDashboardPage() {
                 { label: "信源", val: metrics.citationRate },
               ].map((dim) => (
                 <div key={dim.label} className="flex items-center gap-1.5">
-                  <span className="w-6 text-[var(--ink-3)]">{dim.label}</span>
-                  <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--panel-2)]">
+                  <span className="w-7 text-[var(--ink-3)]">{dim.label}</span>
+                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--panel-2)]">
                     <div
                       className="h-full rounded-full bg-[var(--accent)]"
                       style={{ width: `${Math.max(dim.val, 4)}%` }}
                     />
                   </div>
-                  <span className="w-6 text-right font-mono text-[var(--ink-2)] tabular-nums">
+                  <span className="w-7 text-right font-mono text-[var(--ink-2)] tabular-nums">
                     {dim.val}
                   </span>
                 </div>
@@ -379,17 +379,17 @@ export default function GeoDashboardPage() {
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--panel-2)] text-[var(--ink-2)]">
                 <Target className="h-4 w-4" strokeWidth={1.6} />
               </span>
-              <span className="font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
+              <span className="font-mono text-xs text-[var(--ink-3)] tabular-nums">
                 {brandPrompts.length} 问句
               </span>
             </div>
             <div className="mt-4">
-              <div className="text-xs text-[var(--ink-3)]">品牌提及率</div>
-              <div className="mt-1.5 font-mono text-[26px] font-semibold leading-none tracking-[-0.02em] text-[var(--accent)] tabular-nums">
+              <div className="text-[13.5px] text-[var(--ink-3)]">品牌提及率</div>
+              <div className="mt-1.5 font-mono text-[30px] font-semibold leading-none tracking-[-0.02em] text-[var(--accent)] tabular-nums">
                 {metrics.mentionRate}%
               </div>
             </div>
-            <div className="mt-3 text-[11px] text-[var(--ink-3)]">
+            <div className="mt-3 text-xs text-[var(--ink-3)]">
               基于 {brandProbes.length} 次{brandProbes[0].providerMode === "demo" ? "示例探测" : "实测"}
             </div>
           </div>
@@ -400,17 +400,17 @@ export default function GeoDashboardPage() {
               <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--panel-2)] text-[var(--ink-2)]">
                 <Award className="h-4 w-4" strokeWidth={1.6} />
               </span>
-              <span className="rounded-md bg-[var(--panel-2)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-2)] tabular-nums">
+              <span className="rounded-md bg-[var(--panel-2)] px-2 py-0.5 font-mono text-xs text-[var(--ink-2)] tabular-nums">
                 均位 #{metrics.avgRank ?? "-"}
               </span>
             </div>
             <div className="mt-4">
-              <div className="text-xs text-[var(--ink-3)]">Top-3 推荐率</div>
-              <div className="mt-1.5 font-mono text-[26px] font-semibold leading-none tracking-[-0.02em] text-[var(--ink-1)] tabular-nums">
+              <div className="text-[13.5px] text-[var(--ink-3)]">Top-3 推荐率</div>
+              <div className="mt-1.5 font-mono text-[30px] font-semibold leading-none tracking-[-0.02em] text-[var(--ink-1)] tabular-nums">
                 {metrics.top3Rate}%
               </div>
             </div>
-            <div className="mt-3 font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
+            <div className="mt-3 font-mono text-xs text-[var(--ink-3)] tabular-nums">
               首位推荐率 (#1)：{metrics.rank1Rate}%
             </div>
           </div>
@@ -423,18 +423,18 @@ export default function GeoDashboardPage() {
               </span>
               <Link
                 href="/competitors"
-                className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                className="text-xs font-medium text-[var(--accent)] hover:underline"
               >
                 看席位
               </Link>
             </div>
             <div className="mt-4">
-              <div className="text-xs text-[var(--ink-3)]">声量份额（SOV）</div>
-              <div className="mt-1.5 font-mono text-[26px] font-semibold leading-none tracking-[-0.02em] text-[var(--ink-1)] tabular-nums">
+              <div className="text-[13.5px] text-[var(--ink-3)]">声量份额（SOV）</div>
+              <div className="mt-1.5 font-mono text-[30px] font-semibold leading-none tracking-[-0.02em] text-[var(--ink-1)] tabular-nums">
                 {metrics.sovRate}%
               </div>
             </div>
-            <div className="mt-3 text-[11px] text-[var(--ink-3)]">
+            <div className="mt-3 text-xs text-[var(--ink-3)]">
               对比 {brand.competitors.length} 个追踪竞品
             </div>
           </div>
@@ -446,7 +446,7 @@ export default function GeoDashboardPage() {
                 <MessageSquareHeart className="h-4 w-4" strokeWidth={1.6} />
               </span>
               <span
-                className="rounded-md px-2 py-0.5 text-[11px] font-medium tabular-nums"
+                className="rounded-md px-2 py-0.5 text-xs font-medium tabular-nums"
                 style={{
                   backgroundColor: highRiskCount > 0 ? "var(--down-soft)" : "var(--up-soft)",
                   color: highRiskCount > 0 ? "var(--down)" : "var(--up)",
@@ -456,12 +456,12 @@ export default function GeoDashboardPage() {
               </span>
             </div>
             <div className="mt-4">
-              <div className="text-xs text-[var(--ink-3)]">正面口碑占比</div>
-              <div className="mt-1.5 font-mono text-[26px] font-semibold leading-none tracking-[-0.02em] text-[var(--ink-1)] tabular-nums">
+              <div className="text-[13.5px] text-[var(--ink-3)]">正面口碑占比</div>
+              <div className="mt-1.5 font-mono text-[30px] font-semibold leading-none tracking-[-0.02em] text-[var(--ink-1)] tabular-nums">
                 {metrics.posRate}%
               </div>
             </div>
-            <div className="mt-3 text-[11px] text-[var(--ink-3)]">
+            <div className="mt-3 text-xs text-[var(--ink-3)]">
               社媒累计 {brandReps.length} 条声量
             </div>
           </div>
@@ -472,29 +472,29 @@ export default function GeoDashboardPage() {
           className="fg-enter grid grid-cols-1 gap-5 lg:grid-cols-12"
           style={{ ["--stagger" as string]: 1 }}
         >
-          <section className="fg-card p-5 lg:col-span-8">
+          <section className="fg-card p-6 lg:col-span-8">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-sm font-semibold text-[var(--ink-1)]">AI 引擎推荐雷达</h2>
-                <p className="mt-1 text-xs text-[var(--ink-3)]">
+                <h2 className="text-base font-semibold text-[var(--ink-1)]">AI 引擎推荐雷达</h2>
+                <p className="mt-1 text-[13.5px] text-[var(--ink-3)]">
                   悬停雷达点位或右侧引擎行，实时定位各模型对「{brand.name}」的推荐位次与提及率
                 </p>
               </div>
               <Link
                 href="/probes"
-                className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent-soft)]"
+                className="flex shrink-0 items-center gap-1 rounded-md px-2.5 py-1.5 text-[13.5px] font-medium text-[var(--accent)] transition-colors hover:bg-[var(--accent-soft)]"
               >
                 <span>查看答案原文</span>
-                <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+                <ArrowRight className="h-4 w-4" strokeWidth={1.6} />
               </Link>
             </div>
 
             {engineStats.length === 0 ? (
-              <div className="py-16 text-center text-xs text-[var(--ink-3)]">
+              <div className="py-16 text-center text-sm text-[var(--ink-3)]">
                 首轮实测完成后将显示引擎对比。
               </div>
             ) : (
-              <div className="mt-4 grid grid-cols-1 items-center gap-6 md:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]">
+              <div className="mt-5 grid grid-cols-1 items-center gap-6 md:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]">
                 <div className="flex flex-col items-center">
                   <EngineScope
                     engines={engineStats.map((e) => ({
@@ -507,7 +507,7 @@ export default function GeoDashboardPage() {
                     activeId={hoveredEngineId}
                     onHover={setHoveredEngineId}
                   />
-                  <div className="mt-2.5 flex flex-wrap justify-center gap-x-4 gap-y-1 text-[11px] text-[var(--ink-3)]">
+                  <div className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-[var(--ink-3)]">
                     <span>越近中心位次越靠前</span>
                     <span>点越大提及率越高</span>
                     <span className="inline-flex items-center gap-1.5">
@@ -526,7 +526,7 @@ export default function GeoDashboardPage() {
                   </div>
                 </div>
 
-                <ol className="space-y-2" onMouseLeave={() => setHoveredEngineId(null)}>
+                <ol className="space-y-2.5" onMouseLeave={() => setHoveredEngineId(null)}>
                   {engineStats.map((eng, idx) => {
                     const isActive = hoveredEngineId === eng.id;
                     const isTop = idx === 0 && eng.rate > 0;
@@ -534,13 +534,13 @@ export default function GeoDashboardPage() {
                       <li
                         key={eng.id}
                         onMouseEnter={() => setHoveredEngineId(eng.id)}
-                        className={`cursor-pointer rounded-lg px-2.5 py-2 transition-colors duration-150 ${
+                        className={`cursor-pointer rounded-lg px-3 py-2.5 transition-colors duration-150 ${
                           isActive ? "bg-[var(--accent-soft)]" : "hover:bg-[var(--panel-2)]"
                         }`}
                       >
-                        <div className="flex items-baseline justify-between gap-3 text-xs">
-                          <span className="flex min-w-0 items-baseline gap-2">
-                            <span className="w-4 shrink-0 font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
+                        <div className="flex items-baseline justify-between gap-3 text-[13.5px]">
+                          <span className="flex min-w-0 items-baseline gap-2.5">
+                            <span className="w-4 shrink-0 font-mono text-xs text-[var(--ink-3)] tabular-nums">
                               {idx + 1}
                             </span>
                             <span
@@ -554,10 +554,10 @@ export default function GeoDashboardPage() {
                             </span>
                           </span>
                           <span className="flex shrink-0 items-baseline gap-3 font-mono tabular-nums">
-                            <span className="text-[11px] text-[var(--ink-3)]">
+                            <span className="text-xs text-[var(--ink-3)]">
                               均位 #{eng.avgRank}
                             </span>
-                            <span className="w-10 text-right font-semibold text-[var(--ink-1)]">
+                            <span className="w-11 text-right font-semibold text-[var(--ink-1)]">
                               {eng.rate}%
                             </span>
                           </span>
@@ -581,29 +581,29 @@ export default function GeoDashboardPage() {
             )}
           </section>
 
-          <section className="fg-card flex flex-col p-5 lg:col-span-4">
+          <section className="fg-card flex flex-col p-6 lg:col-span-4">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-semibold text-[var(--ink-1)]">近期曝光缺口</h2>
-                <p className="mt-1 text-xs text-[var(--ink-3)]">自然提问中未提及或排名靠后的回答</p>
+                <h2 className="text-base font-semibold text-[var(--ink-1)]">近期曝光缺口</h2>
+                <p className="mt-1 text-[13.5px] text-[var(--ink-3)]">自然提问中未提及或排名靠后的回答</p>
               </div>
             </div>
 
             <div className="mt-5 flex-1 divide-y divide-[var(--border)]">
               {exposureGaps.length === 0 ? (
-                <div className="py-12 text-center text-xs text-[var(--ink-3)]">
+                <div className="py-12 text-center text-sm text-[var(--ink-3)]">
                   {brandProbes.length ? "当前暂无明显曝光缺口" : "等待首轮实测后分析曝光缺口。"}
                 </div>
               ) : (
                 exposureGaps.map((gap) => (
                   <div key={gap.id} className="py-3.5 first:pt-0 last:pb-0">
                     <div className="flex items-start justify-between gap-2.5">
-                      <p className="line-clamp-2 text-[13px] leading-5 text-[var(--ink-1)]">
+                      <p className="line-clamp-2 text-sm leading-6 text-[var(--ink-1)]">
                         {gap.promptText}
                       </p>
                       <RankMark mentioned={gap.mentioned} rank={gap.rank} className="shrink-0" />
                     </div>
-                    <div className="mt-2 flex items-center justify-between gap-3 text-[11px] leading-4 text-[var(--ink-3)]">
+                    <div className="mt-2 flex items-center justify-between gap-3 text-xs leading-5 text-[var(--ink-3)]">
                       <span className="min-w-0 truncate">
                         {gap.engineName}
                         {gap.competitorsMentioned.length > 0
@@ -628,25 +628,25 @@ export default function GeoDashboardPage() {
 
         {/* Latest Probe Log Table */}
         <section className="fg-card overflow-hidden">
-          <div className="flex h-12 items-center justify-between border-b border-[var(--border)] px-5">
-            <h2 className="text-sm font-semibold text-[var(--ink-1)]">最新多引擎探测记录</h2>
+          <div className="flex h-14 items-center justify-between border-b border-[var(--border)] px-6">
+            <h2 className="text-base font-semibold text-[var(--ink-1)]">最新多引擎探测记录</h2>
             <Link
               href="/probes"
-              className="text-xs font-medium text-[var(--accent)] hover:underline"
+              className="text-[13.5px] font-medium text-[var(--accent)] hover:underline"
             >
               全部记录 ({brandProbes.length})
             </Link>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-sm">
               <thead className="border-b border-[var(--border)] bg-[var(--panel-2)]/70 text-[var(--ink-3)]">
                 <tr>
-                  <th className="px-5 py-2.5 font-medium">监测问句</th>
-                  <th className="px-4 py-2.5 font-medium">AI 引擎</th>
-                  <th className="px-4 py-2.5 font-medium">推荐位次</th>
-                  <th className="px-4 py-2.5 font-medium">情绪</th>
-                  <th className="px-4 py-2.5 font-medium">同屏竞品</th>
-                  <th className="px-5 py-2.5 text-right font-medium">模式</th>
+                  <th className="px-6 py-3 font-medium">监测问句</th>
+                  <th className="px-4 py-3 font-medium">AI 引擎</th>
+                  <th className="px-4 py-3 font-medium">推荐位次</th>
+                  <th className="px-4 py-3 font-medium">情绪</th>
+                  <th className="px-4 py-3 font-medium">同屏竞品</th>
+                  <th className="px-6 py-3 text-right font-medium">模式</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
@@ -668,25 +668,25 @@ export default function GeoDashboardPage() {
                       key={p.id}
                       className="transition-colors duration-150 hover:bg-[var(--panel-2)]/60"
                     >
-                      <td className="max-w-xs truncate px-5 py-3 font-medium text-[var(--ink-1)]">
+                      <td className="max-w-xs truncate px-6 py-3.5 font-medium text-[var(--ink-1)]">
                         {p.promptText}
                       </td>
-                      <td className="px-4 py-3 text-[var(--ink-2)]">{p.engineName}</td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3.5 text-[var(--ink-2)]">{p.engineName}</td>
+                      <td className="px-4 py-3.5">
                         <RankMark mentioned={p.mentioned} rank={p.rank} />
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3.5">
                         <span
-                          className="inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium"
+                          className="inline-flex items-center rounded-md px-2.5 py-0.5 text-xs font-medium"
                           style={sentimentStyle}
                         >
                           {sentimentLabel}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-[var(--ink-3)]">
+                      <td className="px-4 py-3.5 text-[var(--ink-3)]">
                         {p.competitorsMentioned.join("、") || "-"}
                       </td>
-                      <td className="px-5 py-3 text-right font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
+                      <td className="px-6 py-3.5 text-right font-mono text-xs text-[var(--ink-3)] tabular-nums">
                         {p.providerMode === "live" ? "Live" : "Demo"}
                       </td>
                     </tr>

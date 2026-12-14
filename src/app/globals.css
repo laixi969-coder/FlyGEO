@@ -1,54 +1,53 @@
+/* finesse · register=product · shell=canonical-sidebar · A=tinted-sage+deep-teal/warm-linen+terracotta · SOUL=6 SPECTACLE=2 DENSITY=7 */
 @import "tailwindcss";
 @source "../components";
 
-/* taste-skill calibrated · dual light themes (Zinc+Emerald / WarmBone+Terracotta) · airy light rail · shape lock 12px/8px */
-
 :root,
 [data-theme="instrument"] {
-  /* Theme A: Cool Zinc Neutral + Single Desaturated Deep Teal (taste-skill §4.2) */
-  --page: #f4f5f6;
-  --bg: #ffffff;
-  --panel-2: #f1f3f5;
-  --panel-3: #e7eaee;
+  /* Theme A: Tinted Sage-Zinc Neutral + Single Locked Deep Teal (product substrate) */
+  --page: #eff3f2;
+  --bg: #fcfdfd;
+  --panel-2: #e9efed;
+  --panel-3: #dfe7e5;
 
   /* Airy Light Sidebar */
-  --sidebar: #f9fafb;
-  --sidebar-hover: #eef1f3;
-  --sidebar-active: rgba(15, 118, 110, 0.08);
+  --sidebar: #f6f9f8;
+  --sidebar-hover: #eaeff0;
+  --sidebar-active: rgba(15, 118, 110, 0.1);
 
   /* Ultra-light Hairline Borders */
-  --border: rgba(17, 19, 21, 0.07);
-  --border-strong: rgba(17, 19, 21, 0.14);
+  --border: rgba(15, 36, 32, 0.08);
+  --border-strong: rgba(15, 36, 32, 0.16);
 
-  /* Off-black Ink Hierarchy (AA verified, never pure #000000) */
-  --ink-1: #111315;
-  --ink-2: #4a5056;
-  --ink-3: #6b727a;
+  /* Off-black Ink Hierarchy (WCAG AA verified >= 5.1:1 on --bg, tinted off-black) */
+  --ink-1: #0f211e;
+  --ink-2: #3b4f4b;
+  --ink-3: #5b6e6a;
 
-  /* Single Locked Accent (saturation < 80%, WCAG AA on white) */
+  /* Single Locked Accent */
   --accent: #0f766e;
-  --accent-hover: #115e59;
-  --accent-soft: rgba(15, 118, 110, 0.08);
-  --accent-ring: rgba(15, 118, 110, 0.22);
-  --on-accent: #ffffff;
+  --accent-hover: #0b5d56;
+  --accent-soft: rgba(15, 118, 110, 0.09);
+  --accent-ring: rgba(15, 118, 110, 0.24);
+  --on-accent: #f7fbfa;
 
-  /* Semantic Spot Pastels (never compete with brand accent) */
-  --up: #2d6a4f;
-  --up-soft: #ebf5ef;
+  /* Semantic Spot Pastels (kept separate from brand accent) */
+  --up: #256145;
+  --up-soft: #e7f4ec;
   --down: #b42318;
   --down-soft: #fdecec;
-  --warn: #9a6700;
-  --warn-soft: #fef5dc;
+  --warn: #8f5f00;
+  --warn-soft: #fef4d8;
 
-  /* Ultra-diffuse Tinted Shadows (< 0.05 opacity, zero neon glow) */
-  --shadow: 0 1px 2px rgba(17, 19, 21, 0.03), 0 4px 12px -4px rgba(17, 19, 21, 0.035);
-  --shadow-hover: 0 2px 8px rgba(17, 19, 21, 0.045), 0 8px 20px -6px rgba(17, 19, 21, 0.05);
-  --shadow-lg: 0 20px 50px -24px rgba(17, 19, 21, 0.18);
+  /* Hue-tinted Whisper Shadows */
+  --shadow: 0 1px 2px rgba(15, 36, 32, 0.04), 0 6px 16px -6px rgba(15, 36, 32, 0.055);
+  --shadow-hover: 0 2px 10px rgba(15, 36, 32, 0.055), 0 10px 24px -8px rgba(15, 36, 32, 0.075);
+  --shadow-lg: 0 24px 56px -24px rgba(15, 36, 32, 0.22);
 
-  /* Shape Consistency Lock: 12px cards, 8px controls */
-  --r: 12px;
-  --r-sm: 8px;
-  --r-lg: 16px;
+  /* Locked Radius Scale: 14px cards, 9px controls */
+  --r: 14px;
+  --r-sm: 9px;
+  --r-lg: 18px;
 
   /* Legacy variable aliases */
   --fg-bg: var(--page);
@@ -66,45 +65,45 @@
 }
 
 [data-theme="editorial"] {
-  /* Theme B: Warm Bone Monochrome + Single Desaturated Terracotta (taste-skill minimalist-ui §4) */
-  --page: #f7f6f3;
-  --bg: #ffffff;
-  --panel-2: #f3f2ee;
-  --panel-3: #eae8e2;
+  /* Theme B: Warm Linen Neutral + Single Locked Burnt Terracotta */
+  --page: #f3f1eb;
+  --bg: #fdfcfa;
+  --panel-2: #ece8df;
+  --panel-3: #e3ded3;
 
   /* Airy Light Sidebar */
-  --sidebar: #fbfbfa;
-  --sidebar-hover: #f1efe9;
-  --sidebar-active: rgba(184, 83, 42, 0.09);
+  --sidebar: #f8f6f1;
+  --sidebar-hover: #eeeae0;
+  --sidebar-active: rgba(184, 83, 42, 0.1);
 
-  /* Ultra-light Warm Structural Borders (#EAEAEA family) */
-  --border: rgba(24, 23, 21, 0.08);
-  --border-strong: rgba(24, 23, 21, 0.15);
+  /* Ultra-light Warm Structural Borders */
+  --border: rgba(24, 21, 17, 0.09);
+  --border-strong: rgba(24, 21, 17, 0.17);
 
-  /* Warm Charcoal Ink Hierarchy (AA verified, never pure #000000) */
-  --ink-1: #181715;
-  --ink-2: #46443f;
-  --ink-3: #6f6c66;
+  /* Warm Charcoal Ink Hierarchy (AA verified, tinted off-black) */
+  --ink-1: #181613;
+  --ink-2: #433f39;
+  --ink-3: #666159;
 
-  /* Single Locked Warm Accent (Burnt Terracotta, saturation ~63%) */
+  /* Single Locked Warm Accent */
   --accent: #b8532a;
-  --accent-hover: #9d4420;
+  --accent-hover: #99411e;
   --accent-soft: rgba(184, 83, 42, 0.09);
-  --accent-ring: rgba(184, 83, 42, 0.22);
-  --on-accent: #ffffff;
+  --accent-ring: rgba(184, 83, 42, 0.24);
+  --on-accent: #fcfaf7;
 
-  /* Semantic Spot Pastels (minimalist-ui §4 exact tokens) */
-  --up: #346538;
-  --up-soft: #edf3ec;
+  /* Semantic Spot Pastels */
+  --up: #2f6034;
+  --up-soft: #ebf3ea;
   --down: #9f2f2d;
-  --down-soft: #fdebeb;
-  --warn: #956400;
-  --warn-soft: #fbf3db;
+  --down-soft: #fdeaea;
+  --warn: #8c5d00;
+  --warn-soft: #fbf2d6;
 
-  /* Ultra-diffuse Warm Tinted Shadows (< 0.05 opacity, zero neon glow) */
-  --shadow: 0 1px 2px rgba(24, 23, 21, 0.03), 0 4px 12px -4px rgba(24, 23, 21, 0.035);
-  --shadow-hover: 0 2px 8px rgba(24, 23, 21, 0.045), 0 8px 20px -6px rgba(24, 23, 21, 0.05);
-  --shadow-lg: 0 20px 50px -24px rgba(24, 23, 21, 0.18);
+  /* Warm Tinted Whisper Shadows */
+  --shadow: 0 1px 2px rgba(24, 21, 17, 0.04), 0 6px 16px -6px rgba(24, 21, 17, 0.055);
+  --shadow-hover: 0 2px 10px rgba(24, 21, 17, 0.055), 0 10px 24px -8px rgba(24, 21, 17, 0.075);
+  --shadow-lg: 0 24px 56px -24px rgba(24, 21, 17, 0.22);
 }
 
 @theme inline {
@@ -118,15 +117,19 @@
 
 html {
   scroll-behavior: smooth;
+  overflow-x: clip;
 }
 
 html,
 body {
   margin: 0;
   padding: 0;
+  overflow-x: clip;
   background-color: var(--page);
   color: var(--ink-1);
   font-family: var(--font-geist-sans), "PingFang SC", "HarmonyOS Sans SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   transition: background-color 220ms cubic-bezier(0.16, 1, 0.3, 1), color 220ms cubic-bezier(0.16, 1, 0.3, 1);
@@ -146,6 +149,51 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
+/* ── Workbench Fixed Typography Scale & Readability Floor ────────────────── */
+/* Elevates all 20+ workbench views from cramped 11-12px to a crisp 13-15px Chinese SaaS scale */
+.fg-workbench {
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.90625rem;
+  --text-sm--line-height: 1.58;
+  --text-base: 1rem;
+  --text-base--line-height: 1.6;
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+
+/* Enforce a strict 12px legibility floor for legacy micro-labels across all workbench pages */
+.fg-workbench :is([class*="text-[10px]"], [class*="text-[10.5px]"], [class*="text-[11px]"], [class*="text-[11.5px]"]) {
+  font-size: 0.78125rem !important; /* 12.5px */
+  line-height: 1.45;
+}
+
+/* Comfortable table density and legibility across workbench tables */
+.fg-workbench table th {
+  font-size: 0.8125rem;
+  letter-spacing: 0.01em;
+}
+
+.fg-workbench table td {
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+/* Consistent input styling helper */
+.fg-input {
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg);
+  color: var(--ink-1);
+  padding-inline: 12px;
+  outline: none;
+  transition: border-color 160ms ease, background-color 160ms ease;
+}
+
+.fg-input:focus {
+  border-color: var(--accent);
+}
+
 @keyframes fgFadeUp {
   from {
     opacity: 0;
@@ -158,11 +206,11 @@ p {
 }
 
 .fg-enter {
-  animation: fgFadeUp 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  animation-delay: calc(var(--stagger, 0) * 55ms);
+  animation: fgFadeUp 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(var(--stagger, 0) * 50ms);
 }
 
-/* Reusable Surfaces — Shape Lock: 12px cards, 8px buttons/inputs */
+/* Reusable Surfaces — Locked Scale: 14px cards, 9px buttons/inputs */
 .fg-card {
   background-color: var(--bg);
   border: 1px solid var(--border);
@@ -180,6 +228,7 @@ p {
   background-color: var(--accent);
   color: var(--on-accent);
   border-radius: var(--r-sm);
+  white-space: nowrap;
   transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -196,6 +245,7 @@ p {
   color: var(--ink-1);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-sm);
+  white-space: nowrap;
   transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 120ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -217,14 +267,14 @@ p {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: 4px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 5px;
   border: 1px solid var(--border-strong);
   background: var(--panel-2);
   font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-2);
 }
 
@@ -265,7 +315,7 @@ p {
 
 @media (max-width: 1023px) {
   .fg-overview-metrics > :first-child { grid-column: 1 / -1; }
-  .fg-overview-metrics > .fg-card { padding: 1rem; min-width: 0; }
+  .fg-overview-metrics > .fg-card { padding: 1.125rem; min-width: 0; }
 }
 @media (max-width: 639px) {
   #main-content > div.mx-auto { padding-inline: 16px; }

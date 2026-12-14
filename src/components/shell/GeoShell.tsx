@@ -237,15 +237,15 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
   const renderSidebarBody = (collapsed: boolean, isMobileDrawer: boolean) => (
     <>
       {/* Logo */}
-      <div className="flex h-14 items-center justify-between px-4">
+      <div className="flex h-[60px] items-center justify-between px-4">
         <Link href="/" className="flex items-center gap-2.5 overflow-hidden">
           <FlyGeoMark />
           {!collapsed && (
             <div className="flex items-baseline gap-1.5 truncate">
-              <span className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--ink-1)]">
+              <span className="text-base font-semibold tracking-[-0.02em] text-[var(--ink-1)]">
                 FlyGEO
               </span>
-              <span className="font-mono text-[11px] font-medium text-[var(--ink-3)]">Studio</span>
+              <span className="font-mono text-xs font-medium text-[var(--ink-3)]">Studio</span>
             </div>
           )}
         </Link>
@@ -253,7 +253,7 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
           <button
             onClick={() => setMobileMenuOpen(false)}
             aria-label="关闭导航菜单"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-3)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--ink-1)]"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--ink-3)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--ink-1)]"
           >
             <X className="h-4 w-4" strokeWidth={1.6} />
           </button>
@@ -262,7 +262,7 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
             onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
             title={collapsed ? "展开导航" : "收起导航"}
             aria-label={collapsed ? "展开导航" : "收起导航"}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-3)] transition-colors duration-150 hover:bg-[var(--sidebar-hover)] hover:text-[var(--ink-1)]"
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--ink-3)] transition-colors duration-150 hover:bg-[var(--sidebar-hover)] hover:text-[var(--ink-1)]"
           >
             {collapsed ? (
               <PanelLeftOpen className="h-4 w-4" strokeWidth={1.6} />
@@ -275,13 +275,13 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
 
       {/* Active Brand Selector */}
       {!collapsed && brands.length > 0 && (
-        <div className="px-3 pb-3 pt-0.5">
+        <div className="px-3.5 pb-3 pt-1">
           <label className="block space-y-1.5">
-            <span className="px-1 text-[11px] font-medium text-[var(--ink-3)]">当前监测品牌</span>
+            <span className="px-0.5 text-xs font-medium text-[var(--ink-3)]">当前监测品牌</span>
             <select
               value={activeBrandId}
               onChange={(e) => setActiveBrandId(e.target.value)}
-              className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-xs font-medium text-[var(--ink-1)] shadow-[0_1px_2px_rgba(0,0,0,0.02)] outline-none transition-colors hover:border-[var(--accent)] focus:border-[var(--accent)]"
+              className="h-10 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-sm font-medium text-[var(--ink-1)] shadow-[0_1px_2px_rgba(15,36,32,0.03)] outline-none transition-colors hover:border-[var(--accent)] focus:border-[var(--accent)]"
             >
               {brands.map((b) => (
                 <option key={b.id} value={b.id}>
@@ -297,10 +297,10 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
         href="/check"
         title="免费 AI 品牌检测"
         aria-label="免费 AI 品牌检测"
-        className="fg-btn-primary mx-3 mb-3 flex min-h-12 shrink-0 items-center justify-center gap-2 px-3 text-[15px] font-semibold"
+        className="fg-btn-primary mx-3.5 mb-3 flex min-h-10 shrink-0 items-center justify-center gap-2 px-3 text-sm font-semibold"
       >
-        <ScanSearch size={21} className="shrink-0" />
-        {!collapsed && <>免费 AI 品牌检测 <ArrowUpRight size={17} /></>}
+        <ScanSearch size={17} className="shrink-0" />
+        {!collapsed && <>免费 AI 品牌检测 <ArrowUpRight size={15} /></>}
       </Link>
 
       {/* Nav Groups */}
@@ -311,27 +311,29 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
           const current = group.label === currentCrumb.group;
           const open = menuState[group.label] ?? current;
           const toggle = () => setMenuState(prev => ({ ...prev, [group.label]: !open }));
-          const tone = current ? "bg-[var(--sidebar-active)] text-[var(--accent)]" : "text-[var(--ink-2)] hover:bg-[var(--sidebar-hover)]";
-          return <div key={group.label} className={gi === 5 ? "mt-5 border-t border-[var(--border)] pt-3" : "mt-1"}>
-            <div className={`flex items-center rounded-lg ${tone}`}>
+          const tone = current
+            ? "bg-[var(--sidebar-active)] font-semibold text-[var(--accent)]"
+            : "text-[var(--ink-2)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--ink-1)]";
+          return <div key={group.label} className={gi === 5 ? "mt-5 border-t border-[var(--border)] pt-3.5" : "mt-1"}>
+            <div className={`flex items-center rounded-lg transition-colors ${tone}`}>
               <Link href={first.href} title={group.label} aria-label={group.label}
                 aria-current={pathname === first.href ? "page" : undefined}
-                className="flex min-h-11 flex-1 items-center gap-3 px-3 text-sm font-medium">
-                <Icon className="h-[18px] w-[18px]" strokeWidth={1.7}/>{!collapsed && group.label}
+                className="flex min-h-11 flex-1 items-center gap-3 px-3 text-[14.5px] font-medium">
+                <Icon className="h-[18px] w-[18px] shrink-0" strokeWidth={1.75}/>{!collapsed && group.label}
               </Link>
               {!collapsed && group.items.length > 1 && (
                 <button type="button" aria-label={group.label+"子菜单"} aria-expanded={open}
                   onClick={toggle}
-                  className="grid h-11 w-11 place-items-center rounded-lg enabled:hover:bg-[var(--sidebar-hover)]">
-                  <ChevronDown className={open?"rotate-180":""} size={15}/>
+                  className="grid h-11 w-10 place-items-center rounded-lg enabled:hover:bg-[var(--sidebar-hover)]">
+                  <ChevronDown className={`transition-transform duration-150 ${open?"rotate-180":""}`} size={16}/>
                 </button>
               )}
             </div>
             {!collapsed && open && group.items.length > 1 && (
-              <div className="ml-5 border-l border-[var(--border-strong)] pl-2">
+              <div className="ml-5 mt-1 space-y-0.5 border-l border-[var(--border-strong)] pl-2.5">
                 {group.items.map(item => (
                   <Link key={item.href} href={item.href} aria-current={pathname===item.href?"page":undefined}
-                    className={`flex min-h-11 items-center rounded-lg px-3 text-[13px] hover:bg-[var(--sidebar-hover)] md:min-h-9 ${pathname===item.href?"font-semibold text-[var(--accent)]":"text-[var(--ink-2)]"}`}>
+                    className={`flex min-h-10 items-center rounded-lg px-3 text-[13.5px] transition-colors hover:bg-[var(--sidebar-hover)] ${pathname===item.href?"bg-[var(--sidebar-active)]/70 font-semibold text-[var(--accent)]":"text-[var(--ink-2)] hover:text-[var(--ink-1)]"}`}>
                     {item.label}
                   </Link>
                 ))}
@@ -342,13 +344,13 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
       </nav>
 
       {/* Footer: Theme Switcher (A: 冷石青 / B: 暖骨陶) */}
-      <div className="border-t border-[var(--border)] p-3">
+      <div className="border-t border-[var(--border)] p-3.5">
         {collapsed ? (
           <button
             onClick={toggleTheme}
             title={`切换界面配色（当前：${uiTheme === "instrument" ? "冷石青" : "暖骨陶"}）`}
             aria-label="切换界面配色"
-            className="flex h-9 w-full items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--ink-2)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--ink-1)] active:scale-[0.98]"
+            className="flex h-10 w-full items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--ink-2)] transition-colors hover:bg-[var(--panel-2)] hover:text-[var(--ink-1)] active:scale-[0.98]"
           >
             <Palette className="h-4 w-4" strokeWidth={1.6} />
           </button>
@@ -366,7 +368,7 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
                   type="button"
                   onClick={() => setUiTheme(opt.id)}
                   aria-pressed={selected}
-                  className={`flex h-7 items-center justify-center gap-1.5 rounded-[6px] text-[11.5px] font-medium transition-all duration-150 ${
+                  className={`flex h-8 items-center justify-center gap-1.5 rounded-[7px] text-xs font-medium transition-all duration-150 ${
                     selected
                       ? "bg-[var(--bg)] text-[var(--ink-1)] shadow-[0_1px_2px_rgba(0,0,0,0.06)]"
                       : "text-[var(--ink-3)] hover:text-[var(--ink-1)]"
@@ -374,7 +376,7 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
                 >
                   <span
                     aria-hidden="true"
-                    className="h-2 w-2 rounded-full"
+                    className="h-2.5 w-2.5 rounded-full"
                     style={{ backgroundColor: opt.dot }}
                   />
                   <span>{opt.label}</span>
@@ -388,11 +390,11 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
   );
 
   return (
-    <div className="flex h-[100dvh] w-screen overflow-hidden bg-[var(--page)] text-[var(--ink-1)]">
+    <div className="fg-workbench flex h-[100dvh] w-screen overflow-hidden bg-[var(--page)] text-[var(--ink-1)]">
       {/* Keyboard Skip Link */}
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-[var(--accent)] focus:px-3.5 focus:py-2 focus:text-xs focus:font-medium focus:text-[var(--on-accent)]"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-[var(--accent)] focus:px-4 focus:py-2.5 focus:text-sm focus:font-medium focus:text-[var(--on-accent)]"
       >
         跳至主内容
       </a>
@@ -401,7 +403,7 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
       {!hideSidebar && (
         <aside
           className={`hidden shrink-0 flex-col border-r border-[var(--border)] bg-[var(--sidebar)] transition-[width,background-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] md:flex ${
-            sidebarCollapsed ? "w-[68px]" : "w-60"
+            sidebarCollapsed ? "w-[70px]" : "w-[256px]"
           }`}
         >
           {renderSidebarBody(sidebarCollapsed, false)}
@@ -415,7 +417,7 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
             className="fixed inset-0 bg-[var(--ink-1)]/35 backdrop-blur-[1px]"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative z-10 flex w-64 max-w-[82vw] flex-col border-r border-[var(--border)] bg-[var(--sidebar)] shadow-[var(--shadow-lg)]">
+          <aside className="relative z-10 flex w-72 max-w-[84vw] flex-col border-r border-[var(--border)] bg-[var(--sidebar)] shadow-[var(--shadow-lg)]">
             {renderSidebarBody(false, true)}
           </aside>
         </div>
@@ -423,8 +425,8 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
 
       {/* Content Column */}
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg)]/85 px-4 backdrop-blur-md sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <header className="flex h-[60px] shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg)]/90 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-3">
             {!hideSidebar && (
               <button
                 type="button"
@@ -432,63 +434,63 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
                 aria-label="打开导航菜单"
                 className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--bg)] text-[var(--ink-2)] hover:bg-[var(--panel-2)] md:hidden"
               >
-                <Menu className="h-4 w-4" strokeWidth={1.6} />
+                <Menu className="h-5 w-5" strokeWidth={1.6} />
               </button>
             )}
 
             {hideSidebar ? (
               <Link href="/" className="flex items-center gap-2.5">
                 <FlyGeoMark />
-                <span className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--ink-1)]">
+                <span className="text-base font-semibold tracking-[-0.02em] text-[var(--ink-1)]">
                   FlyGEO
                 </span>
               </Link>
             ) : (
-              <nav aria-label="当前位置" className="flex min-w-0 items-center gap-1.5 text-xs">
+              <nav aria-label="当前位置" className="flex min-w-0 items-center gap-2 text-sm">
                 <span className="hidden text-[var(--ink-3)] sm:inline">{currentCrumb.group}</span>
                 <span className="hidden text-[var(--border-strong)] sm:inline">/</span>
-                <span className="truncate font-medium text-[var(--ink-1)]">
+                <span className="truncate font-semibold text-[var(--ink-1)]">
                   {currentCrumb.page}
                 </span>
               </nav>
             )}
 
-            <span className="hidden items-center gap-2 pl-2 text-xs text-[var(--ink-3)] lg:flex">
-              <span className="inline-flex h-5 items-center rounded-md bg-[var(--panel-2)] px-2 font-mono text-[11px] font-medium text-[var(--ink-2)] tabular-nums">
+            <span className="hidden items-center gap-2 pl-1 text-xs text-[var(--ink-3)] lg:flex">
+              <span className="inline-flex h-6 items-center rounded-md bg-[var(--panel-2)] px-2.5 font-mono text-xs font-medium text-[var(--ink-2)] tabular-nums">
                 {enabledProbeCount} 个引擎已勾选
               </span>
             </span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2.5">
             {hideSidebar && (
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="fg-btn-secondary flex h-9 items-center gap-1.5 px-3 text-xs font-medium"
+                className="fg-btn-secondary flex h-10 items-center gap-1.5 px-3.5 text-sm font-medium"
                 title="切换冷石青 / 暖骨陶配色"
               >
-                <Palette className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />
+                <Palette className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.6} />
                 <span>{uiTheme === "instrument" ? "冷石青" : "暖骨陶"}</span>
               </button>
             )}
 
             <Link
               href="/settings/api"
-              className="fg-btn-secondary hidden h-9 items-center gap-2 px-3 text-xs font-medium sm:flex"
+              className="fg-btn-secondary hidden h-10 items-center gap-2 px-3.5 text-[13.5px] font-medium sm:flex"
             >
               <ScopeDot live={liveCount > 0} />
               <span>API 设置</span>
-              <span className="hidden rounded bg-[var(--panel-2)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--ink-2)] tabular-nums sm:inline">
+              <span className="hidden rounded bg-[var(--panel-2)] px-1.5 py-0.5 font-mono text-xs text-[var(--ink-2)] tabular-nums sm:inline">
                 {liveCount > 0 ? `${liveCount} Live` : "Demo"}
               </span>
             </Link>
 
             <Link
               href="/new-brand"
-              className="fg-btn-primary flex h-11 items-center gap-1.5 px-3.5 sm:h-9 text-xs font-medium"
+              className="fg-btn-primary flex h-11 items-center gap-1.5 px-4 text-[13.5px] font-medium sm:h-10"
             >
-              <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+              <Plus className="h-4 w-4" strokeWidth={2} />
               <span className="hidden sm:inline">新建品牌</span>
               <span className="sm:hidden">建档</span>
             </Link>

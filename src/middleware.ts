@@ -16,4 +16,4 @@ export function middleware(req: Request) {
   if (session.customerId) h.set("x-flygeo-customer", session.customerId);
   return NextResponse.next({ request: { headers: h } });
 }
-export const config = { runtime: "nodejs", matcher: ["/((?!api/|_next/|client-report/|icon\\.svg$).*)"] };
+export const config = { runtime: "nodejs", matcher: ["/((?!api/|_next/|client-report/|images/|icon\\.svg$).*)"] };

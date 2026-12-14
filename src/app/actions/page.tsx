@@ -47,43 +47,43 @@ export default function ActionsCenterPage() {
         <RecommendationGaps key={brand.id} brand={brand} />
 
         {/* Monthly Priority Action Plan */}
-        <section className="fg-card p-5">
+        <section className="fg-card p-6">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-medium text-[var(--ink-1)]">
+              <h2 className="text-base font-semibold text-[var(--ink-1)]">
                 本月优先行动清单（{brandActions.length} 项）
               </h2>
-              <p className="mt-0.5 text-xs text-[var(--ink-3)]">
+              <p className="mt-1 text-[13.5px] text-[var(--ink-3)]">
                 推进节奏：待处理 → 撰稿与核对 → 发布回填链接 → 效果验证复测
               </p>
             </div>
           </div>
 
-          <div className="mt-4 space-y-2.5">
+          <div className="mt-4 space-y-3">
             {brandActions.length === 0 ? (
-              <div className="py-10 text-center text-xs text-[var(--ink-3)]">
+              <div className="py-10 text-center text-sm text-[var(--ink-3)]">
                 从上方自动诊断缺口中选择 3–5 项加入本月行动计划
               </div>
             ) : (
               brandActions.map((act) => (
                 <div
                   key={act.id}
-                  className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-sm"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 font-mono text-[11px] text-white">
+                      <span className="rounded bg-[var(--accent)] px-2 py-0.5 font-mono text-xs text-[var(--on-accent)]">
                         {act.priority}
                       </span>
-                      <span className="font-medium text-[var(--ink-1)]">{act.promptText}</span>
+                      <span className="font-semibold text-[var(--ink-1)]">{act.promptText}</span>
                     </div>
-                    <p className="mt-1 text-[var(--ink-3)]">{act.reason}</p>
+                    <p className="mt-1.5 text-[13.5px] text-[var(--ink-2)]">{act.reason}</p>
                     {articles.filter(a=>a.brandId===brand.id && (a.actionId===act.id || a.id===act.articleId)).map(a=>
-                      <button key={a.id} className="mt-2 block text-left text-[var(--accent)]" onClick={()=>router.push("/content?article="+encodeURIComponent(a.id))}>
+                      <button key={a.id} className="mt-2 block text-left text-[13.5px] font-medium text-[var(--accent)] hover:underline" onClick={()=>router.push("/content?article="+encodeURIComponent(a.id))}>
                         {a.publishedUrl?"已回填":"草稿"} · {a.title} →
                       </button>)}
-                    <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
-                      <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 text-[var(--accent)]">
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="rounded bg-[var(--accent-soft)] px-2.5 py-0.5 font-medium text-[var(--accent)]">
                         阵地：{act.recommendedChannel}
                       </span>
                       <span className="text-[var(--ink-3)]">
@@ -100,7 +100,7 @@ export default function ActionsCenterPage() {
                           status: e.target.value as ActionItem["status"],
                         })
                       }
-                      className="h-8 rounded-lg border border-[var(--border-strong)] bg-white px-2.5 text-xs font-medium text-[var(--ink-1)] outline-none"
+                      className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-[13.5px] font-medium text-[var(--ink-1)] outline-none"
                     >
                       {(Object.keys(STATUS_LABELS) as ActionItem["status"][]).map((st) => (
                         <option key={st} value={st}>
@@ -115,7 +115,7 @@ export default function ActionsCenterPage() {
                           `/content?action=${encodeURIComponent(act.id)}`
                         );
                       }}
-                      className="h-8 rounded-lg border border-[var(--border-strong)] bg-white px-3 font-medium text-[var(--accent)] hover:bg-[var(--panel-2)]"
+                      className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3.5 text-[13.5px] font-medium text-[var(--accent)] hover:bg-[var(--panel-2)]"
                     >
                       打开稿件工坊
                     </button>

@@ -48,17 +48,17 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
   for (const d of needs) for (const g of d.gaps) if (!g.fact) themes.set(g.topic, (themes.get(g.topic) ?? 0) + 1);
   const isDemo = rows[0]?.providerMode === "demo";
   return (
-    <section className="fg-card p-5 text-xs">
+    <section className="fg-card p-6 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base font-medium">
+          <h2 className="text-[17px] font-semibold text-[var(--ink-1)]">
             推荐缺口诊断 {isDemo && <span className="text-[var(--warn)]">· 演示样本</span>}
           </h2>
-          <p className="mt-1 text-[var(--ink-3)]">
+          <p className="mt-1 text-[13.5px] text-[var(--ink-3)]">
             每个模型、问句取最新批次。仅看启用题，未点名且非产品归属题单列为自然发现。
           </p>
         </div>
-        <Link className="font-medium text-[var(--accent)]" href="/sources">
+        <Link className="text-[13.5px] font-medium text-[var(--accent)] hover:underline" href="/sources">
           追踪竞品信源 →
         </Link>
       </div>
@@ -70,25 +70,25 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
           ["到期复测", due.length + " 篇"],
         ].map(([label, value]) => (
           <div key={label}>
-            <p className="text-[var(--ink-3)]">{label}</p>
-            <div className="mt-1 text-lg font-medium tabular-nums">{value}</div>
+            <p className="text-[13px] text-[var(--ink-3)]">{label}</p>
+            <div className="mt-1 text-xl font-semibold text-[var(--ink-1)] tabular-nums">{value}</div>
           </div>
         ))}
       </div>
       {brand.id !== DEMO_BRAND_ID && <StrategyPanel manager={manager} model={model}
         supported={needs.filter(d => d.chosen).length} />}
-      <div className="my-4 bg-[var(--panel-2)] p-4">
+      <div className="my-5 rounded-xl bg-[var(--panel-2)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-medium">本周建议 · {plan.length} 项可加入排期</h3>
+          <h3 className="text-[15px] font-semibold text-[var(--ink-1)]">本周建议 · {plan.length} 项可加入排期</h3>
           <button
             disabled={!plan.length}
-            className="font-medium text-[var(--accent)] disabled:opacity-40"
+            className="text-[13.5px] font-medium text-[var(--accent)] hover:underline disabled:opacity-40"
             onClick={() => plan.forEach((d) => addActionItem(d.action))}
           >
             加入本周建议（{plan.length}）
           </button>
         </div>
-        <p className="mt-1 leading-5 text-[var(--ink-2)]">
+        <p className="mt-1.5 text-[13.5px] leading-relaxed text-[var(--ink-2)]">
           {plan.length
             ? "优先处理风险与自然发现问题。同等条件下参考复测表现、原话来源和弱势样本，最多列出 5 项。"
             : needs.length
