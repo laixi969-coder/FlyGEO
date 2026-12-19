@@ -1,4 +1,5 @@
 import "server-only";
+import { db } from "@/lib/business/database";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { link, mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -6,7 +7,7 @@ import { safeLink } from "./sourceLinks";
 import { coverageTotals, reportPlatforms, verdictLabels, type ClientReportData, type PublicSample, type ReportUpdate } from "./clientReport";
 
 const directory = () => process.env.FLYGEO_REPORT_DIR || path.join(process.cwd(), ".flygeo-client-reports");
-export const validReportId = (id: string) => /^[a-f0-9]{40}$/.test(id);
+export const validReportId = (id: string) => /^(?:[a-f0-9]{40}|[a-f0-9]{48})$/.test(id);
 export function managedId(owner: string, brandId: string) {
   return createHmac("sha256", owner).update(brandId).digest("hex").slice(0, 40);
 }
@@ -30,7 +31,7 @@ function sample(raw: Partial<PublicSample>): PublicSample {
   if (raw.review && !Object.hasOwn(verdictLabels, raw.review.verdict)) throw new Error("核验状态无效");
   if (raw.device !== undefined && (raw.channel !== "official_web" || !["desktop", "mobile"].includes(raw.device))) throw new Error("取样设备无效");
   return { platform: platform.id, model: string(raw.model, 240, true), channel: raw.channel!, date,
-    mentioned: raw.mentioned, rank: raw.rank, answer: string(raw.answer, 1000000, true),
+    mentioned: raw.mentioned, rank: raw.rank, answer: string(raw.answer, 1000000),
     conversation: linkUrl(raw.conversation), links: links(raw.links), providerLinks: links(raw.providerLinks),
     ...(raw.device ? { device: raw.device } : {}),
     ...(raw.review ? { review: { verdict: raw.review.verdict, note: string(raw.review.note, 50000) } } : {}) };
@@ -60,10 +61,20 @@ export function publicData(raw: ClientReportData): ClientReportData {
 interface Edition { data: ClientReportData; hash: string; history: ReportUpdate[] }
 export async function readEdition(id: string, revision?: number): Promise<Edition | null> {
   if (!validReportId(id)) return null;
+  // Old editions had 40-character names and predate the link registry.
+  const link = db().prepare("SELECT expires, revoked FROM report_links WHERE id=?").get(id);
+  if (link ? link.revoked || Number(link.expires) <= Date.now() : id.length !== 40) return null;
   const folder = path.join(directory(), id);
   try {
-    const file = revision === undefined ? (await readdir(folder)).filter(x => /^\d{10}\.json$/.test(x)).sort().at(-1)
-      : (Number.isSafeInteger(revision) && revision > 0 ? fileName(revision) : undefined);
+    const file =
+      revision === undefined
+        ? (await readdir(folder))
+            .filter((x) => /^\d{10}\.json$/.test(x))
+            .sort()
+            .at(-1)
+        : Number.isSafeInteger(revision) && revision > 0
+          ? fileName(revision)
+          : undefined;
     return file ? JSON.parse(await readFile(path.join(folder, file), "utf8")) : null;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;

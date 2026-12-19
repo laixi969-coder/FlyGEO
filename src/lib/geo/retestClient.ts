@@ -4,6 +4,7 @@ import { api } from "@/lib/business/client";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { GeoArticle } from "@/types/geo";
 import type { RetestData, RetestPlan, RetestResult, RetestSnapshot } from "./retests";
+import { mergeSamples, savedLocally } from "@/store/workspaceStorage";
 import { confirmedCitation } from "./verification";
 
 const path = "/api/geo/retests";
@@ -46,8 +47,7 @@ export function mergeRetest(result: RetestResult) {
     if (cited) updated.status = "indexed";
     else if (updated.status === "indexed" && article.verification?.evidence && updated.verification === v)
       updated.status = "published";
-    const ids = new Set(s.probes.map((p) => p.id));
-    const fresh = result.results.filter((p) => !ids.has(p.id) && p.brandId === article.brandId);
+    const fresh = result.results.filter(p => p.brandId === article.brandId);
     return {
       articles: s.articles.map((a) => (a === article ? updated : a)),
       actionItems: s.actionItems.map((a) =>
@@ -55,7 +55,9 @@ export function mergeRetest(result: RetestResult) {
           ? { ...a, status: "verified" as const }
           : a,
       ),
-      probes: [...fresh, ...s.probes].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 600),
+      probes: mergeSamples(s.probes, fresh)
+        .slice()
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     };
   });
 }
@@ -93,6 +95,7 @@ export function useRetests(brand: string) {
             const record = await fetchResult(plan.id, run.day);
             if (ticket !== generation.current) return;
             mergeRetest(record);
+            await savedLocally();
           }
         }
       } catch (e) {

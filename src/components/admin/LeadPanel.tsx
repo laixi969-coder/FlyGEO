@@ -27,6 +27,7 @@ function LeadRow({ lead, save }: { lead: Lead; save: (record: Lead) => void }) {
           <p>
             联系方式　<strong>{lead.contact}</strong>
           </p>
+          {lead.concern && <p>希望核对　{lead.concern}</p>}
           {report && (
             <>
               <p className="text-xs text-[var(--ink-2)]">
@@ -195,6 +196,60 @@ export function LeadPanel() {
               {data.engines.length && data.limit ? data.engines.join("、") : "未开放实测，仅示例与人工预约"}
               　今日已预留 {data.used} / {data.limit} 次模型调用（UTC）
             </p>
+            <details className="my-3 text-sm">
+              <summary className="cursor-pointer font-medium">按入口、来源和设备看有效回答率</summary>
+              <p className="my-2 text-xs">
+                分母为到达时有可用模型的访问次数。每份有效报告的调用数包含失败和重试。无可用模型时单列，不推断转化提升。
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full whitespace-nowrap text-left">
+                  <thead>
+                    <tr>
+                      {[
+                        "来源",
+                        "首屏",
+                        "设备",
+                        "有回答 / 可实测",
+                        "不可实测 / 到达",
+                        "调用次数 / 有效报告",
+                      ].map((h) => (
+                        <th key={h} className="p-2">
+                          {h}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.segments?.map((s) => (
+                      <tr
+                        key={[s.source, s.entry, s.device].join("/")}
+                        className="border-t border-[var(--border)]"
+                      >
+                        {[
+                          s.source,
+                          s.entry,
+                          s.device,
+                          s.available
+                            ? s.answered +
+                              " / " +
+                              s.available +
+                              " · " +
+                              Math.round((100 * s.answered) / s.available) +
+                              "%"
+                            : "待测",
+                          s.visits - s.available + " / " + s.visits,
+                          s.answered ? (s.calls / s.answered).toFixed(1) : "待测",
+                        ].map((v, i) => (
+                          <td key={i} className="p-2">
+                            {v}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm whitespace-nowrap">
                 <thead>
@@ -204,7 +259,12 @@ export function LeadPanel() {
                       "到达",
                       "确认实测",
                       "有回答",
-                      "查看结果",
+                      "看到结果",
+                      "查看依据",
+                      "预览分享",
+                      "选择监测",
+                      "加入题库",
+                      "体验示例",
                       "提交预约",
                       "调用次数",
                       "已报价",
@@ -225,6 +285,11 @@ export function LeadPanel() {
                         row.started,
                         row.answered,
                         row.viewed,
+                        row.evidence,
+                        row.shared,
+                        row.monitor,
+                        row.imported,
+                        row.sample,
                         row.booked,
                         row.calls,
                         row.quoted,

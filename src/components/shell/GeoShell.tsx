@@ -195,7 +195,7 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
     const refresh = () => { if (!document.documentElement.dataset.customer) void useGeoStore.persist.rehydrate(); };
     const onStorage = (event: StorageEvent) => {
       if (event.key === "flygeo-account-change" && document.documentElement.dataset.customer) { location.reload(); return; }
-      if (event.storageArea === localStorage && event.key === useGeoStore.persist.getOptions().name) refresh();
+      if (event.storageArea === localStorage && event.key === useGeoStore.persist.getOptions().name + ":changed") refresh();
     };
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted && document.documentElement.dataset.customer) location.reload();
@@ -222,6 +222,7 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
   const enabledProbeCount = engines.filter((e) => e.enabledForProbe).length;
 
   const currentCrumb = useMemo(() => {
+    if (pathname === "/onboard") return { group: "监测", page: "加入题库" };
     for (const group of NAV_GROUPS) {
       for (const item of group.items) {
         const match = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
@@ -295,16 +296,16 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
         </div>
       )}
 
-      {!preview && <Link
+      {!preview && <a
         href="/check"
         target={document.documentElement.dataset.view ? "_blank" : undefined}
         title="免费 AI 品牌检测"
         aria-label="免费 AI 品牌检测"
-        className="fg-btn-primary mx-3.5 mb-3 flex min-h-10 shrink-0 items-center justify-center gap-2 px-3 text-sm font-semibold"
+        className="fg-btn-secondary mx-3.5 mb-3 flex min-h-10 shrink-0 items-center justify-center gap-2 px-3 text-sm font-semibold"
       >
         <ScanSearch size={17} className="shrink-0" />
         {!collapsed && <>免费 AI 品牌检测 <ArrowUpRight size={15} /></>}
-      </Link>}
+      </a>}
 
       {/* Nav Groups */}
       <nav className="flex-1 overflow-y-auto px-3 py-1" aria-label="主导航">
@@ -492,7 +493,7 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
 
             <Link
               href="/new-brand"
-              className="fg-btn-primary flex h-11 items-center gap-1.5 px-4 text-[13.5px] font-medium sm:h-10"
+              className="fg-btn-secondary flex h-11 items-center gap-1.5 px-4 text-[13.5px] font-medium sm:h-10"
             >
               <Plus className="h-4 w-4" strokeWidth={2} />
               <span className="hidden sm:inline">新建品牌</span>

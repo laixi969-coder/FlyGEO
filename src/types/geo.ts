@@ -64,6 +64,7 @@ export interface BrandFactCard {
 
 export interface ActionItem {
   id: string;
+  promptId?: string;
   brandId: string;
   promptText: string;
   weakEngines: string[];
@@ -169,6 +170,8 @@ export interface AlertWebhookConfig {
 }
 
 export interface BrandProfile {
+  excludeFromMetrics?: boolean;
+  monitorPlan?: {models:number; repeats:1|3|5};
   id: string;
   name: string;
   aliases: string[];

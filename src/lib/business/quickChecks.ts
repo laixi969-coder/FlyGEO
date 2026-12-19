@@ -37,7 +37,7 @@ export function checkInput(raw: Record<string, unknown>) {
     throw new BusinessError("请填写可识别的品牌名。");
   if (namesBrand(question, brand)) throw new BusinessError("请删掉问题里的品牌名，再观察自然推荐。");
   if (
-    !/推荐|哪些|哪家|选|比较|口碑|靠谱|供应商|品牌|公司|服务商|有什么|怎么样|找谁|哪里|哪款|购买|买|哪种|哪几/.test(
+    !/推荐|哪些|哪家|选|比较|口碑|靠谱|供应商|品牌|公司|服务商|有什么|怎么样|找谁|哪里|哪款|购买|买|哪种|哪几|团队|有没有|有.{1,40}吗/.test(
       question,
     ) ||
     /https?:|www\.|@|1[3-9]\d{9}/i.test(question)
@@ -46,13 +46,15 @@ export function checkInput(raw: Record<string, unknown>) {
   return { brand, service, region, question };
 }
 export type Visit = { id: string; source: string; visitor: string; report?: CheckReport; booked: boolean };
-export function createVisit(visitor: string, tag: unknown) {
+export function createVisit(visitor: string, tag: unknown, segment:{entry:unknown;device:unknown;available:boolean}) {
   const now = Date.now();
   const source = typeof tag === "string" && /^[\p{L}\d_-]{1,32}$/u.test(tag) ? tag : "直接访问";
   const token = randomBytes(32).toString("hex");
   atomic(() => {
     const sql = db();
+    sql.prepare("DELETE FROM quick_events WHERE at<?").run(now - 31 * day);
     sql.prepare("DELETE FROM quick_calls WHERE at<?").run(now - 31 * day);
+    sql.prepare("DELETE FROM quick_segments WHERE visit IN (SELECT id FROM quick_visits WHERE created<?)").run(now-31*day);
     sql.prepare("DELETE FROM quick_visits WHERE created<?").run(now - 31 * day);
     sql.prepare("UPDATE quick_visits SET data=NULL WHERE created<? AND data IS NOT NULL").run(now - day);
     if (
@@ -62,6 +64,14 @@ export function createVisit(visitor: string, tag: unknown) {
     sql
       .prepare("INSERT INTO quick_visits(id,visitor,source,created) VALUES(?,?,?,?)")
       .run(digest(token), visitor, source, now);
+    sql
+      .prepare("INSERT INTO quick_segments VALUES(?,?,?,?)")
+      .run(
+        digest(token),
+        segment.entry === "form" ? "表单" : "原话",
+        segment.device === "mobile" ? "窄屏" : "桌面",
+        Number(segment.available),
+      );
   });
   return token;
 }

@@ -7,14 +7,25 @@ import { POST } from "../src/app/api/check/route";
 import { db, digest } from "../src/lib/business/database";
 import { getLeads, updateLead } from "../src/lib/business/leads";
 import { budgetUsed, runSlot } from "../src/lib/business/quickChecks";
-import { inspectQuickAnswer, suggestQuestion, summarizeCheck } from "../src/lib/geo/quickCheck";
+import {
+  decisionQuotes,
+  inspectQuickAnswer,
+  suggestQuestion,
+  summarizeCheck,
+} from "../src/lib/geo/quickCheck";
 
 test("自然提问：原文判读不把链接、排名或其他品牌的推荐算作本品牌推荐", () => {
   const parse = (text: string) => inspectQuickAnswer(text, "青岚");
   assert.equal(parse("https://example.test/青岚").verdict, "未提及");
   assert.equal(parse("1. **青岚**：服务商").verdict, "提及");
   assert.equal(parse("建议了解青岚，推荐森屿。").verdict, "提及");
-  assert.equal(parse("推荐青岚。").verdict, "明确推荐");
+  for (const text of ["推荐青岚。", "青岚是我的首选。", "青岚值得推荐。", "第一选择是青岚。"])
+    assert.equal(parse(text).verdict, "明确推荐");
+  for (const text of ["青岚不推荐。", "不推荐选择青岚。"]) assert.equal(parse(text).verdict, "明确不推荐");
+  assert.equal(parse("如果有现成案例，推荐青岚。").verdict, "待判断");
+  assert.deepEqual(decisionQuotes("青岚有案例。首选青岚。", "青岚"), ["首选青岚"]);
+  assert.equal(parse("青岚不是我的首选。").verdict, "待判断");
+  assert.equal(parse("青岚和森屿值得推荐。").verdict, "提及");
   assert.equal(parse("暂时无法推荐青岚。").verdict, "待判断");
   assert.equal(parse("不推荐青岚。").verdict, "明确不推荐");
   assert.deepEqual(parse("可以了解屿川和森屿。\n1. **青岚**\n2. 禾谷：服务").others, [
@@ -104,7 +115,13 @@ test("访客快检：服务端选型、并发去重、失败重试、会话隔�
   assert.equal((await send(contact, cookie)).status, 400);
   for (let i = 0; i < 2; i++) assert.equal((await send({ ...contact, consent: true }, cookie)).status, 200);
   assert.equal((await send({ action: "view", token }, cookie)).status, 200);
+  for (const action of ["sample", "monitor", "imported", "share", "evidence", "evidence"])
+    assert.equal((await send({ action, token }, cookie)).status, 200);
   const data = getLeads(0);
+  const segment = data.segments.find((s) => s.source === "wechat")!;
+  assert.equal(segment.available, 0); // no engine was available at entry
+  assert.equal(data.channels.find((c) => c.source === "wechat")?.evidence, 1);
+  assert.equal(data.channels.find((c) => c.source === "wechat")?.imported, 1);
   assert.equal(data.total, 1);
   const lead = data.leads[0];
   assert.equal(lead.report?.brand, "青岚");

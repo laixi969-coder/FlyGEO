@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import "./globals.css";
+import { WorkspaceBoundary } from "@/components/shell/WorkspaceBoundary";
 
 export const metadata: Metadata = {
   title: "FlyGEO - AI 搜索曝光监测 · 品牌口碑分析 · GEO 优化平台",
@@ -23,6 +24,7 @@ export default async function RootLayout({
   const view = raw ? JSON.parse(decodeURIComponent(raw)) : null;
   return (
     <html
+      data-workspace={h.has("x-flygeo-workspace")?"true":undefined}
       data-customer={customer || undefined}
       data-view={view ? (view.preview ? "preview" : "personal") : undefined}
       data-view-name={view?.name}
@@ -36,7 +38,7 @@ export default async function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="antialiased selection:bg-[var(--accent-soft)] selection:text-[var(--ink-1)]">
-        {children}
+        {h.has("x-flygeo-workspace") ? <WorkspaceBoundary>{children}</WorkspaceBoundary> : children}
       </body>
     </html>
   );

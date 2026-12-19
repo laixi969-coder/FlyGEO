@@ -172,6 +172,7 @@ export function diagnoseQuestions(brand: BrandProfile, prompts: MonitorPrompt[],
         : ((gaps.find((g) => !g.fact) ?? gaps[0])?.advice ?? "围绕原题补充品牌定义、选择条件与有出处的对比依据");
       const action: Omit<ActionItem, "id" | "createdAt"> = {
         brandId: brand.id,
+        promptId:prompt.id,
         promptText: prompt.text,
         weakEngines: [...new Set(issues.map((i) => i.row.engineName))],
         recommendedChannel: channel,

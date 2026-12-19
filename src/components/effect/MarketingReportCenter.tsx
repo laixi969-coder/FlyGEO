@@ -544,7 +544,11 @@ export function MarketingReportCenter() {
         </div>
       )}
 
-      {/* Live Preview: Full Engine Rankings + Full Competitor Leaderboard */}
+      {!brandProbes.length?<div className="rounded-xl border border-dashed border-[var(--border)] px-5 py-6 text-sm">
+        <strong>实测提及率与竞品声量 · 待测</strong>
+        <p className="my-2">演示回答不进入正式报告。请先取得至少一份真实回答。</p>
+        <Link href="/probes" className="text-[var(--accent)]">前往探测与题库 →</Link>
+      </div>:
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="overflow-hidden rounded-xl border border-[var(--border)]">
           <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--panel-2)]/60 px-4 py-2.5 text-xs">
@@ -643,7 +647,7 @@ export function MarketingReportCenter() {
             </table>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Generated Report History */}
       <div className="space-y-2.5">

@@ -15,7 +15,7 @@ import {
 
 function insertLead(
   key: string,
-  info: Pick<Lead, "source" | "brand" | "contact" | "purpose" | "customerId" | "report">,
+  info: Pick<Lead, "source" | "brand" | "contact" | "purpose" | "customerId" | "report" | "concern">,
 ) {
   const id = digest(key);
   const lead: Lead = {
@@ -53,6 +53,10 @@ export function book(visit: Visit, raw: Record<string, unknown>) {
     throw new BusinessError("预约过于频繁，请稍后再试。", 429);
   const purpose =
     raw.purpose === "深度诊断" ? "深度诊断" : raw.purpose === "持续监测" ? "持续监测" : "免费解读";
+  const concern =
+    typeof raw.concern === "string" && raw.concern.trim()
+      ? field(raw.concern.replace(/\s+/g, " "), 300, "核对需求")
+      : undefined;
   const key = JSON.stringify([
     "check",
     today(),
@@ -61,7 +65,14 @@ export function book(visit: Visit, raw: Record<string, unknown>) {
     report.question,
     purpose,
   ]);
-  const result = insertLead(key, { source: visit.source, brand: report.brand, contact, purpose, report });
+  const result = insertLead(key, {
+    source: visit.source,
+    brand: report.brand,
+    contact,
+    purpose,
+    report,
+    concern,
+  });
   db().prepare("UPDATE quick_visits SET booked=1 WHERE id=?").run(visit.id);
   return result;
 }
@@ -112,9 +123,23 @@ export function getLeads(page: number, status = ""): LeadOverview {
         .prepare("SELECT count(*) n FROM sales_leads " + filter)
         .get(status, status)!.n,
     ),
+    segments: db()
+      .prepare(
+        `SELECT v.source,s.entry,s.device,count(*) visits,sum(s.available) available,
+      sum(v.answered*s.available) answered,
+      sum(s.available*(SELECT count(*) FROM quick_calls c WHERE c.visit=v.id)) calls
+      FROM quick_visits v JOIN quick_segments s ON v.id=s.visit
+      WHERE v.created>=? GROUP BY v.source,s.entry,s.device ORDER BY visits DESC`,
+      )
+      .all(since) as LeadOverview["segments"],
     channels: db()
       .prepare(
         `WITH traffic AS (SELECT source,count(*) visits,sum(started) started,sum(answered) answered,sum(viewed) viewed,sum(booked) booked,
+      sum(EXISTS(SELECT 1 FROM quick_events WHERE visit=quick_visits.id AND action='evidence')) evidence,
+      sum(EXISTS(SELECT 1 FROM quick_events WHERE visit=quick_visits.id AND action='share')) shared,
+      sum(EXISTS(SELECT 1 FROM quick_events WHERE visit=quick_visits.id AND action='monitor')) monitor,
+      sum(EXISTS(SELECT 1 FROM quick_events WHERE visit=quick_visits.id AND action='imported')) imported,
+      sum(EXISTS(SELECT 1 FROM quick_events WHERE visit=quick_visits.id AND action='sample')) sample,
       sum((SELECT count(*) FROM quick_calls WHERE visit=quick_visits.id)) calls
       FROM quick_visits WHERE created>=? GROUP BY source),
       sales AS (SELECT json_extract(data,'$.source') source,

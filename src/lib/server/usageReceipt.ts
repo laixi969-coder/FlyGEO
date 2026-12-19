@@ -9,6 +9,7 @@ export function workspaceUsageOwner(brandId: string | null) {
   return typeof owner === "string" && customer(owner)?.status === "active" ? owner : undefined;
 }
 
+export const ownKeysOnly = new AsyncLocalStorage<boolean>();
 const active = new AsyncLocalStorage<UsageItem[]>();
 function tokenCount(value: unknown) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;

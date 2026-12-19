@@ -29,6 +29,7 @@ export type Lead = {
   contact: string;
   brand: string;
   purpose: string;
+  concern?: string;
   customerId?: string;
   report?: CheckReport;
   status: (typeof stages)[number];
@@ -38,12 +39,26 @@ export type Lead = {
 export type LeadOverview = {
   leads: Lead[];
   total: number;
+  segments: {
+    source: string;
+    entry: string;
+    device: string;
+    visits: number;
+    available: number;
+    answered: number;
+    calls: number;
+  }[];
   channels: {
     source: string;
     visits: number;
     started: number;
     answered: number;
     viewed: number;
+    evidence: number;
+    shared: number;
+    monitor: number;
+    imported: number;
+    sample: number;
     booked: number;
     calls: number;
     quoted: number;
@@ -108,24 +123,44 @@ export function inspectQuickAnswer(text: string, brand: string): Pick<CheckAnswe
     .replace(/\*\*/g, "")
     .split(/[。！？!?\n,，;；]/)
     .filter((s) => match.test(s));
+  const conditional = prose
+    .split(/[。！？!?\n]/)
+    .some(
+      (line) =>
+        /(?:如果|除非|假如|只有|倘若).+[,，]/.test(line) && match.test(line) && /推荐|首选|建议/.test(line),
+    );
   let yes = false,
     no = false,
-    unclear = false;
+    unclear = conditional;
   for (const clause of clauses) {
     const hit = match.exec(clause)!;
     const prefix = clause.slice(0, hit.index).trim();
+    const tail = clause.slice(hit.index + hit[0].length).trim();
+    const uncertain =
+      /如果|除非|可能|未必|无法|难以|不确定|不一定|不能|是否|没法|并非|不太|不宜|没有|不会|暂不|不作|不做|不是|能否|不敢/.test(
+        clause,
+      );
+    if (uncertain) {
+      unclear = true;
+      continue;
+    }
+    if (/^(?:不推荐|不值得推荐|不建议选择|不适合这个项目)$/.test(tail) && !prefix) {
+      no = true;
+      continue;
+    }
+    if (/^(?:是(?:我|我们)?的?首选|值得推荐|是第一选择)$/.test(tail) && !prefix) {
+      yes = true;
+      continue;
+    }
     if (
       /不推荐|不建议|避免选择/.test(prefix.slice(-10)) &&
-      /(?:不推荐|不建议(?:选择)?|避免选择)[:：]?\s*$/.test(prefix)
+      /(?:不推荐(?:选择)?|不建议(?:选择)?|避免选择)[:：]?\s*$/.test(prefix)
     )
       no = true;
+    else if (/不推荐|不建议|不适合/.test(clause)) unclear = true;
     else if (
-      /无法|难以|不确定|不一定|不能|是否|没法|并非|不太|不建议|不推荐|不宜|没有|不会|暂不|不作|不做/.test(
-        clause,
-      )
+      /(?:^|我|我们|优先|特别|值得|可以|首先)(?:推荐|首选|建议优先考虑|第一选择是)[:：]?\s*$/.test(prefix)
     )
-      unclear = true;
-    else if (/(?:^|我|我们|优先|特别|值得|可以|首先)(?:推荐|首选|建议优先考虑)[:：]?\s*$/.test(prefix))
       yes = true;
   }
   return {
@@ -142,6 +177,16 @@ export function inspectQuickAnswer(text: string, brand: string): Pick<CheckAnswe
   };
 }
 
+export function decisionQuotes(text: string, brand: string) {
+  const match = buildEntityMatcher([brand]);
+  if (!match) return [];
+  const statements = visibleAnswerText(text)
+    .split(/[。！？!?\n]/)
+    .map((line) => line.trim())
+    .filter((line) => match.test(line.replace(/\*\*/g, "")));
+  const evidence = statements.filter((line) => /推荐|首选|建议|第一选择|考虑|适合/.test(line));
+  return (evidence.length ? evidence : statements).slice(0, 3);
+}
 export function summarizeCheck(slots: CheckSlot[]) {
   const answers = slots.flatMap((s) => (s.answer ? [s.answer] : []));
   const mentions = answers.filter((a) => a.verdict !== "未提及").length;

@@ -1,68 +1,23 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import {
-  ArrowRight,
-  ArrowUpRight,
-  ChevronRight,
-  CircleDot,
-  LoaderCircle,
-  Printer,
-  Target,
-} from "lucide-react";
+import { ArrowRight, ChevronRight, CircleDot, LoaderCircle, Printer, Target } from "lucide-react";
 import { api } from "@/lib/business/client";
 import {
   namesBrand,
+  decisionQuotes,
   suggestQuestion,
   summarizeCheck,
   type CheckInput,
   type CheckReport,
   type CheckSlot,
 } from "@/lib/geo/quickCheck";
-import { MeadowHero } from "./MeadowHero";
+import { Showcase } from "./Showcase";
+import { ReportActions, type Session } from "./ReportActions";
 import styles from "./check.module.css";
 
-type Step = "intro" | "confirm" | "report" | "sample" | "contact" | "done";
-type Session = { token: string; engines: string[] };
+type Step = "intro" | "confirm" | "report" | "form" | "contact" | "done";
 const blank = { brand: "", service: "", region: "", question: "" };
-const example: CheckReport = {
-  brand: "青岚空间",
-  service: "办公室装修",
-  region: "厦门",
-  question: suggestQuestion("办公室装修", "厦门"),
-  slots: [
-    {
-      id: "a",
-      name: "模型甲",
-      attempts: 1,
-      answer: {
-        engine: "模型甲",
-        model: "示例",
-        at: 0,
-        verdict: "提及",
-        text: "可以先了解屿川和森屿，比较同类案例。也有青岚空间的相关信息，但资料不够，暂时无法判断是否适合。",
-        others: ["屿川", "森屿"],
-        sources: [],
-        search: "检索状态未核验",
-      },
-    },
-    {
-      id: "b",
-      name: "模型乙",
-      attempts: 1,
-      answer: {
-        engine: "模型乙",
-        model: "示例",
-        at: 0,
-        verdict: "未提及",
-        text: "可以比较屿川与禾谷，向两家公司索取近期案例、报价范围和交付周期。",
-        others: ["屿川", "禾谷"],
-        sources: [],
-        search: "检索状态未核验",
-      },
-    },
-  ],
-};
 const post = <T,>(action: string, body: object = {}) => api<T>("/api/check", { action, ...body });
 const message = (e: unknown) => (e instanceof Error ? e.message : "网络异常，请稍后再试。");
 
@@ -96,7 +51,25 @@ function Evidence({
               ? a.model + " · API · " + new Date(a.at).toLocaleString("zh-CN") + " · " + a.search
               : "虚构示例"}
           </p>
-          <details open={index >= 0}>
+          <details>
+            <summary data-evidence>为什么这样判？</summary>
+            {decisionQuotes(a.text, brand).map((line, i) => (
+              <p key={i}>“{line}”</p>
+            ))}
+            <small>
+              {
+                {
+                  未提及: "正文未匹配到品牌名，链接中的名称不计。",
+                  提及: "有品牌名称，缺乏明确的推荐表述。",
+                  明确推荐: "原话把推荐或首选直接指向该品牌。",
+                  明确不推荐: "原话包含明确否定该品牌的表述。",
+                  待判断: "存在条件、否定或相互矛盾的表述，请人工确认。",
+                }[a.verdict]
+              }{" "}
+              仅依据本次回答判断。
+            </small>
+          </details>
+          <details open>
             <summary>查看回答原文</summary>
             <blockquote>
               {index < 0 ? (
@@ -139,8 +112,8 @@ function Evidence({
   );
 }
 
-export function QuickCheck() {
-  const [step, setStep] = useState<Step>("intro");
+export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
+  const [step, setStep] = useState<Step>(formFirst ? "form" : "intro");
   const [session, setSession] = useState<Session>();
   const [form, setForm] = useState<CheckInput>(blank);
   const [report, setReport] = useState<CheckReport>();
@@ -149,10 +122,20 @@ export function QuickCheck() {
   const [slotErrors, setSlotErrors] = useState<Record<string, string>>({});
   const [purpose, setPurpose] = useState("免费解读");
   const [booked, setBooked] = useState(false);
-  const [navScrolled, setNavScrolled] = useState(false);
+  const [edited, setEdited] = useState(false);
+  const [concern, setConcern] = useState("");
+  const [requests, setRequests] = useState<string[]>([]);
+  const viewed = useRef<HTMLHeadingElement>(null);
+  const track = (action: string) => {
+    if (session)
+      void fetch("/api/check", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        keepalive: true,
+        body: JSON.stringify({ action, token: session.token }),
+      }).catch(() => {});
+  };
   const loaded = useRef(false);
-  const brandInputRef = useRef<HTMLInputElement>(null);
-  const heroSentinelRef = useRef<HTMLDivElement>(null);
   const [savedSession, setSavedSession] = useState<Session>();
   const storageKey = "flygeo-check-last";
 
@@ -175,13 +158,13 @@ export function QuickCheck() {
       });
       if (!state.report) throw Error("报告已过期，请重新检测。");
       const { brand, region, service, question, slots } = state.report;
-      setSession(savedSession);
+      setSession({ ...savedSession, ...session, token: savedSession.token });
+      setEdited(true);
       setForm({ brand, region, service, question });
       setReport({ ...state.report, slots: slots.map((s) => (s.answer ? s : { ...s, failed: true })) });
       setBooked(state.booked);
       setSlotErrors({});
       go("report");
-      void post("view", { token: savedSession.token }).catch(() => {});
     } catch (e) {
       remember();
       setError(message(e));
@@ -191,9 +174,15 @@ export function QuickCheck() {
   }
 
   const main = useRef<HTMLElement>(null);
-  const reportData = step === "sample" ? example : report;
+  const reportData = report;
   const go = (to: Step) => {
     setError("");
+    if (to !== step)
+      history.pushState(
+        { ...history.state, flyStep: to },
+        "",
+        location.pathname + location.search + (to === "intro" ? "" : "#" + to),
+      );
     setStep(to);
     window.scrollTo(0, 0);
     main.current?.focus({ preventScroll: true });
@@ -202,7 +191,11 @@ export function QuickCheck() {
 
   async function visit() {
     const params = new URLSearchParams(location.search);
-    const next = await post<Session>("visit", { source: params.get("utm_source") || params.get("from") });
+    const next = await post<Session>("visit", {
+      source: params.get("utm_source") || params.get("from"),
+      entry: params.get("entry"),
+      device: matchMedia("(max-width:680px)").matches ? "mobile" : "desktop",
+    });
     setSession(next);
     return next;
   }
@@ -210,6 +203,9 @@ export function QuickCheck() {
   useEffect(() => {
     if (loaded.current) return;
     loaded.current = true;
+    if (formFirst) {
+      history.replaceState({ ...history.state, flyStep: "form" }, "", location.href);
+    }
     try {
       const stored = JSON.parse(sessionStorage.getItem(storageKey) || "null");
       if (stored?.token && Array.isArray(stored.engines)) setSavedSession(stored);
@@ -219,23 +215,24 @@ export function QuickCheck() {
     void visit().catch((e) => setError(message(e)));
   }, []);
 
-  // Scroll-spy for floating navbar via IntersectionObserver (zero scroll-event jank)
   useEffect(() => {
-    if (step !== "intro") {
-      setNavScrolled(false);
-      return;
-    }
-    const sentinel = heroSentinelRef.current;
-    if (!sentinel) return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        setNavScrolled(!entries[0]?.isIntersecting);
-      },
-      { threshold: 0 },
-    );
-    io.observe(sentinel);
-    return () => io.disconnect();
-  }, [step]);
+    const back = (e: PopStateEvent) => {
+      const next = e.state?.flyStep;
+      if (busy) {
+        history.pushState({ ...history.state, flyStep: step }, "", "#" + step);
+        return;
+      }
+      setError("");
+      if (next === "contact" && booked) setStep("done");
+      else if (next === "report" && report) setStep("report");
+      else if ((next === "confirm" || next === "form") && (report || booked)) void reset(next);
+      else if (next === "confirm" && form.question) setStep("confirm");
+      else if (next === "form" || next === "contact" || (next === "done" && booked)) setStep(next);
+      else setStep("intro");
+    };
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, [report, form.question, busy, step, booked]);
 
   async function reset(to: Step) {
     if (busy) return;
@@ -243,6 +240,8 @@ export function QuickCheck() {
     try {
       if (report || booked || !session) await visit();
       setReport(undefined);
+      setRequests([]);
+      setConcern("");
       setSlotErrors({});
       setBooked(false);
       go(to);
@@ -254,6 +253,10 @@ export function QuickCheck() {
   }
 
   function consult() {
+    if (booked) {
+      go("done");
+      return;
+    }
     if (form.question.trim().length < 6 || namesBrand(form.question, form.brand)) {
       setError("请检查问题内容，避免点名自己的品牌。");
       return;
@@ -275,16 +278,12 @@ export function QuickCheck() {
         try {
           const result = await post<{ slot: CheckSlot }>("answer", { ...base, target: slot.id, retry });
           replace(result.slot);
-          if (result.slot.answer) void post("view", base).catch(() => {});
         } catch (e) {
           try {
             const state = await post<{ report?: CheckReport }>("read", base);
             const saved = state.report?.slots.find((x) => x.id === slot.id);
             if (saved) replace(saved);
-            if (saved?.answer) {
-              void post("view", base).catch(() => {});
-              return;
-            }
+            if (saved?.answer) return;
           } catch {}
           setSlotErrors((prev) => ({ ...prev, [slot.id]: message(e) }));
         }
@@ -294,6 +293,10 @@ export function QuickCheck() {
 
   async function start() {
     if (busy || !session) return;
+    if (form.question.trim().length < 6) {
+      setError("请填写至少 6 个字的客户问题。");
+      return;
+    }
     if (namesBrand(form.question, form.brand)) {
       setError("问题里含有品牌名，请删掉后再检测。");
       return;
@@ -301,8 +304,10 @@ export function QuickCheck() {
     setBusy(true);
     setError("");
     try {
+      const current = report || booked ? await visit() : session;
+      setBooked(false);
       const result = await post<CheckReport>("start", {
-        token: session.token,
+        token: current.token,
         ...form,
         confirmedEngines: session.engines,
       });
@@ -312,11 +317,11 @@ export function QuickCheck() {
         region: result.region,
         question: result.question,
       });
-      remember(session);
+      remember(current);
       setReport(result);
       go("report");
       await run(
-        session,
+        current,
         result.slots.filter((x) => !x.answer),
       );
     } catch (e) {
@@ -326,17 +331,26 @@ export function QuickCheck() {
     }
   }
 
-  const focusCheckForm = () => {
-    brandInputRef.current?.focus({ preventScroll: true });
-    brandInputRef.current?.closest("section")?.scrollIntoView({
-      block: "end",
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
-    });
-  };
-
   const summary = summarizeCheck(reportData?.slots ?? []);
-  const sample = step === "sample";
   const hasAnswer = !!report?.slots.some((s) => s.answer);
+  useEffect(() => {
+    const el = viewed.current;
+    if (step !== "report" || !el || !session || !hasAnswer || busy) return;
+    let visible = false;
+    const send = () => {
+      if (visible && !document.hidden) track("view");
+    };
+    const observer = new IntersectionObserver(([e]) => {
+      visible = e.isIntersecting;
+      send();
+    });
+    observer.observe(el);
+    document.addEventListener("visibilitychange", send);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", send);
+    };
+  }, [step, session, hasAnswer, busy]);
   const alert = error ? (
     <p role="alert" className={styles.error}>
       {error}
@@ -346,94 +360,67 @@ export function QuickCheck() {
   const isLanding = step === "intro";
 
   return (
-    <div className={`${styles.page} ${isLanding ? styles.landing : ""}`}>
-      {isLanding ? (
-        <header className={`${styles.topBarFloating} ${navScrolled ? styles.topBarScrolled : ""}`}>
-          <div className={styles.topBarInner}>
-            <a href="/check" className={styles.logo}>
-              <span className={styles.logoMark} aria-hidden="true">
-                <Target size={19} strokeWidth={1.8} />
-              </span>
-              FlyGEO
-            </a>
-
-            <nav className={styles.navLinks} aria-label="页面导航">
-              <a href="#how-it-works" className={styles.navLink}>
-                为什么搜不到你
-              </a>
-              <a href="#what-we-check" className={styles.navLink}>
-                诊断能解决什么
-              </a>
-              <button type="button" className={styles.navLink} onClick={() => go("sample")}>
-                示例诊断单
-              </button>
-            </nav>
-
-            <div className={styles.topActions}>
-              {navScrolled && (
-                <button type="button" className={styles.navCta} onClick={focusCheckForm}>
-                  立即免费测一次
-                </button>
-              )}
-              <a className={styles.login} href="/">
-                客户工作台 <ArrowUpRight size={15} aria-hidden="true" />
-              </a>
-            </div>
-          </div>
-        </header>
-      ) : (
-        <div className={styles.wrap}>
-          <header className={styles.topBar}>
-            <a href="/check" className={styles.logo}>
-              <span className={styles.logoMark} aria-hidden="true">
-                <Target size={19} strokeWidth={1.8} />
-              </span>
-              FlyGEO
-            </a>
-            <a className={styles.login} href="/">
-              客户工作台 <ChevronRight size={16} aria-hidden="true" />
-            </a>
-          </header>
-        </div>
-      )}
-
+    <div className={styles.page}>
+      <header className={isLanding ? styles.topBar + " " + styles.overlay : styles.topBar}>
+        <a href="/check" className={styles.logo}>
+          <Target size={31} /> FlyGEO
+        </a>
+        <nav>
+          {!isLanding && (
+            <button type="button" className={styles.link} onClick={() => go("intro")}>
+              行业示例
+            </button>
+          )}
+          {isLanding && (
+            <button type="button" className={styles.link} onClick={() => void reset("form")}>
+              品牌快检
+            </button>
+          )}
+          <a className={styles.login} href={session?.workspace ? "/" : "/login"}>
+            客户工作台 <ChevronRight size={16} />
+          </a>
+        </nav>
+      </header>
       <main tabIndex={-1} ref={main}>
         {isLanding && (
           <>
-            <div ref={heroSentinelRef} style={{ position: "absolute", top: 0, height: 48, width: 1 }} aria-hidden="true" />
-
-            <section className={styles.heroStage} aria-label="免费 AI 品牌检测">
-              <MeadowHero />
-              <div className={styles.heroCopy}>
-                <h1 className={styles.heroTitle}>
-                  客户问 AI 选哪家时，<em>正在把生意推给竞品吗？</em>
-                </h1>
-                <p className={styles.heroLead}>输入品牌与业务，<span>1 分钟看清主流 AI 到底推荐了谁。</span></p>
-              </div>
-
-              <div className={styles.heroDock}>
+            <Showcase
+              start={() => void reset("form")}
+              track={track}
+              session={session}
+              recover={savedSession ? recover : undefined}
+              remove={() => remember()}
+            />
+            {alert}
+          </>
+        )}
+        {!isLanding && (
+          <div className={styles.wrap + " " + styles.workflowMain}>
+            {step === "form" && (
+              <div className={styles.narrow}>
+                <span className={styles.kicker}>第 1 步 / 2 · 品牌资料</span>
+                <h1>你的客户在找什么？</h1>
+                <p>先拟一条不点名的购买问题。确认前不会向模型发送资料。</p>
                 <form
-                  className={styles.checkForm}
-                  aria-label="品牌检测"
+                  className={styles.panel + " " + styles.formPanel}
                   onSubmit={(e) => {
                     e.preventDefault();
                     const brand = form.brand.trim(),
                       service = form.service.trim(),
                       region = form.region.trim();
                     if (brand.length < 2 || !service || !region) {
-                      setError("请填写完整信息，品牌名至少两个字。");
+                      setError("请填全资料，品牌名至少两个字。");
                       return;
                     }
-                    setForm({ brand, service, region, question: suggestQuestion(service, region) });
+                    setForm({
+                      brand,
+                      service,
+                      region,
+                      question: edited ? form.question : suggestQuestion(service, region),
+                    });
                     go("confirm");
                   }}
                 >
-                  <div className={styles.formHeader}>
-                    <h2>免费 AI 品牌实测</h2>
-                    <button className={styles.link} type="button" onClick={() => go("sample")}>
-                      查看示例诊断单 <ChevronRight size={16} aria-hidden="true" />
-                    </button>
-                  </div>
                   <div className={styles.fields}>
                     {(
                       [
@@ -441,207 +428,38 @@ export function QuickCheck() {
                         ["service", "主营业务", "办公室装修"],
                         ["region", "目标地区", "厦门或全国"],
                       ] as const
-                    ).map(([key, label, placeholder]) => (
-                      <label key={key} className={styles.fieldLabel}>
+                    ).map(([k, label, hint]) => (
+                      <label key={k}>
                         {label}
                         <input
-                          ref={key === "brand" ? brandInputRef : undefined}
-                          value={form[key]}
-                          onChange={(e) => change(key, e.target.value)}
                           required
-                          minLength={key === "brand" ? 2 : 1}
-                          maxLength={key === "region" ? 24 : 48}
-                          placeholder={placeholder}
+                          value={form[k]}
+                          placeholder={hint}
+                          minLength={k === "brand" ? 2 : 1}
+                          maxLength={k === "region" ? 24 : 48}
+                          onChange={(e) => change(k, e.target.value)}
                         />
                       </label>
                     ))}
                   </div>
-                  <button className={styles.detectButton} type="submit" aria-describedby="check-note">
-                    <span>生成检测问题</span>
-                    <ArrowRight size={18} aria-hidden="true" />
+                  {alert}
+                  <button className={styles.primary}>
+                    {edited ? "继续编辑我的问题" : "生成检测问题"} <ArrowRight size={18} />
                   </button>
-                  <p id="check-note" className={styles.formNote} role="status">
-                    {session && !session.engines.length
-                      ? "模型实测暂未开放，可先生成问题或预约解读。"
-                      : "无需注册，确认问题后再向 AI 提问。"}
-                  </p>
-
-                  {savedSession && (
-                    <div className={styles.formFoot}>
-                      <button type="button" className={styles.link} onClick={recover} disabled={busy}>
-                        查看上次报告
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.link}
-                        disabled={busy}
-                        onClick={() => remember()}
-                      >
-                        移除本地入口
-                      </button>
-                    </div>
-                  )}
-
-                  {alert && <div style={{ marginTop: 14 }}>{alert}</div>}
+                  <small>
+                    {session?.engines.length
+                      ? "本次可测 " + session.engines.join("、")
+                      : "可先拟题，再预约顾问或加入监测题库。"}
+                  </small>
                 </form>
               </div>
-            </section>
-
-            <section id="how-it-works" className={styles.method}>
-              <div className={styles.methodHeader}>
-                <h2 className={styles.sectionHeading}>产品不差，<span>为什么 AI 不提你？</span></h2>
-                <div className={styles.methodMeta}>
-                  <p className={styles.sectionLead}>
-                    客户直接问 AI 买哪家，你的品牌不在回答里，商机就没了。
-                  </p>
-                  <div className={styles.painSummaryBar}>
-                    <strong>只看真实模型原话</strong>
-                    <span>不编分数，不猜排名</span>
-                  </div>
-                </div>
-              </div>
-
-              <ol className={styles.steps}>
-                <li>
-                  <span className={styles.stepIndex}>01</span>
-                  <div>
-                    <span className={styles.painTag}>AI 到底怎么介绍你</span>
-                    <h3>用客户真实问法直接摸底</h3>
-                    <p>不点名自家品牌，还原买家看到的第一屏答案。</p>
-                  </div>
-                </li>
-                <li>
-                  <span className={styles.stepIndex}>02</span>
-                  <div>
-                    <span className={styles.painTag}>为什么总推荐同行</span>
-                    <h3>分清推荐、提及还是缺席</h3>
-                    <p>高亮品牌位置，直接揪出同屏抢单的竞品名单。</p>
-                  </div>
-                </li>
-                <li>
-                  <span className={styles.stepIndex}>03</span>
-                  <div>
-                    <span className={styles.painTag}>发了稿还是没收录</span>
-                    <h3>顺着引用源精准补缺口</h3>
-                    <p>核对 AI 参考的来源链接，一眼看出缺了哪块资料。</p>
-                  </div>
-                </li>
-              </ol>
-            </section>
-
-            <section id="what-we-check" className={styles.diagnosis}>
-              <div className={styles.diagnosisCopy}>
-                <h2 className={styles.sectionHeading}>一份能直接<span>开工的诊断单</span></h2>
-                <p className={styles.sectionLead}>不搞黑箱评分，把原话、竞品和缺口一次摊开。</p>
-
-                <div className={styles.deliverableGrid}>
-                  <div>
-                    <strong>丢单原因一眼看清</strong>
-                    <span>展开回答原文，高亮品牌位置。</span>
-                  </div>
-                  <div>
-                    <strong>抢单对手是谁</strong>
-                    <span>自动抽出同屏出现的同行名单。</span>
-                  </div>
-                  <div>
-                    <strong>AI 信了哪些网页</strong>
-                    <span>汇总引用域名，定向补齐内容。</span>
-                  </div>
-                  <div>
-                    <strong>汇报一键存 PDF</strong>
-                    <span>展开全部原话，直接打印传阅。</span>
-                  </div>
-                </div>
-
-                <div className={styles.diagnosisMeta}>
-                  <p>每句结论均标明实测模型与时间，本页 24 小时随时找回。</p>
-                  <a href="/" className={styles.reportLink}>
-                    想持续追踪排名与发稿复测？进入客户工作台 <ArrowRight size={16} aria-hidden="true" />
-                  </a>
-                </div>
-              </div>
-
-              <div className={styles.sampleCard} aria-label="示例诊断单切片">
-                <div className={styles.sampleHead}>
-                  <div>
-                    <span className={styles.sampleBrand}>{example.brand} · 虚构示例</span>
-                    <p className={styles.sampleQuestion}>“{example.question}”</p>
-                  </div>
-                  <button type="button" className={styles.sampleOpen} onClick={() => go("sample")}>
-                    查看完整示例 <ArrowUpRight size={15} aria-hidden="true" />
-                  </button>
-                </div>
-
-                <div className={styles.sampleSlots}>
-                  {example.slots.map((slot) => {
-                    const ans = slot.answer;
-                    if (!ans) return null;
-                    const hit = ans.verdict !== "未提及" ? ans.text.indexOf(example.brand) : -1;
-                    return (
-                      <article key={slot.id} className={styles.sampleSlot}>
-                        <div className={styles.sampleSlotRow}>
-                          <h3>{slot.name}</h3>
-                          <span
-                            className={
-                              ans.verdict === "未提及" ? styles.sampleBadgeMiss : styles.sampleBadgeHit
-                            }
-                          >
-                            {ans.verdict}
-                          </span>
-                        </div>
-                        <p className={styles.sampleQuote}>
-                          {hit < 0 ? (
-                            ans.text
-                          ) : (
-                            <>
-                              {ans.text.slice(0, hit)}
-                              <mark>{ans.text.slice(hit, hit + example.brand.length)}</mark>
-                              {ans.text.slice(hit + example.brand.length)}
-                            </>
-                          )}
-                        </p>
-                      </article>
-                    );
-                  })}
-                </div>
-
-                <div className={styles.sampleCompetitors}>
-                  <span>同屏抢单竞品</span>
-                  <div className={styles.sampleChips}>
-                    {summarizeCheck(example.slots).others.map((name) => (
-                      <span key={name} className={styles.sampleChip}>
-                        {name}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <section className={styles.closingBand}>
-              <h2 className={styles.sectionHeading}>别等客户问完竞品，<span>才查一次 AI</span></h2>
-              <p className={styles.sectionLead}>
-                填上品牌与业务，1 分钟免费看清 AI 原话。
-              </p>
-              <div className={styles.closingActions}>
-                <button type="button" className={styles.primary} onClick={focusCheckForm}>
-                  立即免费检测品牌 <ArrowRight size={18} aria-hidden="true" />
-                </button>
-                <a href="/" className={styles.secondary}>
-                  登录客户工作台 <ArrowUpRight size={18} aria-hidden="true" />
-                </a>
-              </div>
-            </section>
-          </>
-        )}
-
-        {!isLanding && (
-          <div className={`${styles.wrap} ${styles.workflowMain}`}>
+            )}
             {step === "confirm" && (
               <div className={styles.narrow}>
-                <button className={styles.link} disabled={busy} onClick={() => go("intro")}>
+                <button className={styles.link} disabled={busy} onClick={() => go("form")}>
                   ← 修改品牌资料
                 </button>
+                <span className={styles.kicker}>第 2 步 / 2 · 确认问题</span>
                 <h1>客户会这样问吗？</h1>
                 <p>这是根据业务生成的建议问法，也可以换成客户原话。请不要填写个人信息或商业秘密。</p>
                 <form
@@ -662,9 +480,26 @@ export function QuickCheck() {
                       minLength={6}
                       maxLength={180}
                       disabled={busy}
-                      onChange={(e) => change("question", e.target.value)}
+                      onChange={(e) => {
+                        setEdited(true);
+                        change("question", e.target.value);
+                      }}
                     />
                   </label>
+                  {edited && (
+                    <button
+                      className={styles.link}
+                      type="button"
+                      onClick={() => {
+                        if (confirm("用新资料生成的问题替换手写内容？")) {
+                          setEdited(false);
+                          change("question", suggestQuestion(form.service, form.region));
+                        }
+                      }}
+                    >
+                      按资料重新拟题
+                    </button>
+                  )}
                   <p className={styles.meta}>不要在问题中点名「{form.brand}」，以免影响自然推荐测试。</p>
                   {alert}
                   {session ? (
@@ -687,11 +522,11 @@ export function QuickCheck() {
                       </>
                     ) : (
                       <>
-                        <p role="status">当前暂未开放模型实测。你可以带着这个问题预约解读，或查看虚构示例。</p>
-                        <button className={styles.primary} disabled={busy}>
-                          预约免费解读
-                        </button>
-                        <button type="button" className={styles.link} onClick={() => go("sample")}>
+                        <p role="status">
+                          当前暂未开放模型实测。你可以带着这个问题预约解读，或查看虚构示例。
+                        </p>
+
+                        <button type="button" className={styles.link} onClick={() => go("intro")}>
                           查看示例报告
                         </button>
                       </>
@@ -707,16 +542,26 @@ export function QuickCheck() {
                     </button>
                   )}
                 </form>
+                {session && !session.engines.length && (
+                  <ReportActions
+                    input={form}
+                    session={session}
+                    track={track}
+                    booked={booked}
+                    busy={busy}
+                    consult={consult}
+                    summary="待测问题，尚无实测回答。"
+                    quotes=""
+                  />
+                )}
               </div>
             )}
 
-            {reportData && (step === "report" || sample) && (
+            {reportData && step === "report" && (
               <div>
                 <div className={styles.row}>
-                  <p className={styles.kicker}>
-                    {reportData.brand} · {sample ? "虚构示例，非实测" : "品牌快检"}
-                  </p>
-                  {!busy && !sample && hasAnswer && (
+                  <p className={styles.kicker}>{reportData.brand} · 品牌快检</p>
+                  {!busy && hasAnswer && (
                     <button
                       className={styles.link}
                       onClick={() => {
@@ -733,7 +578,7 @@ export function QuickCheck() {
                     </button>
                   )}
                 </div>
-                <h1 aria-live="polite">
+                <h1 ref={viewed} aria-live="polite">
                   {busy ? (
                     <>
                       <LoaderCircle className="inline animate-spin" /> 正在获取模型回答
@@ -749,7 +594,17 @@ export function QuickCheck() {
                 </p>
                 {alert}
                 <div className={styles.columns}>
-                  <section className={styles.panel}>
+                  <section
+                    className={styles.panel}
+                    onClick={(e) => {
+                      const header = (e.target as Element).closest("summary");
+                      if (
+                        header?.hasAttribute("data-evidence") &&
+                        !header.parentElement?.hasAttribute("open")
+                      )
+                        track("evidence");
+                    }}
+                  >
                     <h2>模型怎么说</h2>
                     {reportData.slots.map((slot) => (
                       <Evidence
@@ -791,51 +646,43 @@ export function QuickCheck() {
                           : "未取得有效回答。可重试或提交问题，请顾问协助核对。"}
                       </p>
                     )}
-                    {sample ? (
-                      <button
-                        className={styles.primary}
-                        style={{ width: "100%" }}
-                        onClick={() => go(form.question ? "confirm" : "intro")}
-                      >
-                        检测我的品牌 <ArrowRight size={18} />
-                      </button>
-                    ) : (
-                      <>
-                        <button
-                          className={styles.primary}
-                          style={{ width: "100%" }}
-                          disabled={busy}
-                          onClick={() => (booked ? go("done") : consult())}
-                        >
-                          {booked ? "已提交预约" : "预约免费解读"}
-                        </button>
-                        <details>
-                          <summary>需要更完整的诊断？</summary>
-                          <p>
-                            按多个购买场景对比模型回答，人工核对描述，整理有原文依据的优化清单。服务范围和费用由顾问确认。
-                          </p>
-                          {!booked && (
-                            <button
-                              className={styles.link}
-                              disabled={busy}
-                              onClick={() => {
-                                setPurpose("深度诊断");
-                                go("contact");
-                              }}
-                            >
-                              咨询深度诊断 →
-                            </button>
-                          )}
-                        </details>
-                      </>
-                    )}
+                    <button
+                      type="button"
+                      className={styles.link}
+                      onClick={() => {
+                        setPurpose("深度诊断");
+                        go(booked ? "done" : "contact");
+                      }}
+                      disabled={busy}
+                    >
+                      咨询深度诊断 →
+                    </button>
                   </aside>
                 </div>
-                {!sample && (
-                  <button className={styles.link} disabled={busy} onClick={() => void reset("confirm")}>
-                    ← 修改问题，重新检测
-                  </button>
-                )}
+                <ReportActions
+                  input={reportData}
+                  session={session}
+                  track={track}
+                  booked={booked}
+                  busy={busy}
+                  consult={() => (booked ? go("done") : consult())}
+                  summary={summary.title + "。" + (hasAnswer ? summary.advice : "")}
+                  quotes={summary.answers
+                    .map(
+                      (a) =>
+                        a.model +
+                        " · " +
+                        new Date(a.at).toLocaleString("zh-CN") +
+                        " · " +
+                        a.verdict +
+                        "\\n" +
+                        a.text,
+                    )
+                    .join("\\n\\n")}
+                />
+                <button className={styles.link} disabled={busy} onClick={() => void reset("confirm")}>
+                  ← 修改问题，重新检测
+                </button>
               </div>
             )}
 
@@ -862,7 +709,14 @@ export function QuickCheck() {
                     setBusy(true);
                     setError("");
                     try {
-                      await post("book", { token: session.token, ...form, contact, purpose, consent: true });
+                      await post("book", {
+                        token: session.token,
+                        ...form,
+                        contact,
+                        concern: [...requests, concern.trim()].filter(Boolean).join(" · "),
+                        purpose,
+                        consent: true,
+                      });
                       setBooked(true);
                       go("done");
                     } catch (e) {
@@ -879,6 +733,43 @@ export function QuickCheck() {
                         <option key={x}>{x}</option>
                       ))}
                     </select>
+                  </label>
+                  <fieldset className="flex flex-wrap gap-4 text-sm">
+                    <legend className="mb-2">重点核对（可多选）</legend>
+                    {["推荐依据", "竞品同时出现", "服务描述是否准确", "发布后如何验收"].map((s) => (
+                      <label key={s}>
+                        <input
+                          type="checkbox"
+                          checked={requests.includes(s)}
+                          onChange={(e) =>
+                            setRequests(e.target.checked ? [...requests, s] : requests.filter((r) => r !== s))
+                          }
+                        />{" "}
+                        {s}
+                      </label>
+                    ))}
+                  </fieldset>
+                  {hasAnswer && (
+                    <details>
+                      <summary>查看将授权的 {summary.answers.length} 份实测回答</summary>
+                      {summary.answers.map((a, i) => (
+                        <blockquote key={i}>
+                          {a.model} · {a.verdict}
+                          {"\n"}
+                          {a.text}
+                        </blockquote>
+                      ))}
+                    </details>
+                  )}
+                  <label>
+                    想请顾问核对什么（选填）
+                    <textarea
+                      value={concern}
+                      rows={2}
+                      maxLength={240}
+                      placeholder="如这段回答里的交付周期是否准确"
+                      onChange={(e) => setConcern(e.target.value)}
+                    />
                   </label>
                   <label>
                     电话、微信号或邮箱
@@ -927,7 +818,9 @@ export function QuickCheck() {
 
       <div className={styles.wrap}>
         <footer className={styles.footer}>
-          <CircleDot size={16} aria-hidden="true" /> FlyGEO
+          <strong className="inline-flex items-center gap-2">
+            <CircleDot size={16} aria-hidden="true" /> FlyGEO
+          </strong>
           <span>本标签页可在 24 小时内找回最近一次快检，关闭前请保存报告。</span>
         </footer>
       </div>

@@ -90,7 +90,7 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
   const client = (action, body, c) => send(product.origin + "/api/v1/customer/" + action, body, c);
   const entry = await send(product.origin + "/");
   assert.equal(entry.status, 307);
-  assert.equal(new URL(entry.headers.get("location"), product.origin).href, product.origin + "/login");
+  assert.equal(new URL(entry.headers.get("location"), product.origin).href, product.origin + "/check");
   assert.equal((await send(product.origin + "/admin")).status, 404);
   assert.equal((await send(office.origin + "/account")).status, 404);
   assert.equal((await send(product.origin + "/api/v1/office/state")).status, 403);
@@ -262,6 +262,12 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
     assert.notEqual(reportA.id, reportB.id);
     assert.deepEqual(await lookup(ca), reportA);
     assert.deepEqual(await lookup(cb), reportB);
+    assert.equal((await send(manage,{action:"revoke",brand:"shared",id:reportA.id},cb+"; "+owner)).status,403);
+    const fixed=await (await send(manage,{...payload("快照"),action:"create",days:7,mode:"fixed"},ca+"; "+owner)).json();
+    const expiry=new (require("node:sqlite").DatabaseSync)(productVars.FLYGEO_BUSINESS_DB);
+    try{expiry.prepare("UPDATE report_links SET expires=1 WHERE id=?").run(fixed.report.id)}finally{expiry.close()}
+    assert.equal((await send(product.origin+"/api/client-reports/"+fixed.report.id+"/evidence?revision=1&question=0")).status,404);
+    assert.deepEqual(await lookup(ca),reportA);
   });
   await t.test("customer summaries count each API item, excluding other tenants and private migration fields", async () => {
     const item = receipt.items[0];
@@ -434,6 +440,19 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
   assert.equal((await (await client("account", undefined, ca)).json()).credits, 50);
   assert.equal((await (await client("account", undefined, ca)).json()).instantReportUsedCount, 1);
   assert.equal((await admin("state", undefined, staff)).status, 200);
+  await t.test("free signup ignores supplied plan, blocks server keys and preserves existing logins",async()=>{
+    const fresh={email:"self-service@example.test",companyName:"隔离验收",password,planId:"cn-entry",credits:999999};
+    assert.equal((await client("register",{...fresh,password:"short"})).status,400);
+    const own=await token(await client("register",fresh));
+    const acct=await (await client("account",undefined,own)).json();
+    assert.equal(acct.planId,"cn-free");
+    assert.notEqual(acct.credits,999999);
+    assert.equal((await client("register",fresh)).status,409);
+    assert.equal((await client("register",{...fresh,email:a.email})).status,409);
+    assert.equal((await client("login",{email:a.email,password})).status,200);
+    assert.deepEqual((await (await send(product.origin+"/api/geo/env-status",undefined,own)).json()).envConfiguredIds,[]);
+    assert.equal((await send(product.origin+"/api/geo/publish-media",{},own)).status,403);
+  });
   assert.equal((await client("logout", {}, ca)).status, 200);
   assert.equal((await client("account", undefined, ca)).status, 401);
 });

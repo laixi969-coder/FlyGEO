@@ -9,10 +9,10 @@ export function entryLabel(s: {channel: string; device?: string}) {
 }
 export function SampleAnswer({ s, snapshot }: { s: PublicSample; snapshot?: string }) {
   return <article><b>{reportPlatforms.find(p => p.id === s.platform)?.name} · {s.model}</b>
-    <div>{entryLabel(s)} · {dateLabel(s.date)} 北京时间 · {s.mentioned ? "提及母品牌" : "未提及母品牌"}{s.rank != null && " · 推荐位次 " + s.rank}</div>
+    <div>{entryLabel(s)} · {dateLabel(s.date)} 北京时间 · {s.mentioned ? "提及母品牌" : "未提及母品牌"}{s.rank != null && " · 出现位次 " + s.rank}</div>
     {s.review && <aside className={styles.review}><strong>人工核验 · {verdictLabels[s.review.verdict]}</strong>{s.review.note && <div>{s.review.note}</div>}</aside>}
-    <p>{s.answer}</p>
-    {snapshot && <a href={snapshot} target="_blank" rel="noreferrer">本条实测快照 ↗</a>}
+    <p>{s.answer||"此版未附原文"}</p>
+    {s.answer&&snapshot && <a href={snapshot} target="_blank" rel="noreferrer">本条实测快照 ↗</a>}
     {s.conversation && <a href={s.conversation} target="_blank" rel="noreferrer">官方会话 ↗</a>}
     {([["回答内网址", s.links], ["平台标注引用", s.providerLinks]] as const).map(([label, links]) =>
       links.length > 0 && <div key={label}>{label}　{links.map(l => <a key={l} href={l} target="_blank" rel="noreferrer">{new URL(l).hostname} ↗ </a>)}</div>)}

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import {matchesQuestion} from "@/lib/geo/questionProgress";
+import { useMemo, useState,useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { diagnoseQuestions, stages } from "@/lib/geo/opportunities";
 import { checkpoints } from "@/lib/geo/verification";
@@ -27,23 +28,30 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
     [brand, prompts, rows, model]);
   const needs = diagnostics.filter((d) => d.issues.length);
   const available = needs.filter(
-    (d) => !actionItems.some((a) => a.brandId === brand.id && a.promptText === d.prompt.text),
+    (d) => !actionItems.some((a) => matchesQuestion(a,brand.id,d.prompt.id,d.prompt.text)),
   );
   const plan = available.slice(0, 5);
   const due = articles.filter((a) => a.brandId === brand.id && checkpoints(a, Date.now()).some((c) => c.due));
   const natural = diagnostics.filter((d) => d.natural);
   const total = natural.reduce((n, d) => n + d.samples.length, 0);
   const hits = natural.reduce((n, d) => n + d.hits, 0);
+  const [focus, setFocus] = useState("");
+  useEffect(() => setFocus(new URLSearchParams(location.search).get("prompt") || ""), []);
+  useEffect(() => {
+    if (focus) document.getElementById("question-" + focus)?.scrollIntoView({ block: "center" });
+  }, [focus]);
   const selected = diagnostics.filter(
     (d) =>
-      (stage === "全部阶段" || stage === d.stage) &&
-      (scope === "待测"
-        ? !d.samples.length
-        : d.issues.length &&
-          (scope === "全部" ||
-            (scope === "自然发现" && d.natural) ||
-            (scope === "事实纠偏" && d.labels.some((l) => l === "人工核验有误" || l === "数字待核")))),
+      d.prompt.id === focus ||
+      ((stage === "全部阶段" || stage === d.stage) &&
+        (scope === "待测"
+          ? !d.samples.length
+          : d.issues.length &&
+            (scope === "全部" ||
+              (scope === "自然发现" && d.natural) ||
+              (scope === "事实纠偏" && d.labels.some((l) => l === "人工核验有误" || l === "数字待核"))))),
   );
+  selected.sort((a, b) => Number(b.prompt.id === focus) - Number(a.prompt.id === focus));
   const themes = new Map<string, number>();
   for (const d of needs) for (const g of d.gaps) if (!g.fact) themes.set(g.topic, (themes.get(g.topic) ?? 0) + 1);
   const isDemo = rows[0]?.providerMode === "demo";
@@ -79,14 +87,13 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
         supported={needs.filter(d => d.chosen).length} />}
       <div className="my-5 rounded-xl bg-[var(--panel-2)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[15px] font-semibold text-[var(--ink-1)]">本周建议 · {plan.length} 项可加入排期</h3>
-          <button
-            disabled={!plan.length}
+          <h3 className="text-[15px] font-semibold text-[var(--ink-1)]">{plan.length?"本周建议 · "+plan.length+" 项可加入排期":needs.length?"本周行动已排期":"本周暂无新增建议"}</h3>
+          {plan.length>0&&<button
             className="text-[13.5px] font-medium text-[var(--accent)] hover:underline disabled:opacity-40"
             onClick={() => plan.forEach((d) => addActionItem(d.action))}
           >
             加入本周建议（{plan.length}）
-          </button>
+          </button>}
         </div>
         <p className="mt-1.5 text-[13.5px] leading-relaxed text-[var(--ink-2)]">
           {plan.length
@@ -128,7 +135,7 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
             key={x}
             aria-pressed={scope === x}
             onClick={() => {
-              setScope(x);
+              setFocus("");setScope(x);
               setLimit(10);
             }}
             className="rounded px-2.5 py-1.5 text-[var(--ink-2)] aria-pressed:bg-[var(--accent-soft)] aria-pressed:text-[var(--accent)]"
@@ -141,7 +148,7 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
           aria-label="决策阶段"
           value={stage}
           onChange={(e) => {
-            setStage(e.target.value);
+            setFocus("");setStage(e.target.value);
             setLimit(10);
           }}
         >
@@ -160,9 +167,9 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
       )}
       <div className="mt-2 divide-y divide-[var(--border)]">
         {selected.slice(0, limit).map((d) => {
-          const existing = actionItems.find((a) => a.brandId === brand.id && a.promptText === d.prompt.text);
+          const existing = actionItems.find((a) => matchesQuestion(a,brand.id,d.prompt.id,d.prompt.text));
           return (
-            <div key={d.prompt.id} className="space-y-2 py-4">
+            <div id={"question-"+d.prompt.id} key={d.prompt.id} className="space-y-2 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="break-words text-sm font-medium">
                   {d.samples.length > 0 && <span className="mr-2 text-[var(--accent)]">{d.action.priority}</span>}
@@ -203,7 +210,7 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
                   <p className="leading-5">
                     {d.action.reason} 建议渠道 · {d.action.recommendedChannel}
                   </p>
-                  <details className="leading-5">
+                  <details open={d.prompt.id===focus} className="leading-5">
                     <summary className="cursor-pointer text-[var(--accent)]">
                       查看 {d.issues.length} 条弱势回答与知识库对照
                     </summary>

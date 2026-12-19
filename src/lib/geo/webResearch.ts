@@ -1,3 +1,4 @@
+import { ownKeysOnly } from "@/lib/server/usageReceipt";
 import { recordServiceUsage } from "@/lib/server/usageReceipt";
 import { safeLink } from "./sourceLinks";
 import { outboundFetch, publicUrl } from "@/lib/server/outbound";
@@ -176,10 +177,10 @@ export async function runBrandWebResearch(params: {
   deepseekApiKey?: string;
   integrations?: Partial<ExternalIntegrationsConfig>;
 }): Promise<BrandWebResearchResult> {
-  const dsKey = (params.deepseekApiKey || process.env.DEEPSEEK_API_KEY || "").trim();
-  const bochaKey = (params.integrations?.bochaApiKey || process.env.BOCHA_API_KEY || "").trim();
-  const tavilyKey = (params.integrations?.tavilyApiKey || process.env.TAVILY_API_KEY || "").trim();
-  const serperKey = (params.integrations?.serperApiKey || process.env.SERPER_API_KEY || "").trim();
+  const dsKey = (params.deepseekApiKey || (!ownKeysOnly.getStore()&&process.env.DEEPSEEK_API_KEY) || "").trim();
+  const bochaKey = (params.integrations?.bochaApiKey || (!ownKeysOnly.getStore()&&process.env.BOCHA_API_KEY) || "").trim();
+  const tavilyKey = (params.integrations?.tavilyApiKey || (!ownKeysOnly.getStore()&&process.env.TAVILY_API_KEY) || "").trim();
+  const serperKey = (params.integrations?.serperApiKey || (!ownKeysOnly.getStore()&&process.env.SERPER_API_KEY) || "").trim();
   const pref = params.integrations?.searchProvider || "auto";
 
   const pickProvider = (): "deepseek" | "bocha" | "tavily" | "serper" | "none" => {

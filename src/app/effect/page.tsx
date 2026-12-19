@@ -6,6 +6,7 @@ import Link from "next/link";
 import { AlertTriangle, ExternalLink, Loader2, RefreshCw, ShieldCheck } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { MarketingReportCenter } from "@/components/effect/MarketingReportCenter";
+import { RetentionPanel } from "@/components/effect/RetentionPanel";
 import { ClientReportLink } from "@/components/effect/ClientReportLink";
 import { AiReferralAnalyticsCard } from "@/components/effect/AiReferralAnalyticsCard";
 import { ServerRetests, PlanToggle } from "@/components/effect/ServerRetests";
@@ -46,6 +47,10 @@ export default function EffectPage() {
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
   const brandProbes = getBrandMeasurements(probes, brand?.id);
   const brandArticles = articles.filter((a) => a.brandId === brand?.id);
+  React.useEffect(() => {
+    const row = brandArticles.find((a) => location.hash === "#article-" + encodeURIComponent(a.id));
+    if (row) document.getElementById("article-" + row.id)?.scrollIntoView({ block: "center" });
+  }, [brand?.id]);
 
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -141,7 +146,7 @@ export default function EffectPage() {
       const newResults = data.results as ProbeResult[];
       if (!newResults.length) throw new Error(data.errors?.[0]?.message || "本轮未取得实测回答，请重试。");
       const verification = verifyArticle(art, brandProbes, newResults, data.errors?.length ?? 0);
-      addProbeResults(newResults);
+      await addProbeResults(newResults);
       recordArticleVerification(art.id, verification);
       setNow(Date.now());
     } catch (err) {
@@ -167,6 +172,7 @@ export default function EffectPage() {
         </div>
         <ClientReportLink key={"share-" + brand.id} brandId={brand.id} />
         <MarketingReportCenter />
+        <RetentionPanel now={now}/>
 
         {/* Summary KPI Strip */}
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -330,8 +336,8 @@ export default function EffectPage() {
                 const orders = mediaOrders.filter(o=>o.articleId===art.id && o.brandId===brand.id && o.status!=="pending");
                 return (
                   <div
-                    key={art.id}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs"
+                    key={art.id} id={"article-"+art.id}
+                    className="scroll-mt-8 target:ring-2 target:ring-[var(--accent)] rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
@@ -369,7 +375,7 @@ export default function EffectPage() {
                       </button>
                     </div>
 
-                    <VerificationEvidence article={art} probes={brandProbes} now={now} />
+                    <VerificationEvidence brand={brand} article={art} probes={brandProbes} now={now} />
                     <PlanToggle brand={brand} article={art} targets={targetEngines}
                       samples={samples} manager={manager} now={now} busyManual={Boolean(verifyingId)}
                       onManual={() => {

@@ -19,11 +19,16 @@ import { isEngineConfigured, selectedProbeTargets } from "@/data/engines";
 import { useGeoStore } from "@/store/useGeoStore";
 import { EngineScope } from "@/components/charts/EngineScope";
 import { buildEntityMatcher } from "@/lib/geo/diagnostics";
+import { AnswerText } from "@/components/probes/AnswerText";
+import { diagnoseQuestions } from "@/lib/geo/opportunities";
+import { checkpoints } from "@/lib/geo/verification";
+import { explicitRecommendation,questionProgress } from "@/lib/geo/questionProgress";
 import { RankMark } from "@/components/ui/ScopeMark";
 
 export default function GeoDashboardPage() {
   const router = useRouter();
   const {
+    actionItems, articles,
     brands,
     activeBrandId,
     prompts,
@@ -157,7 +162,24 @@ export default function GeoDashboardPage() {
       .slice(0, 5);
   }, [brandProbes, brand]);
 
-  const priority = exposureGaps[0];
+  const natural = useMemo(
+    () => (brand ? diagnoseQuestions(brand, prompts, brandProbes).filter((d) => d.natural) : []),
+    [brand, prompts, probes],
+  );
+  const samples = natural.flatMap((d) => d.samples);
+  const hits = samples.filter((s) => s.mentioned).length;
+  const recommended = samples.filter((s) => explicitRecommendation(s, brand)).length;
+  const priority =
+    exposureGaps.find((p) => samples.includes(p)) ??
+    samples.find((p) => !p.humanReview) ??
+    samples[0] ??
+    brandProbes[0];
+  const currentPrompt = natural.find((d) => d.samples.includes(priority))?.prompt;
+  const now = Date.now();
+  const due = articles.filter((a) => a.brandId === brand?.id && checkpoints(a, now).some((c) => c.due));
+  const progress = priority && questionProgress(priority, actionItems, articles, now, currentPrompt?.id);
+  const original = priority ? "/probes#answer-" + encodeURIComponent(priority.id) : "/probes#question-bank";
+  const review = priority && !priority.humanReview;
   const highRiskCount = brandReps.filter((r) => r.aiRiskLevel === "high").length;
 
   const handleQuickProbeAll = async () => {
@@ -181,7 +203,7 @@ export default function GeoDashboardPage() {
       });
       if (!res.ok) throw new Error(data.error || "探测请求失败");
       if (Array.isArray(data.results) && data.results.length > 0) {
-        addProbeResults(data.results);
+        await addProbeResults(data.results);
       }
       if (Array.isArray(data.errors) && data.errors.length > 0) {
         setProbeBanner(
@@ -242,7 +264,7 @@ export default function GeoDashboardPage() {
             <button
               onClick={handleQuickProbeAll}
               disabled={probing}
-              className="fg-btn-primary flex h-10 items-center gap-2 px-4 text-sm font-medium disabled:opacity-50"
+              className="fg-btn-secondary flex h-10 items-center gap-2 px-4 text-sm font-medium disabled:opacity-50"
             >
               {probing ? (
                 <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.6} />
@@ -254,34 +276,37 @@ export default function GeoDashboardPage() {
           </div>
         </div>
 
-        {brandProbes.length > 0 && <section className="fg-card grid gap-5 p-5 sm:p-6 lg:grid-cols-[1fr_auto] lg:items-center">
-          <div className="min-w-0">
-            <p className="mb-2 text-sm font-medium text-[var(--accent)]">
-              {brandProbes[0].providerMode === "demo" ? "本地示例 · " : ""}
-              {priority ? "优先核查这条客户问题" : "下一步 · 检查更多购买场景"}
-            </p>
-            <h2 className="text-xl font-semibold leading-snug [overflow-wrap:anywhere] sm:text-2xl">
-              {priority?.promptText || "继续检查其他购买场景"}
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
-              {priority ? priority.engineName + (priority.mentioned ? " 的回答中，品牌位于第 " + priority.rank + " 位。" : " 的回答未提到你的品牌。") +
-                (priority.competitorsMentioned.length ? "同一回答出现了" + priority.competitorsMentioned.slice(0, 3).join("、") + "。" : "") + "先核对原文，再决定是否补充内容。"
-              : "检查问句是否覆盖客户采购时关心的价格、交付或服务范围。"}
-            </p>
+        {priority && progress && <section className="fg-card space-y-5 p-5 sm:p-7">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--ink-2)]">
+            <span className="font-semibold text-[var(--accent)]">{priority.providerMode==="demo"?"本地示例 · ":""}{review?"优先核对这条客户问题":"继续处理这条客户问题"}</span>
+            <span>{priority.engineName} · {new Date(priority.createdAt).toLocaleDateString("zh-CN")}</span>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Link className="fg-btn-primary inline-flex min-h-11 items-center gap-2 px-4 text-sm font-medium" href={priority ? "/probes#answer-" + priority.id : "/probes#question-bank"}>
-              {priority ? "查看回答依据" : "检查监测问题"} <ArrowRight size={16}/>
-            </Link>
-            <Link href="/actions" className="fg-btn-secondary inline-flex min-h-11 items-center px-4 text-sm font-medium">查看行动</Link>
+          <h2 className="max-w-4xl break-words text-xl font-semibold sm:text-2xl">{priority.promptText}</h2>
+          <blockquote className="border-l-2 border-[var(--accent)] pl-4 leading-7 [overflow-wrap:anywhere]">
+            <p className="line-clamp-3"><AnswerText text={priority.answerText}/></p>
+          </blockquote>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="min-w-0 text-sm leading-6 text-[var(--ink-2)]">
+              <p>{review?"自动判断":"已人工核验"} · {priority.humanReview?.verdict==="incorrect_info"?"信息有误":priority.humanReview?.verdict==="not_recommended"?"明确不推荐":explicitRecommendation(priority,brand)?"明确推荐":(priority.humanReview?priority.humanReview.verdict!=="absent":priority.mentioned)?"提及，未确认推荐":"未提及"}</p>
+              <p className="break-words">{progress.status}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 text-sm">
+              <Link className="font-medium text-[var(--accent)]" href={review?progress.href:original}>{review?progress.label:"查看原话"}</Link>
+              <Link className="fg-btn-primary inline-flex min-h-11 items-center gap-2 px-4" href={review?original:progress.href}>{review?"核对原话":progress.label}<ArrowRight size={16}/></Link>
+            </div>
           </div>
+          <div className="grid grid-cols-3 gap-2 border-t border-[var(--border)] pt-4 text-sm text-[var(--ink-2)]">
+            {[["未点名提及",hits],["明确推荐",recommended]].map(([label,n])=><div key={label}>{label}<strong className="mt-1 block text-xl text-[var(--ink-1)]">{samples.length?n+" / "+samples.length:"待测"}</strong></div>)}
+            <Link href={due.length?"/effect#article-"+encodeURIComponent(due[0].id):"/effect"}>到期复测 ↗<strong className="mt-1 block text-xl text-[var(--accent)]">{due.length} 篇</strong></Link>
+          </div>
+          <p className="text-xs leading-relaxed text-[var(--ink-3)]">前两项只统计启用的未点名问法，排除产品归属题。每个模型和问题取最新一批。提及按名称匹配，推荐优先采用人工核验，其余按原话识别。</p>
         </section>}
 
         {untrackedCompetitors.length > 0 && (
           <div className="fg-card flex flex-wrap items-center justify-between gap-3 border-[var(--accent)]/25 bg-[var(--accent-soft)]/50 px-4 py-3 text-xs">
             <div className="flex flex-wrap items-center gap-2 text-[var(--ink-1)]">
               <span className="font-semibold">
-                AI 回答里新发现 {untrackedCompetitors.length} 个尚未追踪的同行竞品：
+                AI 回答里新发现 {untrackedCompetitors.length} 个待确认的名称：
               </span>
               {untrackedCompetitors.map((c) => (
                 <span
@@ -299,7 +324,7 @@ export default function GeoDashboardPage() {
                   competitors: [...new Set([...brand.competitors, ...untrackedCompetitors])],
                 })
               }
-              className="fg-btn-primary h-7 px-3 text-[11.5px] font-medium"
+              className="fg-btn-secondary h-7 px-3 text-[11.5px] font-medium"
             >
               一键加入竞品追踪
             </button>
@@ -319,8 +344,9 @@ export default function GeoDashboardPage() {
               已启用 {brandPrompts.length} 道监测问题。首次取得模型实测回答后，这里会显示提及率、推荐位次和引用来源。
             </p>
           </section>
-        ) : (<div
-          className="fg-enter fg-overview-metrics grid grid-cols-2 gap-4 lg:grid-cols-[1.45fr_1fr_1fr_1fr_1fr]"
+        ) : (<details className="space-y-4">
+          <summary className="cursor-pointer py-3 text-sm font-semibold">展开全部问法、综合分、声量与口碑 · 含点名问题 · {brandProbes.filter(p=>p.mentioned).length} / {brandProbes.length} 份提及</summary>
+          <div className="fg-enter fg-overview-metrics grid grid-cols-2 gap-4 lg:grid-cols-[1.45fr_1fr_1fr_1fr_1fr]"
           style={{ ["--stagger" as string]: 0 }}
         >
           {/* Hero KPI Tile — 4-Dimension Breakdown (曝光 / 排名 / 口碑 / 信源) */}
@@ -355,7 +381,7 @@ export default function GeoDashboardPage() {
                 { label: "曝光", val: metrics.mentionRate },
                 { label: "排名", val: metrics.rankScore },
                 { label: "口碑", val: metrics.posRate },
-                { label: "信源", val: metrics.citationRate },
+                { label: "回答含链接", val: metrics.citationRate },
               ].map((dim) => (
                 <div key={dim.label} className="flex items-center gap-1.5">
                   <span className="w-7 text-[var(--ink-3)]">{dim.label}</span>
@@ -384,7 +410,7 @@ export default function GeoDashboardPage() {
               </span>
             </div>
             <div className="mt-4">
-              <div className="text-[13.5px] text-[var(--ink-3)]">品牌提及率</div>
+              <div className="text-[13.5px] text-[var(--ink-3)]">全部问法提及率</div>
               <div className="mt-1.5 font-mono text-[30px] font-semibold leading-none tracking-[-0.02em] text-[var(--accent)] tabular-nums">
                 {metrics.mentionRate}%
               </div>
@@ -465,7 +491,7 @@ export default function GeoDashboardPage() {
               社媒累计 {brandReps.length} 条声量
             </div>
           </div>
-        </div>)}
+        </div></details>)}
 
         {/* Main moment: radar scope (2/3) + actionable gap list (1/3) */}
         <div
@@ -607,7 +633,7 @@ export default function GeoDashboardPage() {
                       <span className="min-w-0 truncate">
                         {gap.engineName}
                         {gap.competitorsMentioned.length > 0
-                          ? ` · 竞品占位：${gap.competitorsMentioned.slice(0, 2).join("、")}`
+                          ? ` · 同时提到 ${gap.competitorsMentioned.slice(0, 2).join("、")}`
                           : ""}
                       </span>
                       <button
@@ -645,7 +671,7 @@ export default function GeoDashboardPage() {
                   <th className="px-4 py-3 font-medium">AI 引擎</th>
                   <th className="px-4 py-3 font-medium">推荐位次</th>
                   <th className="px-4 py-3 font-medium">情绪</th>
-                  <th className="px-4 py-3 font-medium">同屏竞品</th>
+                  <th className="px-4 py-3 font-medium">回答中还出现了谁</th>
                   <th className="px-6 py-3 text-right font-medium">模式</th>
                 </tr>
               </thead>

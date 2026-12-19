@@ -1,9 +1,14 @@
+import { customerMode, productAccess } from "@/lib/business/access";
+import { DEFAULT_CREDIT_COSTS } from "@/data/pricing";
+import { readSetting } from "@/lib/business/database";
+import { customerPlans, signupPlan } from "@/lib/business/entitlements";
 import { randomBytes } from "node:crypto";
 import { atomic, BusinessError, db, digest } from "@/lib/business/database";
 import { failure, json, originCheck, payload } from "@/lib/business/http";
 import {
   checkEngines,
   createVisit,
+  budgetUsed,
   dailyLimit,
   field,
   runSlot,
@@ -24,9 +29,24 @@ export async function POST(req: Request) {
     const credential = cookie ?? randomBytes(32).toString("hex");
     const visitor = digest(credential);
     if (body.action === "visit") {
-      const token = createVisit(visitor, body.source);
-      const engines = dailyLimit() ? checkEngines().map((e) => e.shortName) : [];
-      const response = json({ token, engines });
+      const engines = dailyLimit() > budgetUsed() ? checkEngines().map((e) => e.shortName) : [];
+      const token = createVisit(visitor, body.source, {
+        entry: body.entry,
+        device: body.device,
+        available: engines.length > 0,
+      });
+      const cost = readSetting<typeof DEFAULT_CREDIT_COSTS>("creditCosts") ?? DEFAULT_CREDIT_COSTS;
+      const plans = customerPlans()
+        .filter((p) => p.market === "domestic" && p.enabled)
+        .map(({ name, engineLimit, monthlyPrice }) => ({ name, engineLimit, monthlyPrice }));
+      const response = json({
+        token,
+        engines,
+        signup: customerMode() && !!signupPlan(),
+        cost: cost.probePerCall,
+        plans,
+        workspace: !customerMode() || !(productAccess(req) instanceof Response),
+      });
       if (!cookie)
         response.headers.set(
           "Set-Cookie",
@@ -52,6 +72,12 @@ export async function POST(req: Request) {
       const visit = visitFor(id, visitor);
       if (body.action === "start") return json(startCheck(visit, body));
       if (body.action === "book") return json(book(visit, body));
+      if (["evidence", "share", "monitor", "imported", "sample"].includes(body.action)) {
+        if (body.action === "evidence" && !visit.report?.slots.some((s) => s.answer))
+          throw new BusinessError("请先取得原文。");
+        db().prepare("INSERT OR IGNORE INTO quick_events VALUES(?,?,?)").run(id, body.action, Date.now());
+        return json({ ok: true });
+      }
       if (body.action === "view") {
         if (visit.report?.slots.some((s) => s.answer))
           db().prepare("UPDATE quick_visits SET viewed=1 WHERE id=?").run(id);

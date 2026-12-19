@@ -117,7 +117,24 @@ export function comparisonIssue(before: BaselineSample[], after: ProbeResult[], 
     )
       return "样本缺失或重复";
   }
-  if (before[0][hash] !== after[0][hash]) return "品牌、问句、模型配置或抽样次数已变";
+  const fields = [
+    ["品牌", "brandId"],
+    ["问句", "promptText"],
+    ["引擎", "engineId"],
+    ["模型版本", "model"],
+    ["检索设置", "retrievalMode"],
+    ["检索状态", "searchEvidence"],
+    ["抽样序号", "sampleIndex"],
+  ] as const;
+  const changes = fields
+    .filter(
+      ([, key]) =>
+        JSON.stringify(before.map((p) => p[key]).sort()) !== JSON.stringify(after.map((p) => p[key]).sort()),
+    )
+    .map(([label]) => String(label));
+  if (before.length !== after.length) changes.unshift("抽样数 " + before.length + " → " + after.length);
+  if (changes.length) return changes.join("、") + " 已变，仅作本轮观察";
+  if (before[0][hash] !== after[0][hash]) return "品牌、问句或模型配置指纹已变，仅作本轮观察";
   if (JSON.stringify(before.map(signature).sort()) !== JSON.stringify(after.map(signature).sort()))
     return "实际模型、问句、检索状态或样本序号不一致";
   return "";

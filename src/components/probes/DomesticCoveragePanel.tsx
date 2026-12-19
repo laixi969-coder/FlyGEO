@@ -47,7 +47,7 @@ export function DomesticCoveragePanel({ brand, samples, running, onRunning }: Pr
       body: JSON.stringify({ brand, prompts: questions, engines: [target], mode: "live", samplesPerPrompt: samples }) });
     if (!response.ok) throw new Error(data.error || "探测请求失败");
     const results = (data.results || []) as ProbeResult[];
-    if (results.length) addProbeResults(results);
+    if (results.length) await addProbeResults(results);
     return { results, error: String(data.errors?.[0]?.message || "") };
   };
 
@@ -97,7 +97,7 @@ export function DomesticCoveragePanel({ brand, samples, running, onRunning }: Pr
   const openWeb = (id: DomesticPlatformId, firstQuestion?: string) => {
     setPlatformId(id); setPendingOnly(Boolean(firstQuestion)); setQuestion(firstQuestion || enabled[0]?.text || ""); setAnswer(""); setUrl(""); setFeedback("");
   };
-  const save = (batch: boolean) => {
+  const save = async (batch: boolean) => {
     try {
       const latest = useGeoStore.getState().probes;
       if (!batch && pendingOnly && !domesticCoverage(brand.id, enabled, latest, samples).find(p => p.id === platformId)?.missing.includes(currentQuestion.trim())) {
@@ -105,7 +105,7 @@ export function DomesticCoveragePanel({ brand, samples, running, onRunning }: Pr
       }
       const input = batch ? JSON.parse(bulk) : [{ platform: platformId, question: currentQuestion, answer, sourceUrl: url, device: device || undefined, observedAt: new Date().toISOString() }];
       const saved = importWebObservations(input, brand, questionBank, latest);
-      if (saved.items.length) addProbeResults(saved.items);
+      if (saved.items.length) await addProbeResults(saved.items);
       setFeedback("已保存 " + saved.items.length + " 条官网原文，跳过 " + saved.duplicates + " 条重复记录。");
       if (batch) setBulk(""); else {
         setAnswer(""); setUrl("");

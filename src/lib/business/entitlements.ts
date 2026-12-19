@@ -2,6 +2,14 @@ import { ADMIN_WORKSPACE_ID, DEFAULT_PRICING_PLANS } from "@/data/pricing";
 import type { PricingPlan } from "@/types/geo";
 import { atomic, BusinessError, customer, db, readSetting } from "./database";
 
+export function personalKeysOnly(id?: string) {
+  return (
+    !!id &&
+    !!db().prepare("SELECT 1 FROM signups WHERE customer=?").get(id) &&
+    customer(id)?.planId === "cn-free"
+  );
+}
+
 function allowance(value: number, maximum = Number.MAX_SAFE_INTEGER) {
   return Number.isFinite(value) ? Math.max(0, Math.min(maximum, Math.floor(value))) : 0;
 }
@@ -18,6 +26,11 @@ export function customerPlans() {
       monthlyReportIncluded: (plan.monthlyReportIncluded ?? preset?.monthlyReportIncluded ?? true) === true,
     };
   });
+}
+
+export function signupPlan() {
+  if (process.env.FLYGEO_SIGNUP_ENABLED === "0") return undefined;
+  return customerPlans().find((p) => p.id === "cn-free" && p.enabled && p.monthlyPrice === 0);
 }
 
 // A private, non-saleable plan. No customer row or customer credentials are created.

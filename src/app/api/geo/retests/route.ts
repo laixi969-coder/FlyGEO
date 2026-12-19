@@ -1,4 +1,5 @@
 import { productAccess, recheckSession } from "@/lib/business/access";
+import { personalKeysOnly } from "@/lib/business/entitlements";
 import { BusinessError } from "@/lib/business/database";
 import { failure, json, payload } from "@/lib/business/http";
 import {
@@ -29,6 +30,7 @@ async function handle(req: Request) {
     const brand = identifier(data.brand);
     switch (data.action) {
       case "create":
+        if (personalKeysOnly(session.customerId)) throw new BusinessError("托管复测需开通服务。可先用自己的模型手动复测。",403);
         if (data.input?.brand?.id !== brand) throw new BusinessError("品牌不匹配");
         createPlan(owner, data.input);
         break;

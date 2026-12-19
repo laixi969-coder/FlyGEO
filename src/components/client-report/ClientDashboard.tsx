@@ -10,6 +10,13 @@ import { SampleAnswer, dateLabel } from "./SampleAnswer";
 import { ObservationDetails, ReportActivity } from "./ReportAnalysis";
 import { reportPage, ReportPagination, useReportQuery } from "./ReportPagination";
 
+function record(id: string, event: "open" | "evidence") {
+  void fetch("/api/client-reports/manage/activity", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id, event }),
+  }).catch(() => {});
+}
 const pageSize = 10;
 function Evidence({ id, revision, question, platform }: { id: string; revision: number; question: number; platform: string }) {
   const [rows, setRows] = useState<PublicSample[] | null>(null);
@@ -20,7 +27,7 @@ function Evidence({ id, revision, question, platform }: { id: string; revision: 
     setRows(null); setError(false);
     fetch("/api/client-reports/" + id + "/evidence?revision=" + revision + "&question=" + question, { signal: abort.signal })
       .then(async r => { if (!r.ok) throw new Error(); return r.json(); })
-      .then(d => { if (!abort.signal.aborted) setRows(d.samples); })
+      .then(d => { if (!abort.signal.aborted){setRows(d.samples);if(d.samples.length)record(id,"evidence")} })
       .catch(() => { if (!abort.signal.aborted) setError(true); });
     return () => abort.abort();
   }, [id, revision, question, attempt]);
@@ -34,18 +41,21 @@ function Evidence({ id, revision, question, platform }: { id: string; revision: 
 
 export function ClientDashboard({ id, data, history, pinned }: { id: string; data: ClientReportIndex; history: ReportUpdate[]; pinned: boolean }) {
   const router = useRouter();
+  useEffect(() => {
+    record(id, "open");
+  }, [id]);
   const { params, href, update } = useReportQuery();
   const query = params.get("q") || "", platform = params.get("platform") || "";
   const status = params.get("status") || "", core = params.get("core") || "", origin = params.get("origin") || "";
   const [detail, setDetail] = useState<string | null>(null);
   const last = history[history.length - 1];
   useEffect(() => {
-    if (pinned) return;
+    if (pinned || data.delivery?.mode === "fixed") return;
     const refresh = () => { if (document.visibilityState === "visible") router.refresh(); };
     window.addEventListener("focus", refresh);
     const timer = window.setInterval(refresh, 60000);
     return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
-  }, [router,pinned]);
+  }, [router,pinned,data.delivery?.mode]);
   const summaries = useMemo(() => reportPlatforms.map(p => {
     const active = data.questions.filter(q => q.enabled);
     const count = active.filter(q => q.platforms.some(s => s.id === p.id && s.samples > 0)).length;
@@ -91,8 +101,8 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
   const sampleCount = data.questions.reduce((sum, q) => sum + q.observations.length, 0);
   const allFilters = { platform:undefined, core:undefined, origin:undefined, status:undefined, q:undefined, page:undefined, evidencePage:undefined, entry:undefined, find:undefined };
   return <main className={styles.page}>
-    <header className={styles.mast}><strong>FlyGEO</strong><span>客户监测报表</span>{pinned && <a href={"/client-report/"+id}>第 {last.revision} 版 · 返回最新报表</a>}</header>
-    <section className={styles.intro}><div><h1>{data.brand}</h1><p>品牌在国内 AI 平台的可见度</p></div><div className={styles.updated}>最近更新<br/><b>{dateLabel(last.date)} 北京时间</b></div></section>
+    <header className={styles.mast}><strong>{data.delivery?.issuer||"FlyGEO"}</strong><span>{data.delivery?.mode==="fixed"?"固定快照":"实时看板"}</span>{pinned && <a href={"/client-report/"+id}>第 {last.revision} 版 · 返回最新报表</a>}</header>
+    <section className={styles.intro}><div><h1>{data.brand}</h1><p>品牌在国内 AI 平台的可见度{data.delivery&&" · "+dateLabel(new Date(data.delivery.expires).toISOString())+" 到期"}</p></div><div className={styles.updated}>最近更新<br/><b>{dateLabel(last.date)} 北京时间</b></div></section>
     <div className={styles.metrics}>{[["核心关键词", coreCount], ["长尾词", longCount], ["场景问法", data.questions.length], ["已测平台与问法组合", last.answered + " / " + last.target]].map(([k,v]) => <div key={k}><span>{k}</span><strong>{v}</strong></div>)}</div>
     <nav className={styles.jumpLinks} aria-label="报表目录">
       <Link prefetch={false} href={href(allFilters,"questions")}>问法清单 · {data.questions.length} 道</Link>
@@ -127,6 +137,6 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
     <ReportActivity data={data} platform={platform} asOf={pinned ? last.date : undefined} />
     <ObservationDetails data={data} id={id} revision={last.revision} platform={platform} core={core} />
     <section className={styles.section}><h2>更新记录</h2><ol className={styles.history}>{history.slice(-12).reverse().map(h => <li key={h.revision}><span>{dateLabel(h.date)}</span><b>已测 {h.answered} / {h.target} 组</b><a className="underline" href={"?version="+h.revision}>查看第 {h.revision} 版</a></li>)}</ol></section>
-    <footer>覆盖按启用问法逐平台去重。点击问法可核对取样入口、原文、来源和时间。</footer>
+    <footer>覆盖按启用问法逐平台去重。{data.delivery?.originals===false?"此版未授权公开原文与来源。":"点击问法可核对取样入口、原文、来源和时间。"} <a href="/check?utm_source=客户报表" className="underline">预约品牌解读 ↗</a></footer>
   </main>;
 }

@@ -99,6 +99,33 @@ test("workspace authentication, report ownership and public tracking survive pro
   const evidence = await request("/api/client-reports/" + report.id + "/evidence?revision=1&question=0");
   assert.equal((await evidence.json()).samples[0].answer, "合成回答");
 
+  const fixedBody={...payload,action:"create",mode:"fixed",days:7,issuer:"验收团队"};
+  const create=async body=>(await (await post(manage,body,{...auth,cookie})).json()).report;
+  const fixed=await create(fixedBody);
+  assert.notEqual(fixed.id,report.id);
+  const raw=id=>request("/api/client-reports/"+id+"/evidence?revision=1&question=0");
+  assert.equal((await (await raw(fixed.id)).json()).samples[0].answer,"");
+  const open=await post(manage+"/activity",{id:fixed.id,event:"open"},{cookie});
+  assert.equal(open.status,204);
+  const outsider=await post(manage+"/activity",{id:fixed.id,event:"open"});
+  const viewer=outsider.headers.get("set-cookie").split(";")[0];
+  await post(manage+"/activity",{id:fixed.id,event:"open"},{cookie:viewer});
+  const lookup=async()=> (await (await request(manage+"?brand=acme",{headers:{...auth,cookie}})).json());
+  assert.equal((await lookup()).links.find(l=>l.id===fixed.id).opens,1);
+  assert.equal((await lookup()).report.revision,2);
+  const shared=await create({...fixedBody,originals:true});
+  assert.equal((await (await raw(shared.id)).json()).samples[0].answer,"合成回答");
+  const revoke=id=>post(manage,{action:"revoke",brand:"acme",id},{...auth,cookie});
+  assert.equal((await revoke(shared.id)).status,200);
+  assert.equal((await raw(shared.id)).status,404);
+  assert.equal((await request("/client-report/"+shared.id+"/snapshot/1/0/0")).status,404);
+  assert.equal((await request("/client-report/"+shared.id)).status,404);
+  assert.equal((await revoke(report.id)).status,200);
+  assert.equal((await post(manage,{...payload,id:report.id,revision:2},{...auth,cookie})).status,409);
+  const next=await create({...fixedBody,mode:"live"});
+  assert.notEqual(next.id,report.id);
+  assert.equal((await raw(report.id)).status,404);
+  assert.equal((await (await raw(fixed.id)).json()).samples[0].answer,"");
   const beacon = "/api/geo/referral";
   const collected = await Promise.all(["acme", "sample-b", "acme"].map(brandId =>
     post(beacon, { brandId, referrer: "https://chat.deepseek.com/", landingPath: "/products" },

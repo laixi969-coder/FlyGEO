@@ -1,4 +1,4 @@
-import { recordModelUsage } from "@/lib/server/usageReceipt";
+import { ownKeysOnly,recordModelUsage } from "@/lib/server/usageReceipt";
 import { modelBaseUrl, outboundFetch } from "@/lib/server/outbound";
 import { extractUrlsFromText } from "@/lib/geo/sourceLinks";
 export { extractUrlsFromText } from "@/lib/geo/sourceLinks";
@@ -28,7 +28,7 @@ const ENV_KEY_MAP: Record<string, string> = {
 };
 
 function envKey(id: string): string {
-  if (!Object.hasOwn(ENV_KEY_MAP, id)) return "";
+  if (ownKeysOnly.getStore() || !Object.hasOwn(ENV_KEY_MAP, id)) return "";
   return process.env[ENV_KEY_MAP[id]]?.trim() || (id === "grok" ? process.env.GROK_XAI_KEY?.trim() : "") || "";
 }
 

@@ -15,7 +15,7 @@ export function MeadowHero() {
   const scene = useRef<ReturnType<typeof import("./meadowScene").createMeadowScene> | null>(null);
 
   useEffect(() => {
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce), (max-width: 680px)");
     const preference = () => setMotion(!reduced.matches);
     let inView = false;
     const visibility = () => setVisible(inView && !document.hidden);

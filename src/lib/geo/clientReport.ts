@@ -33,12 +33,33 @@ export interface PublicQuestion {
   samples: PublicSample[];
 }
 export interface DailyCount { day: string; platform: DomesticPlatformId; total: number; hits: number }
-export interface ClientReportData { brand: string; questions: PublicQuestion[]; activity?: DailyCount[] }
+export interface DeliveryOptions {
+  issuer: string;
+  originals: boolean;
+  notes: boolean;
+  conversations: boolean;
+}
+export interface ClientReportData {
+  delivery?: DeliveryOptions & { mode: "fixed" | "live"; expires: number };
+  brand: string;
+  questions: PublicQuestion[];
+  activity?: DailyCount[];
+}
 export function beijingDay(date: string | number) {
   return new Date(new Date(date).getTime() + 8 * 3600000).toISOString().slice(0, 10);
 }
 export interface ReportUpdate { revision: number; date: string; answered: number; target: number }
-export interface ReportHandle { id: string; revision: number; date: string; url?: string }
+export interface ReportHandle {
+  mode?: "fixed" | "live";
+  expires?: number;
+  opens?: number;
+  evidence?: number;
+  options?: DeliveryOptions;
+  id: string;
+  revision: number;
+  date: string;
+  url?: string;
+}
 
 export function makeClientReport(brand: Pick<BrandProfile, "id" | "name">, prompts: MonitorPrompt[], probes: ProbeResult[]): ClientReportData {
   const questions = new Map<string, PublicQuestion>();
@@ -81,6 +102,16 @@ export function makeClientReport(brand: Pick<BrandProfile, "id" | "name">, promp
   return { brand: brand.name, questions: [...questions.values()], activity: [...daily.values()].sort((a,b) => a.day.localeCompare(b.day) || a.platform.localeCompare(b.platform)) };
 }
 
+// Apply the same allow-list to preview, initial publication and each live update.
+export function forDelivery(data:ClientReportData,options:DeliveryOptions):ClientReportData{
+  return {...data,questions:data.questions.map(q=>({...q,samples:q.samples.map(s=>({
+    ...s,answer:options.originals?s.answer:"",
+    links:options.originals?s.links:[],providerLinks:options.originals?s.providerLinks:[],
+    conversation:options.originals&&options.conversations?s.conversation:"",
+    review:s.review&&{verdict:s.review.verdict,note:options.notes?s.review.note:""}
+  }))}))};
+}
+
 export function coverageTotals(questions: PublicQuestion[]) {
   const enabled = questions.filter(q => q.enabled);
   const answered = enabled.reduce((n, q) => n + new Set(q.samples.map(s => s.platform)).size, 0);
@@ -88,15 +119,36 @@ export function coverageTotals(questions: PublicQuestion[]) {
 }
 
 export function reportIndex(data: ClientReportData) {
-  return { brand: data.brand, activity: data.activity || [], questions: data.questions.map(({ samples, ...q }, index) => ({
-    ...q, index, observations: samples.map((s, position) => ({
-      position, platform: s.platform, channel: s.channel, device: s.device, date: s.date, mentioned: s.mentioned, model: s.model,
-      conversation: s.conversation, sources: s.links.length, citations: s.providerLinks.length, verdict: s.review?.verdict,
-    })), platforms: reportPlatforms.map(({ id }) => {
-      const rows = samples.filter(s => s.platform === id);
-      return { id, samples: rows.length, mentions: rows.filter(s => s.mentioned).length,
-        last: rows.reduce((at, s) => s.date > at ? s.date : at, "") };
-    })
-  })) };
+  return {
+    ...(data.delivery ? { delivery: data.delivery } : {}),
+    brand: data.brand,
+    activity: data.activity || [],
+    questions: data.questions.map(({ samples, ...q }, index) => ({
+      ...q,
+      index,
+      observations: samples.map((s, position) => ({
+        position,
+        platform: s.platform,
+        channel: s.channel,
+        device: s.device,
+        date: s.date,
+        mentioned: s.mentioned,
+        model: s.model,
+        conversation: s.conversation,
+        sources: s.links.length,
+        citations: s.providerLinks.length,
+        verdict: s.review?.verdict,
+      })),
+      platforms: reportPlatforms.map(({ id }) => {
+        const rows = samples.filter((s) => s.platform === id);
+        return {
+          id,
+          samples: rows.length,
+          mentions: rows.filter((s) => s.mentioned).length,
+          last: rows.reduce((at, s) => (s.date > at ? s.date : at), ""),
+        };
+      }),
+    })),
+  };
 }
 export type ClientReportIndex = ReturnType<typeof reportIndex>;

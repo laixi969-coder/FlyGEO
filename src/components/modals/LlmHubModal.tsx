@@ -1,4 +1,5 @@
 "use client";
+import { savedLocally } from "@/store/workspaceStorage";
 
 import { productFetch } from "@/lib/business/client";
 import { readUsageJson } from "@/lib/geo/usageLedger";
@@ -98,16 +99,52 @@ export function LlmHubModal({ asPage = false, initialProvider = "" }: { asPage?:
     a.download = `flygeo-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setBackupNotice("已导出全部品牌、事实卡、问句与探测备份（已自动剥离 API Key）");
+    setBackupNotice("已导出品牌、问句与原文。备份含业务资料，请妥善保管。");
   };
 
   const handleImportBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const text = await file.text();
-    const res = importWorkspaceBackup(text);
-    setBackupNotice(res.message);
     e.target.value = "";
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      if (!Array.isArray(data?.brands) || !data.brands.length) throw Error("未找到可恢复的品牌。");
+      const list = [
+        ["brands", "品牌"],
+        ["prompts", "问题"],
+        ["probes", "原文"],
+        ["articles", "稿件"],
+        ["actionItems", "行动"],
+        ["reputations", "口碑"],
+        ["questionSources", "原话来源"],
+        ["keywordAssets", "关键词"],
+        ["keywordImportBatches", "导入批次"],
+        ["customSkills", "技能"],
+      ]
+        .filter(([key]) => Array.isArray(data[key]))
+        .map(([key, label]) => label + " " + data[key].length);
+      if (data.siteAudits) list.push("体检 " + Object.keys(data.siteAudits).length);
+      const legacy = data.brands.some((b: { alertWebhook?: unknown }) => b?.alertWebhook)
+        ? "旧备份含通知配置，将跳过该字段。请按敏感文件保管。\n"
+        : "";
+      if (
+        !confirm(
+          legacy +
+            "将替换当前工作区以下内容，建议先导出备份。\\n" +
+            list.join(" · ") +
+            "\\n保留本机模型与通知配置。确认导入？",
+        )
+      )
+        return;
+      const res = importWorkspaceBackup(text);
+      if (res.ok) await savedLocally();
+      setBackupNotice(res.message);
+    } catch (e) {
+      setBackupNotice(
+        e instanceof SyntaxError ? "备份格式无效。" : e instanceof Error ? e.message : "导入失败",
+      );
+    }
   };
 
   const providers = asPage ? engines.filter((e) => e.id !== "doubao-web") : engines;
@@ -654,7 +691,7 @@ export function LlmHubModal({ asPage = false, initialProvider = "" }: { asPage?:
               <span className="text-xs text-[var(--accent)]">{backupNotice}</span>
             ) : (
               <span className="hidden text-xs text-[var(--ink-3)] md:inline">
-                备份自动剥离 API Key · 支持 <code className="font-mono text-[var(--ink-1)]">.env.local</code>
+                排除模型密钥和群机器人地址，仍含品牌资料、原文及核验备注。
               </span>
             )}
           </div>)}

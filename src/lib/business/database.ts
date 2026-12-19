@@ -53,6 +53,17 @@ export function db() {
       owner TEXT NOT NULL, brand TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
       since INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(owner,brand)
     );
+    CREATE TABLE IF NOT EXISTS report_links (
+      id TEXT PRIMARY KEY, manager TEXT NOT NULL, ownerHash TEXT NOT NULL, mode TEXT NOT NULL,
+      expires INTEGER NOT NULL, revoked INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, options TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS current_report ON report_links(manager) WHERE mode='live' AND revoked=0;
+    CREATE TABLE IF NOT EXISTS report_views (
+      link TEXT NOT NULL, visitor TEXT NOT NULL, event TEXT NOT NULL, PRIMARY KEY(link,visitor,event)
+    );
+    CREATE TABLE IF NOT EXISTS signups (customer TEXT PRIMARY KEY, created INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS quick_segments (visit TEXT PRIMARY KEY, entry TEXT NOT NULL, device TEXT NOT NULL, available INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS quick_events (visit TEXT NOT NULL, action TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(visit,action));
     CREATE TABLE IF NOT EXISTS quick_visits (
       id TEXT PRIMARY KEY, visitor TEXT NOT NULL, source TEXT NOT NULL, created INTEGER NOT NULL,
       data TEXT, viewed INTEGER NOT NULL DEFAULT 0, answered INTEGER NOT NULL DEFAULT 0,

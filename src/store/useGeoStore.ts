@@ -5,7 +5,8 @@ import { productFetch } from "@/lib/business/client";
 import type { UsageRates, UsageRate } from "@/lib/geo/apiUsage";
 
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist, type StorageValue } from "zustand/middleware";
+import { changeStatus, mergeSamples, savedLocally, workspaceStorage } from "./workspaceStorage";
 import type {
   ActionItem,
   AdminAuditEntry,
@@ -687,7 +688,7 @@ export interface GeoState {
   togglePrompt: (id: string) => void;
   deletePrompt: (id: string) => void;
 
-  addProbeResults: (results: ProbeResult[]) => void;
+  addProbeResults: (results: ProbeResult[]) => Promise<void>;
   reviewProbeAnswer: (probeId: string, review: HumanAnswerReview) => void;
   clearBrandProbes: (brandId: string) => void;
 
@@ -716,22 +717,27 @@ const preview = typeof document !== "undefined" && document.documentElement.data
 
 // Read only the selected customer's local work, never their connections or credentials.
 // Even automatic hydration, account refresh and background effects cannot persist preview data.
-function previewState(raw: string | null) {
-  if (!raw) return null;
-  const { version, state } = JSON.parse(raw);
+function portableBrand(b: BrandProfile): BrandProfile {
+  const { id,name,aliases,market,identity,region,categories,website,summary,competitors,sources,factCard,archive,rationale,createdAt,updatedAt } = b;
+  const plan=b.monitorPlan;
+  const monitorPlan=plan&&Number.isInteger(plan.models)&&plan.models>=0&&plan.models<=8&&[1,3,5].includes(plan.repeats)?{models:plan.models,repeats:plan.repeats}:undefined;
+  return {id,name,aliases,market,identity,region,categories,website,summary,competitors,sources,factCard,archive,rationale,createdAt,updatedAt,monitorPlan,excludeFromMetrics:b.excludeFromMetrics===true};
+}
+function previewState<T extends { probes: ProbeResult[] }>({state,version}: StorageValue<T>): StorageValue<T> {
+  const raw = state as Partial<GeoState>;
   const keys = [
     "activeBrandId", "prompts", "questionSources", "probes", "reputations", "articles",
     "actionItems", "siteAudits", "customSkills", "keywordPools", "keywordAssets",
     "keywordImportBatches", "marketingReports", "mediaOrders", "creatorInquiries",
     "aiReferralEvents", "reputationCommentRounds", "uiTheme",
   ];
-  const safe = Object.fromEntries(keys.filter(key => Object.hasOwn(state, key)).map(key => [key, state[key]]));
-  safe.brands = state.brands?.map(({ alertWebhook, ...brand }: BrandProfile) => brand);
-  return JSON.stringify({ version, state: safe });
+  const safe = Object.fromEntries(keys.filter(key => Object.hasOwn(state, key)).map(key => [key, raw[key as keyof GeoState]]));
+  safe.brands = raw.brands?.map(portableBrand);
+  return { version, state: safe as T };
 }
 
 export const useGeoStore = create<GeoState>()(
-  persist(
+  persist<GeoState, [], [], Partial<GeoState> & Pick<GeoState,"probes">>(
     (set, get) => ({
       uiTheme: "instrument",
       sidebarCollapsed: false,
@@ -1541,8 +1547,10 @@ export const useGeoStore = create<GeoState>()(
       deletePrompt: (id) =>
         set((s) => ({ prompts: s.prompts.filter((p) => p.id !== id) })),
 
-      addProbeResults: (results) =>
-        set((s) => ({ probes: [...results, ...s.probes].slice(0, 600) })),
+      addProbeResults: async (results) => {
+        set((s) => ({ probes: mergeSamples(s.probes, results) }));
+        await savedLocally();
+      },
 
       reviewProbeAnswer: (probeId, review) =>
         set((s) => ({
@@ -1560,7 +1568,7 @@ export const useGeoStore = create<GeoState>()(
             schema: "flygeo-backup-v2",
             exportedAt: new Date().toISOString(),
             activeBrandId: s.activeBrandId,
-            brands: s.brands,
+            brands: s.brands.map(portableBrand),
             prompts: s.prompts,
             questionSources: s.questionSources,
             keywordAssets: s.keywordAssets,
@@ -1593,7 +1601,7 @@ export const useGeoStore = create<GeoState>()(
                 Boolean(String((b as Record<string, unknown>).name).trim())
             )
             .map((b: Record<string, unknown>) => ({
-              ...(b as unknown as BrandProfile),
+              ...portableBrand(b as unknown as BrandProfile),
               aliases: Array.isArray(b.aliases) ? b.aliases.filter((x): x is string => typeof x === "string") : [],
               categories: Array.isArray(b.categories) ? b.categories.filter((x): x is string => typeof x === "string") : [],
               competitors: Array.isArray(b.competitors) ? b.competitors.filter((x): x is string => typeof x === "string") : [],
@@ -1606,6 +1614,38 @@ export const useGeoStore = create<GeoState>()(
           if (validBrands.length === 0) {
             return { ok: false, message: "备份文件中未找到有效的品牌档案记录" };
           }
+
+          const ids = new Set(validBrands.map((b) => b.id));
+          const invalid =
+            validBrands.length !== parsed.brands.length ||
+            ids.size !== validBrands.length ||
+            ids.has("") ||
+            [
+              "prompts",
+              "questionSources",
+              "probes",
+              "articles",
+              "actionItems",
+              "reputations",
+              "keywordAssets",
+              "keywordImportBatches",
+              "customSkills",
+            ].some((k) => parsed[k] !== undefined && !Array.isArray(parsed[k])) ||
+            parsed.probes?.some(
+              (p: ProbeResult) =>
+                !p ||
+                typeof p.id !== "string" ||
+                !p.id ||
+                !ids.has(p.brandId) ||
+                typeof p.answerText !== "string" ||
+                typeof p.createdAt !== "string",
+            ) ||
+            parsed.prompts?.some(
+              (p: MonitorPrompt) =>
+                !p || !ids.has(p.brandId) || typeof p.text !== "string" || typeof p.id !== "string",
+            );
+          if (invalid)
+            return { ok: false, message: "备份中含不完整、重复或无法归属品牌的记录，已取消导入。" };
 
           const resolvedActiveId =
             typeof parsed.activeBrandId === "string" &&
@@ -1624,23 +1664,41 @@ export const useGeoStore = create<GeoState>()(
 
           set((s) => ({
             activeBrandId: resolvedActiveId,
-            brands: validBrands,
-            brandOwners: Object.fromEntries(validBrands.filter(b => Object.hasOwn(s.brandOwners, b.id)).map(b => [b.id, s.brandOwners[b.id]])),
+            brands: validBrands.map((b) => ({
+              ...b,
+              alertWebhook: s.brands.find((prev) => prev.id === b.id)?.alertWebhook,
+            })),
+            brandOwners: Object.fromEntries(
+              validBrands
+                .filter((b) => Object.hasOwn(s.brandOwners, b.id))
+                .map((b) => [b.id, s.brandOwners[b.id]]),
+            ),
             prompts: Array.isArray(parsed.prompts) ? parsed.prompts : s.prompts,
-            questionSources: (Array.isArray(parsed.questionSources) ? parsed.questionSources : s.questionSources)
-              .filter((q: UserQuestionSource) => q && typeof q.id === "string" && typeof q.text === "string" && typeof q.core === "string" && typeof q.reference === "string" && typeof q.observedOn === "string" && validBrands.some(b => b.id === q.brandId)),
+            questionSources: (Array.isArray(parsed.questionSources)
+              ? parsed.questionSources
+              : s.questionSources
+            ).filter(
+              (q: UserQuestionSource) =>
+                q &&
+                typeof q.id === "string" &&
+                typeof q.text === "string" &&
+                typeof q.core === "string" &&
+                typeof q.reference === "string" &&
+                typeof q.observedOn === "string" &&
+                validBrands.some((b) => b.id === q.brandId),
+            ),
             keywordAssets: Array.isArray(parsed.keywordAssets) ? parsed.keywordAssets : s.keywordAssets,
             keywordImportBatches: Array.isArray(parsed.keywordImportBatches)
               ? parsed.keywordImportBatches
               : s.keywordImportBatches,
-            probes: Array.isArray(parsed.probes) ? parsed.probes.map(restoreProbeLinks) : s.probes,
+            probes: Array.isArray(parsed.probes)
+              ? mergeSamples([], parsed.probes.map(restoreProbeLinks))
+              : s.probes,
             reputations: Array.isArray(parsed.reputations) ? parsed.reputations : s.reputations,
             articles: Array.isArray(parsed.articles) ? parsed.articles : s.articles,
             actionItems: Array.isArray(parsed.actionItems) ? parsed.actionItems : s.actionItems,
             siteAudits: safeSiteAudits ?? s.siteAudits,
-            customSkills: Array.isArray(parsed.customSkills)
-              ? parsed.customSkills
-              : s.customSkills,
+            customSkills: Array.isArray(parsed.customSkills) ? parsed.customSkills : s.customSkills,
           }));
           return {
             ok: true,
@@ -1775,11 +1833,11 @@ export const useGeoStore = create<GeoState>()(
     {
       name: typeof document !== "undefined" && document.documentElement.dataset.customer
         ? "flygeo-customer-v1-" + document.documentElement.dataset.customer : "flygeo-studio-v1",
-      ...(preview && { storage: createJSONStorage(() => ({
-        getItem: (key) => previewState(localStorage.getItem(key)),
-        setItem: () => {},
-        removeItem: () => {},
-      })) }),
+      ...(typeof indexedDB === "undefined" && typeof document === "undefined" ? {} : {
+        storage: workspaceStorage<Partial<GeoState> & Pick<GeoState,"probes">>(preview ? previewState : undefined),
+        onRehydrateStorage: () => (_: unknown,error: unknown) => changeStatus(error ? "unavailable" : "ready"),
+      }),
+      skipHydration:typeof document!=="undefined"&&!document.documentElement.hasAttribute("data-workspace"),
       version: 2,
       merge: (persistedState, currentState) => {
         const persisted = (persistedState || {}) as Partial<GeoState>;

@@ -1,5 +1,6 @@
 import { productAccess, recheckSession } from "@/lib/business/access";
-import { workspaceUsageOwner, withUsageReceipt } from "./usageReceipt";
+import { personalKeysOnly } from "../business/entitlements";
+import { ownKeysOnly, workspaceUsageOwner, withUsageReceipt } from "./usageReceipt";
 import { BodyTooLarge, readBodyBytes } from "./boundedBody";
 import { requestError } from "./workspaceAccess";
 
@@ -10,7 +11,10 @@ type Handler = (req: Request, customerId?: string) => Promise<Response>;
 export function workspaceGet(handler: Handler): Route {
   return async (req) => {
     const session = productAccess(req);
-    const response = session instanceof Response ? session : await handler(req, session.customerId);
+    const response =
+      session instanceof Response
+        ? session
+        : await ownKeysOnly.run(personalKeysOnly(session.customerId), () => handler(req, session.customerId));
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   };
@@ -30,8 +34,29 @@ export function workspacePost(handler: Handler, options?: { upload: true }): Rou
       if (expired) return expired;
       const brandId = req.headers.get("x-flygeo-brand");
       const tenantId = session.role === "workspace" ? workspaceUsageOwner(brandId) : session.customerId;
-      const bounded = new Request(req.url, { method: req.method, headers: req.headers, signal: req.signal, body });
-      const response = await withUsageReceipt(bounded, request => handler(request, session.customerId), tenantId);
+      const bounded = new Request(req.url, {
+        method: req.method,
+        headers: req.headers,
+        signal: req.signal,
+        body,
+      });
+      const personal = personalKeysOnly(session.customerId);
+      const route = new URL(req.url).pathname.split("/").pop()!;
+      if (
+        personal &&
+        [
+          "publish-media",
+          "dispatch-creator",
+          "keyword-mining",
+          "keyword-radar",
+          "platform-access",
+          "community-questions",
+        ].includes(route)
+      )
+        return requestError("自助免费账户未开通托管渠道，请在套餐页申请。", 403);
+      const response = await ownKeysOnly.run(personal, () =>
+        withUsageReceipt(bounded, (request) => handler(request, session.customerId), tenantId),
+      );
       response.headers.set("Cache-Control", "private, no-store");
       return response;
     } catch (error) {

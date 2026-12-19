@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { Check, Coins, ShieldCheck, Sparkles } from "lucide-react";
 import { api } from "@/lib/business/client";
+import { PlanEstimate } from "@/components/PlanEstimate";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { MarketScope } from "@/types/geo";
@@ -121,6 +122,15 @@ export default function PricingPage() {
         </div>
 
         {/* Plan Cards */}
+        <section className="fg-card space-y-4 p-5">
+          <h2 className="text-lg font-semibold">这一轮要用多少点？</h2>
+          <PlanEstimate cost={creditCosts.probePerCall} plans={visiblePlans}/>
+          <div className="grid gap-4 border-t border-[var(--border)] pt-4 text-sm leading-6 md:grid-cols-3">
+            <p><a href="/check" className="block font-semibold text-[var(--accent)]">免费快检 ↗</a>按当前可用模型检查 1 个问题，确认后才发送。未开放时可先拟题。</p>
+            <p><b className="block">顾问解读</b>预约后核对问题与原文。深度诊断另行确认范围、交付日期与报价。</p>
+            <p><b className="block">持续监测</b>按题库和模型抽样，发布后再同题复测。申请套餐由顾问跟进，不自动扣款。</p>
+          </div>
+        </section>
         <div
           className={`grid grid-cols-1 gap-4 ${
             visiblePlans.length === 4 ? "md:grid-cols-2 lg:grid-cols-4" : "md:grid-cols-3"
