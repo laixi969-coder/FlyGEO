@@ -15,7 +15,7 @@ function setCookie(req: Request, response: Response, token: string, seconds: num
 export async function POST(req: Request) {
   try {
     transportCheck(req);
-    if (req.headers.get("content-type")?.split(";")[0] !== "application/x-www-form-urlencoded")
+    if (req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/x-www-form-urlencoded")
       throw new BusinessError("入口格式无效。", 415);
     const form = new URLSearchParams((await readBodyBytes(req, 1024)).toString());
     const { token, maxAge } = redeemHandoff(form.get("ticket") || "", req.headers.get("origin") || "");

@@ -8,13 +8,37 @@ const uploadRequestLimit = 9 * 1024 * 1024; // 8 MiB file plus multipart fields
 type Route = (req: Request) => Promise<Response>;
 type Handler = (req: Request, customerId?: string) => Promise<Response>;
 
+const HOSTED_ONLY_ROUTES = new Set([
+  "publish-media",
+  "dispatch-creator",
+  "keyword-mining",
+  "keyword-radar",
+  "platform-access",
+  "community-questions",
+]);
+
+function hostedOnlyError(req: Request, personal: boolean) {
+  if (!personal) return null;
+  const route = new URL(req.url).pathname.split("/").pop() || "";
+  return HOSTED_ONLY_ROUTES.has(route)
+    ? requestError("自助免费账户未开通托管渠道，请在套餐页申请。", 403)
+    : null;
+}
+
 export function workspaceGet(handler: Handler): Route {
   return async (req) => {
     const session = productAccess(req);
-    const response =
-      session instanceof Response
-        ? session
-        : await ownKeysOnly.run(personalKeysOnly(session.customerId), () => handler(req, session.customerId));
+    if (session instanceof Response) {
+      session.headers.set("Cache-Control", "private, no-store");
+      return session;
+    }
+    const personal = personalKeysOnly(session.customerId);
+    const blocked = hostedOnlyError(req, personal);
+    if (blocked) {
+      blocked.headers.set("Cache-Control", "private, no-store");
+      return blocked;
+    }
+    const response = await ownKeysOnly.run(personal, () => handler(req, session.customerId));
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   };
@@ -41,19 +65,8 @@ export function workspacePost(handler: Handler, options?: { upload: true }): Rou
         body,
       });
       const personal = personalKeysOnly(session.customerId);
-      const route = new URL(req.url).pathname.split("/").pop()!;
-      if (
-        personal &&
-        [
-          "publish-media",
-          "dispatch-creator",
-          "keyword-mining",
-          "keyword-radar",
-          "platform-access",
-          "community-questions",
-        ].includes(route)
-      )
-        return requestError("自助免费账户未开通托管渠道，请在套餐页申请。", 403);
+      const blocked = hostedOnlyError(req, personal);
+      if (blocked) return blocked;
       const response = await ownKeysOnly.run(personal, () =>
         withUsageReceipt(bounded, (request) => handler(request, session.customerId), tenantId),
       );

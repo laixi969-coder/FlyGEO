@@ -368,7 +368,15 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
   assert.equal((await client("account", undefined, ca)).status, 200);
   office = await launch(officeScript, adminPort, vars);
   await t.test("public quick check, consent-only lead and customer plan request are isolated", async () => {
-    assert.equal((await send(product.origin + "/check")).status, 200);
+    for (const path of ["/check", "/check?entry=form"]) {
+      const page = await send(product.origin + path);
+      assert.equal(page.status, 200);
+      const html = await page.text();
+      const form = html.match(/<form\b[^>]*>[\s\S]*?<\/form>/)?.[0];
+      assert.ok(form, `品牌表单应随 ${path} 首次响应返回`);
+      assert.match(form, /品牌名称.*?<input.*?主营业务.*?<input.*?目标地区.*?<input.*?<button[^>]*>看看客户会怎么问/s);
+      if (path === "/check") assert.ok(html.indexOf(form) < html.indexOf("虚构示例"));
+    }
     assert.equal((await admin("leads", undefined, ca)).status, 401);
     assert.equal((await send(product.origin + "/api/v1/office/leads", undefined, staff)).status, 403);
     const url = product.origin + "/api/check";
@@ -452,6 +460,14 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
     assert.equal((await client("login",{email:a.email,password})).status,200);
     assert.deepEqual((await (await send(product.origin+"/api/geo/env-status",undefined,own)).json()).envConfiguredIds,[]);
     assert.equal((await send(product.origin+"/api/geo/publish-media",{},own)).status,403);
+    assert.equal((await send(product.origin+"/api/geo/community-questions?keyword=test",undefined,own)).status,403);
+    assert.equal((await send(product.origin+"/api/geo/platform-access?platform=deepseek",undefined,own)).status,403);
+    const staleView="flygeo_view="+"0".repeat(64);
+    const withStale=await client("register",{...fresh,email:"stale-view@example.test"},staleView);
+    assert.equal(withStale.status,200);
+    assert.match(withStale.headers.get("set-cookie")||"",/flygeo_view=;.*Max-Age=0/);
+    assert.equal((await admin("usage?since=abc",undefined,staff)).status,400);
+    assert.equal((await admin("password",{id:["staff"],password},staff)).status,400);
   });
   assert.equal((await client("logout", {}, ca)).status, 200);
   assert.equal((await client("account", undefined, ca)).status, 401);

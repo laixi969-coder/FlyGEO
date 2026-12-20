@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ChevronRight, CircleDot, LoaderCircle, Printer, Target } from "lucide-react";
 import { api } from "@/lib/business/client";
+import { buildEntityMatcher } from "@/lib/geo/diagnostics";
 import {
   namesBrand,
   decisionQuotes,
@@ -12,6 +13,7 @@ import {
   type CheckReport,
   type CheckSlot,
 } from "@/lib/geo/quickCheck";
+import { MeadowHero } from "./MeadowHero";
 import { Showcase } from "./Showcase";
 import { ReportActions, type Session } from "./ReportActions";
 import styles from "./check.module.css";
@@ -20,6 +22,22 @@ type Step = "intro" | "confirm" | "report" | "form" | "contact" | "done";
 const blank = { brand: "", service: "", region: "", question: "" };
 const post = <T,>(action: string, body: object = {}) => api<T>("/api/check", { action, ...body });
 const message = (e: unknown) => (e instanceof Error ? e.message : "网络异常，请稍后再试。");
+const hostLabel = (url: string) => {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
+};
+
+function findBrandHighlight(text: string, brand: string): [number, number] | null {
+  const matcher = buildEntityMatcher([brand]);
+  if (!matcher) return null;
+  // Skip URLs so highlighting stays consistent with prose-only verdict detection.
+  const masked = text.replace(/https?:\/\/[^\s)<>\]"']+/gi, (m) => " ".repeat(m.length));
+  const hit = matcher.exec(masked);
+  return hit ? [hit.index, hit.index + hit[0].length] : null;
+}
 
 function Evidence({
   slot,
@@ -35,7 +53,7 @@ function Evidence({
   error?: string;
 }) {
   const a = slot.answer;
-  const index = a && a.verdict !== "未提及" ? a.text.toLowerCase().indexOf(brand.toLowerCase()) : -1;
+  const highlight = a && a.verdict !== "未提及" ? findBrandHighlight(a.text, brand) : null;
   return (
     <article className={styles.evidence}>
       <div className={styles.row}>
@@ -72,13 +90,13 @@ function Evidence({
           <details open>
             <summary>查看回答原文</summary>
             <blockquote>
-              {index < 0 ? (
+              {!highlight ? (
                 a.text
               ) : (
                 <>
-                  {a.text.slice(0, index)}
-                  <mark>{a.text.slice(index, index + brand.length)}</mark>
-                  {a.text.slice(index + brand.length)}
+                  {a.text.slice(0, highlight[0])}
+                  <mark>{a.text.slice(highlight[0], highlight[1])}</mark>
+                  {a.text.slice(highlight[1])}
                 </>
               )}
             </blockquote>
@@ -87,7 +105,7 @@ function Evidence({
                 回答相关链接（内容待核实）
                 {a.sources.map((url, i) => (
                   <a key={url} href={url} target="_blank" rel="noreferrer">
-                    {i + 1}. {new URL(url).hostname} ↗
+                    {i + 1}. {hostLabel(url)} ↗
                   </a>
                 ))}
               </div>
@@ -136,6 +154,7 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
       }).catch(() => {});
   };
   const loaded = useRef(false);
+  const sessionGen = useRef(0);
   const [savedSession, setSavedSession] = useState<Session>();
   const storageKey = "flygeo-check-last";
 
@@ -158,7 +177,8 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
       });
       if (!state.report) throw Error("报告已过期，请重新检测。");
       const { brand, region, service, question, slots } = state.report;
-      setSession({ ...savedSession, ...session, token: savedSession.token });
+      sessionGen.current++;
+      setSession((prev) => ({ ...savedSession, ...prev, token: savedSession.token }));
       setEdited(true);
       setForm({ brand, region, service, question });
       setReport({ ...state.report, slots: slots.map((s) => (s.answer ? s : { ...s, failed: true })) });
@@ -175,9 +195,9 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
 
   const main = useRef<HTMLElement>(null);
   const reportData = report;
-  const go = (to: Step) => {
+  const go = (to: Step, push = true) => {
     setError("");
-    if (to !== step)
+    if (push && to !== step)
       history.pushState(
         { ...history.state, flyStep: to },
         "",
@@ -189,14 +209,15 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
   };
   const change = (key: keyof CheckInput, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
 
-  async function visit() {
+  async function visit(commit = true) {
+    const gen = ++sessionGen.current;
     const params = new URLSearchParams(location.search);
     const next = await post<Session>("visit", {
       source: params.get("utm_source") || params.get("from"),
       entry: params.get("entry"),
       device: matchMedia("(max-width:680px)").matches ? "mobile" : "desktop",
     });
-    setSession(next);
+    if (commit && gen === sessionGen.current) setSession(next);
     return next;
   }
 
@@ -225,7 +246,7 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
       setError("");
       if (next === "contact" && booked) setStep("done");
       else if (next === "report" && report) setStep("report");
-      else if ((next === "confirm" || next === "form") && (report || booked)) void reset(next);
+      else if ((next === "confirm" || next === "form") && (report || booked)) void reset(next, false);
       else if (next === "confirm" && form.question) setStep("confirm");
       else if (next === "form" || next === "contact" || (next === "done" && booked)) setStep(next);
       else setStep("intro");
@@ -234,7 +255,7 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
     return () => window.removeEventListener("popstate", back);
   }, [report, form.question, busy, step, booked]);
 
-  async function reset(to: Step) {
+  async function reset(to: Step, push = true) {
     if (busy) return;
     setBusy(true);
     try {
@@ -244,7 +265,7 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
       setConcern("");
       setSlotErrors({});
       setBooked(false);
-      go(to);
+      go(to, push);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -304,13 +325,14 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
     setBusy(true);
     setError("");
     try {
-      const current = report || booked ? await visit() : session;
-      setBooked(false);
+      const current = report || booked ? await visit(false) : session;
       const result = await post<CheckReport>("start", {
         token: current.token,
         ...form,
         confirmedEngines: session.engines,
       });
+      if (current !== session) setSession(current);
+      setBooked(false);
       setForm({
         brand: result.brand,
         service: result.service,
@@ -358,6 +380,85 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
   ) : null;
 
   const isLanding = step === "intro";
+  const brandInput = useRef<HTMLInputElement>(null);
+  function showExamples() {
+    if (!isLanding) go("intro");
+    requestAnimationFrame(() => {
+      const examples = document.getElementById("check-examples");
+      examples?.focus({ preventScroll: true });
+      examples?.scrollIntoView();
+    });
+  }
+
+  const brandForm = (
+    <form
+      aria-label="免费 AI 品牌诊断"
+      className={styles.panel + " " + styles.formPanel}
+      onSubmit={(e) => {
+        e.preventDefault();
+        const brand = form.brand.trim(),
+          service = form.service.trim(),
+          region = form.region.trim();
+        if (brand.length < 2 || !service || !region) {
+          setError("请填全资料，品牌名至少两个字。");
+          return;
+        }
+        setForm({
+          brand,
+          service,
+          region,
+          question: edited ? form.question : suggestQuestion(service, region),
+        });
+        if (report || booked) void reset("confirm");
+        else go("confirm");
+      }}
+    >
+      {isLanding && <h2>免费 AI 品牌诊断</h2>}
+      <div className={styles.fields}>
+        {(
+          [
+            ["brand", "品牌名称", "如青岚空间"],
+            ["service", "主营业务", "办公室装修"],
+            ["region", "目标地区", "厦门或全国"],
+          ] as const
+        ).map(([k, label, hint]) => (
+          <label key={k}>
+            {label}
+            <input
+              ref={k === "brand" ? brandInput : undefined}
+              required
+              value={form[k]}
+              placeholder={hint}
+              minLength={k === "brand" ? 2 : 1}
+              maxLength={k === "region" ? 24 : 48}
+              onChange={(e) => change(k, e.target.value)}
+            />
+          </label>
+        ))}
+      </div>
+      {alert}
+      <button className={styles.primary} disabled={busy} aria-describedby="check-note">
+        {edited ? "继续编辑我的问题" : "看看客户会怎么问"} <ArrowRight size={18} />
+      </button>
+      <small id="check-note" role="status">
+        {!session
+          ? "无需注册，确认问题后再检测。"
+          : session.engines.length
+            ? "不提品牌名，确认后再问" + session.engines.join("、") + "。"
+            : "实测暂未开放，可先拟题或预约解读。"}
+      </small>
+      {savedSession && (
+        <div className={styles.row}>
+          <button type="button" onClick={recover} disabled={busy} className={styles.link}>
+            查看上次报告
+          </button>
+          <button type="button" disabled={busy} className={styles.link} onClick={() => remember()}>
+            移除本地入口
+          </button>
+        </div>
+      )}
+    </form>
+  );
 
   return (
     <div className={styles.page}>
@@ -366,16 +467,9 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
           <Target size={31} /> FlyGEO
         </a>
         <nav>
-          {!isLanding && (
-            <button type="button" className={styles.link} onClick={() => go("intro")}>
-              行业示例
-            </button>
-          )}
-          {isLanding && (
-            <button type="button" className={styles.link} onClick={() => void reset("form")}>
-              品牌快检
-            </button>
-          )}
+          <button type="button" className={styles.link} disabled={busy} onClick={showExamples}>
+            诊断示例
+          </button>
           <a className={styles.login} href={session?.workspace ? "/" : "/login"}>
             客户工作台 <ChevronRight size={16} />
           </a>
@@ -384,14 +478,19 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
       <main tabIndex={-1} ref={main}>
         {isLanding && (
           <>
-            <Showcase
-              start={() => void reset("form")}
-              track={track}
-              session={session}
-              recover={savedSession ? recover : undefined}
-              remove={() => remember()}
-            />
-            {alert}
+            <section className={styles.hero}>
+              <MeadowHero />
+              <div className={styles.wrap}>
+                <h1>
+                  客户问「哪家靠谱」，
+                  <br />
+                  <span>AI 会推荐你吗？</span>
+                </h1>
+                <p>看 AI 怎么介绍你和同行，判断官网先补什么。</p>
+                {brandForm}
+              </div>
+            </section>
+            <Showcase start={() => brandInput.current?.focus()} track={track} session={session} />
           </>
         )}
         {!isLanding && (
@@ -399,69 +498,23 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
             {step === "form" && (
               <div className={styles.narrow}>
                 <span className={styles.kicker}>第 1 步 / 2 · 品牌资料</span>
-                <h1>你的客户在找什么？</h1>
-                <p>先拟一条不点名的购买问题。确认前不会向模型发送资料。</p>
-                <form
-                  className={styles.panel + " " + styles.formPanel}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const brand = form.brand.trim(),
-                      service = form.service.trim(),
-                      region = form.region.trim();
-                    if (brand.length < 2 || !service || !region) {
-                      setError("请填全资料，品牌名至少两个字。");
-                      return;
-                    }
-                    setForm({
-                      brand,
-                      service,
-                      region,
-                      question: edited ? form.question : suggestQuestion(service, region),
-                    });
-                    go("confirm");
-                  }}
-                >
-                  <div className={styles.fields}>
-                    {(
-                      [
-                        ["brand", "品牌名称", "如青岚空间"],
-                        ["service", "主营业务", "办公室装修"],
-                        ["region", "目标地区", "厦门或全国"],
-                      ] as const
-                    ).map(([k, label, hint]) => (
-                      <label key={k}>
-                        {label}
-                        <input
-                          required
-                          value={form[k]}
-                          placeholder={hint}
-                          minLength={k === "brand" ? 2 : 1}
-                          maxLength={k === "region" ? 24 : 48}
-                          onChange={(e) => change(k, e.target.value)}
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  {alert}
-                  <button className={styles.primary}>
-                    {edited ? "继续编辑我的问题" : "生成检测问题"} <ArrowRight size={18} />
-                  </button>
-                  <small>
-                    {session?.engines.length
-                      ? "本次可测 " + session.engines.join("、")
-                      : "可先拟题，再预约顾问或加入监测题库。"}
-                  </small>
-                </form>
+                <h1>客户问「哪家靠谱」，AI 会推荐你吗？</h1>
+                <p>先模拟新客户提问，确认后再发给 AI。</p>
+                {brandForm}
               </div>
             )}
             {step === "confirm" && (
               <div className={styles.narrow}>
-                <button className={styles.link} disabled={busy} onClick={() => go("form")}>
+                <button
+                  className={styles.link}
+                  disabled={busy}
+                  onClick={() => go(formFirst ? "form" : "intro")}
+                >
                   ← 修改品牌资料
                 </button>
                 <span className={styles.kicker}>第 2 步 / 2 · 确认问题</span>
-                <h1>客户会这样问吗？</h1>
-                <p>这是根据业务生成的建议问法，也可以换成客户原话。请不要填写个人信息或商业秘密。</p>
+                <h1>客户做决定前，最在意什么？</h1>
+                <p>可换成客户原话，加上预算、交期等条件。请勿填写个人信息或商业秘密。</p>
                 <form
                   className={`${styles.panel} ${styles.formPanel}`}
                   onSubmit={(e) => {
@@ -500,7 +553,9 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
                       按资料重新拟题
                     </button>
                   )}
-                  <p className={styles.meta}>不要在问题中点名「{form.brand}」，以免影响自然推荐测试。</p>
+                  <p className={styles.meta}>
+                    不提「{form.brand}」，看看新客户能否找到你。
+                  </p>
                   {alert}
                   {session ? (
                     session.engines.length ? (
@@ -523,10 +578,10 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
                     ) : (
                       <>
                         <p role="status">
-                          当前暂未开放模型实测。你可以带着这个问题预约解读，或查看虚构示例。
+                          实测暂未开放，可预约解读或查看虚构示例。
                         </p>
 
-                        <button type="button" className={styles.link} onClick={() => go("intro")}>
+                        <button type="button" className={styles.link} onClick={showExamples}>
                           查看示例报告
                         </button>
                       </>
@@ -605,7 +660,7 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
                         track("evidence");
                     }}
                   >
-                    <h2>模型怎么说</h2>
+                    <h2>AI 怎么回答客户</h2>
                     {reportData.slots.map((slot) => (
                       <Evidence
                         key={slot.id}
@@ -626,18 +681,18 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
                     ))}
                     {summary.answers.length > 0 && (
                       <div className={styles.evidence}>
-                        <h3>回答中还出现了谁</h3>
-                        <p>{summary.others.join("、") || "未识别出其他候选名称，请查看原文。"}</p>
-                        <small>仅提取原文中的候选名称，是否属于同行还需确认。</small>
+                        <h3>客户还可能比较谁？</h3>
+                        <p>{summary.others.join("、") || "未识别出其他名称，请核对原文。"}</p>
+                        {summary.others.length > 0 && <small>名称来自原文，是否为同行请核实。</small>}
                       </div>
                     )}
                   </section>
                   <aside className={styles.aside}>
                     {summary.answers.length > 0 ? (
                       <>
-                        <h2>先检查一件事</h2>
+                        <h2>先做什么？</h2>
                         <p>{summary.advice}</p>
-                        <small>未对照企业资料，暂时无法判断品牌描述是否准确。</small>
+                        <small>快检未核实官网资料，请以实际业务为准。</small>
                       </>
                     ) : (
                       <p>
@@ -675,10 +730,10 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
                         new Date(a.at).toLocaleString("zh-CN") +
                         " · " +
                         a.verdict +
-                        "\\n" +
+                        "\n" +
                         a.text,
                     )
-                    .join("\\n\\n")}
+                    .join("\n\n")}
                 />
                 <button className={styles.link} disabled={busy} onClick={() => void reset("confirm")}>
                   ← 修改问题，重新检测

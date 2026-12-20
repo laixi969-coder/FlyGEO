@@ -18,7 +18,7 @@ function record(id: string, event: "open" | "evidence") {
   }).catch(() => {});
 }
 const pageSize = 10;
-function Evidence({ id, revision, question, platform }: { id: string; revision: number; question: number; platform: string }) {
+function Evidence({ id, revision, question, platform, allowOriginals }: { id: string; revision: number; question: number; platform: string; allowOriginals: boolean }) {
   const [rows, setRows] = useState<PublicSample[] | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -27,16 +27,21 @@ function Evidence({ id, revision, question, platform }: { id: string; revision: 
     setRows(null); setError(false);
     fetch("/api/client-reports/" + id + "/evidence?revision=" + revision + "&question=" + question, { signal: abort.signal })
       .then(async r => { if (!r.ok) throw new Error(); return r.json(); })
-      .then(d => { if (!abort.signal.aborted){setRows(d.samples);if(d.samples.length)record(id,"evidence")} })
+      .then(d => {
+        if (!abort.signal.aborted) {
+          setRows(d.samples);
+          if (allowOriginals && d.samples.some((s: PublicSample) => Boolean(s.answer))) record(id, "evidence");
+        }
+      })
       .catch(() => { if (!abort.signal.aborted) setError(true); });
     return () => abort.abort();
-  }, [id, revision, question, attempt]);
+  }, [id, revision, question, attempt, allowOriginals]);
   if (error) return <button onClick={() => setAttempt(a => a + 1)}>原文载入失败，重试</button>;
   if (!rows) return <p role="status">正在读取原文…</p>;
   const visible = rows.map((sample, position) => ({sample, position})).filter(row => !platform || row.sample.platform === platform);
   if (!visible.length) return <p>所选范围尚无实测原文。</p>;
   return <div className={styles.evidence}>{visible.map(({sample,position}) => <SampleAnswer key={position} s={sample}
-    snapshot={`/client-report/${id}/snapshot/${revision}/${question}/${position}`}/>)}</div>;
+    snapshot={allowOriginals ? `/client-report/${id}/snapshot/${revision}/${question}/${position}` : undefined}/>)}</div>;
 }
 
 export function ClientDashboard({ id, data, history, pinned }: { id: string; data: ClientReportIndex; history: ReportUpdate[]; pinned: boolean }) {
@@ -130,7 +135,7 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
         const latest = measured.reduce((d, p) => p.last > d ? p.last : d, "");
         return <div className={styles.row} key={q.text}><button className={styles.question} aria-expanded={detail === q.text} onClick={() => setDetail(detail === q.text ? null : q.text)}><span><b>{q.core || "待补核心词"}</b><small>{q.longTail || "待补长尾词"}</small></span><span>{q.text}<small>{q.intent}{!q.enabled && " · 候选"}{Boolean(q.originalCount) && " · 有原话记录 " + q.originalCount + " 条"}{Boolean(q.seedCount) && " · 依据原话拓展"}</small></span>
           <span><b>{platform ? measured.length ? bucket[0].mentions + "/" + bucket[0].samples + " 份提及" : "待测" : measured.length + "/7 家有回答"}</b><small>{latest ? dateLabel(latest) : "尚无取样时间"}</small></span></button>
-          {detail === q.text && <Evidence id={id} revision={last.revision} question={q.index} platform={platform}/>}</div>;
+          {detail === q.text && <Evidence id={id} revision={last.revision} question={q.index} platform={platform} allowOriginals={data.delivery?.originals !== false}/>}</div>;
       })}{!filtered.length && <p className={styles.empty}>没有匹配的问法，可更换关键词或筛选条件。</p>}</div>
       <ReportPagination count={filtered.length} size={pageSize} page={page} pageKey="page" section="questions" label="问法"/>
     </section>

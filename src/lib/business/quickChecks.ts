@@ -68,7 +68,7 @@ export function createVisit(visitor: string, tag: unknown, segment:{entry:unknow
       .prepare("INSERT INTO quick_segments VALUES(?,?,?,?)")
       .run(
         digest(token),
-        segment.entry === "form" ? "表单" : "原话",
+        segment.entry === "form" ? "表单" : "首屏诊断",
         segment.device === "mobile" ? "窄屏" : "桌面",
         Number(segment.available),
       );

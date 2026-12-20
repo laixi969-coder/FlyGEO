@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { customerMode } from "@/lib/business/access";
 import { ADMIN_WORKSPACE_ID, DEFAULT_CREDIT_COSTS, SUPER_ADMIN_EMAIL } from "@/data/pricing";
 import { requestPlan } from "@/lib/business/leads";
-import { endView, viewCookie, viewToken } from "@/lib/business/workspaceView";
+import { endView, viewCookie, viewToken, workspaceView } from "@/lib/business/workspaceView";
 import { checkPageAccount, productAccess, recheckSession } from "@/lib/business/access";
 import { configuredMediaChannels, publicGateways } from "@/lib/business/gateways";
 import { adminPlan, customerPlans, instantReportsUsed, signupPlan, personalKeysOnly } from "@/lib/business/entitlements";
@@ -26,7 +26,7 @@ async function handle(req: Request, ctx: Context) {
     originCheck(req);
     const { action } = await ctx.params;
     if (req.method === "POST" && action === "register") {
-      if (!customerMode() || viewToken(req) || subject(req, "customer"))
+      if (!customerMode() || workspaceView(req) || subject(req, "customer"))
         throw new BusinessError("当前无法自助开户，请退出已有会话或联系顾问。", 403);
       const body = await payload(req, 4096);
       const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
@@ -59,7 +59,12 @@ async function handle(req: Request, ctx: Context) {
         db().prepare("INSERT INTO signups VALUES(?,?)").run(id, now);
         return login("customer", email, body.password);
       });
-      return sessionResponse(req, "customer", token);
+      const response = sessionResponse(req, "customer", token);
+      if (viewToken(req)) {
+        endView(req);
+        response.headers.append("Set-Cookie", viewCookie + "=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0");
+      }
+      return response;
     }
     if (req.method === "POST" && action === "login") {
       const body = await payload(req, 4096);
@@ -92,6 +97,7 @@ async function handle(req: Request, ctx: Context) {
       const t = personal
         ? { email: SUPER_ADMIN_EMAIL, companyName: "管理员工作台", planId: adminPlan.id, credits: adminPlan.includedCredits }
         : customer(id);
+      if (!t) throw new BusinessError("请登录客户账户。", 401);
       return json({
         id,
         email: t.email,

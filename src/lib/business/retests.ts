@@ -13,7 +13,7 @@ import type {
 } from "@/lib/geo/retests";
 import type { StrategySignal } from "@/lib/geo/strategy";
 import { atomic, BusinessError, db, digest } from "./database";
-import { customerPlan } from "./entitlements";
+import { customerPlan, personalKeysOnly } from "./entitlements";
 
 export const DAY = 86400000;
 export const schedulerEnabled = () => process.env.FLYGEO_RETEST_ENABLED !== "0";
@@ -48,6 +48,8 @@ function names(list: string[]) {
   return list.map((n) => field(n, 200));
 }
 export function resolveTargets(targets: RetestTarget[], owner: string): ProbeTarget[] {
+  if (owner !== "workspace" && personalKeysOnly(owner.slice(9)))
+    throw new BusinessError("托管复测需开通服务。可先用自己的模型手动复测。", 403);
   const limit = owner === "workspace" ? 8 : customerPlan(owner.slice(9)).engineLimit;
   check(
     Array.isArray(targets) && targets.length > 0 && targets.length <= Math.min(8, limit),

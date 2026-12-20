@@ -16,12 +16,13 @@ export async function POST(req: NextRequest) {
     const owner = req.cookies.get("flygeo-report-owner")?.value;
     if (!link || (owner && digest(owner) === link.ownerHash)) return new Response(null, { status: 204 });
     const old = req.cookies.get("flygeo-report-reader")?.value;
-    const reader = old && /^[0-9a-f]{48}$/.test(old) ? old : randomBytes(24).toString("hex");
+    const validOld = old && /^[0-9a-f]{48}$/.test(old) ? old : null;
+    const reader = validOld ?? randomBytes(24).toString("hex");
     db()
       .prepare("INSERT OR IGNORE INTO report_views VALUES(?,?,?)")
       .run(id, digest(id + reader), event);
     const res = new NextResponse(null, { status: 204 });
-    if (!old)
+    if (!validOld)
       res.cookies.set("flygeo-report-reader", reader, {
         path: "/api/client-reports/manage/activity",
         sameSite: "strict",

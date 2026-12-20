@@ -86,7 +86,8 @@ export function namesBrand(question: string, brand: string) {
       .normalize("NFKC")
       .toLowerCase()
       .replace(/[\s\p{Cf}*_-]/gu, "");
-  return normalize(question).includes(normalize(brand));
+  const target = normalize(brand);
+  return target.length > 0 && normalize(question).includes(target);
 }
 
 // Keep only literal candidates from the prose. They are not verified competitors.
@@ -208,11 +209,11 @@ export function summarizeCheck(slots: CheckSlot[]) {
               : "本次 " + answers.length + (answers.length === 1 ? " 份回答未提到你" : " 份回答都没有提到你");
   const advice =
     negative || pending
-      ? "对照企业资料核对原文里的说法，先确认具体描述是否准确。"
+      ? "对照最新条款，核实 AI 提到的限制是否还适用。"
       : positive
-        ? "换一个客户在意的购买条件，复测不同场景下的推荐是否稳定。"
+        ? "客户照着推荐下单会不会扑空？核对价格、服务范围和限制条件。"
         : mentions
-          ? "核对回答里提到的服务与优势，检查是否有可公开验证的案例支持。"
-          : "先检查官网能否找到这个地区和业务对应的案例、服务范围及联系方式。";
+          ? "客户为什么选你？补一个同类案例，写清需求、做法和结果。"
+          : "官网能回答这个问题吗？先查服务范围和当地案例是否好找。";
   return { answers, title, advice, others: [...new Set(answers.flatMap((a) => a.others))] };
 }

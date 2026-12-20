@@ -109,8 +109,8 @@ export function ReportActions({
         <div className={styles.row}>
           <p>
             {example
-              ? "用自己的品牌和问题预约，顾问会帮你核对原话和下一步。"
-              : "带上这条问题和已有回答，选择需要顾问核对的内容。"}
+              ? "请顾问帮你找出客户下单前还缺哪条信息。"
+              : "请顾问帮你核对同行和服务描述。"}
           </p>
           <button className={styles.primary} disabled={busy} onClick={consult}>
             {example ? "填写我的品牌" : booked ? "查看预约" : "预约免费解读"} <ArrowRight size={17} />
@@ -135,12 +135,12 @@ export function ReportActions({
           )}
           <p>
             {example
-              ? "示例仅供参考，先拟一条自己的问题。"
-              : "确认后将品牌和这条问题带入工作台，不会自动调用模型或扣费。"}
+              ? "用同一句话复测，看推荐名单怎么变。"
+              : "把问题带到工作台，方便日后复测。不会自动调用模型或扣费。"}
           </p>
           <button className={styles.primary} disabled={busy} onClick={enroll}>
             {example
-              ? "用我的品牌拟题"
+              ? "填写我的品牌"
               : session?.workspace
                 ? "加入监测题库"
                 : session?.signup

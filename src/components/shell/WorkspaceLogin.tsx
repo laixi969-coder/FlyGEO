@@ -25,7 +25,7 @@ export function WorkspaceLogin({
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fields = new FormData(e.currentTarget);
-    if (!staff && String(fields.get("email")).trim().toLowerCase() === SUPER_ADMIN_EMAIL) {
+    if (!staff && String(fields.get("email")).trim().toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()) {
       setAdminEmail(true);
       setError("");
       return;
@@ -210,7 +210,7 @@ export function WorkspaceLogin({
                 autoComplete="username"
                 name="email"
                 onChange={(e) => {
-                  setAdminEmail(e.target.value.trim().toLowerCase() === SUPER_ADMIN_EMAIL);
+                  setAdminEmail(e.target.value.trim().toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase());
                   setError("");
                 }}
                 placeholder="name@company.com"

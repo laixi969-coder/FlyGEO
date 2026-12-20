@@ -44,7 +44,11 @@ async function handle(req: Request, ctx: Context) {
       }
       if (action === "state") return json({ customers: customers(), settings: settings() });
       if (action === "billing") return json(bills());
-      if (action === "usage") return json(usageSince(Number(new URL(req.url).searchParams.get("since") || 0)));
+      if (action === "usage") {
+        const since = Number(new URL(req.url).searchParams.get("since") || 0);
+        if (!Number.isSafeInteger(since) || since < 0) throw new BusinessError("起始时间无效。");
+        return json(usageSince(since));
+      }
     } else {
       const body = await payload(req, action === "migration" ? 128 * 1024 * 1024 : undefined);
       const expired = recheckSession(req, { role: "staff" });
@@ -58,8 +62,10 @@ async function handle(req: Request, ctx: Context) {
       if (action === "billing") return json(atomic(() => writeBills(body.rows, body.original)));
       if (action === "migration") return json(runMigration(body.source, body.commit === true));
       if (action === "password") {
+        if (typeof body.id !== "string" || !body.id) throw new BusinessError("账号编号无效。");
         if (body.id === "staff") {
-          if (!validPassword("staff", body.current || "")) throw new BusinessError("当前密码无效。", 403);
+          if (typeof body.current !== "string" || !validPassword("staff", body.current))
+            throw new BusinessError("当前密码无效。", 403);
         } else if (!customer(body.id)) throw new BusinessError("客户不存在。", 404);
         atomic(() => changePassword(body.id, body.password));
         return json({ ok: true });

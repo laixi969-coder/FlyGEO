@@ -24,14 +24,13 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
     [notes, setNotes] = useState(false),
     [conversations, setConversations] = useState(false);
   const [preview, setPreview] = useState(false);
+  const activeBrand = brands.find((b) => b.id === brandId);
   const raw = useMemo(
     () =>
-      makeClientReport(
-        brands.find((b) => b.id === brandId)!,
-        prompts,
-        probes,
-      ),
-    [brands, prompts, probes, brandId],
+      activeBrand
+        ? makeClientReport(activeBrand, prompts, probes)
+        : { brand: "", questions: [] },
+    [activeBrand, prompts, probes],
   );
   const options = { issuer, originals, notes, conversations: originals && conversations };
   const delivery = useMemo(() => forDelivery(raw, options), [raw, issuer, originals, notes, conversations]);

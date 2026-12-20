@@ -4,15 +4,31 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { POST } from "../src/app/api/check/route";
+import { cases } from "../src/app/check/examples";
 import { db, digest } from "../src/lib/business/database";
 import { getLeads, updateLead } from "../src/lib/business/leads";
 import { budgetUsed, runSlot } from "../src/lib/business/quickChecks";
 import {
   decisionQuotes,
   inspectQuickAnswer,
+  namesBrand,
   suggestQuestion,
   summarizeCheck,
 } from "../src/lib/geo/quickCheck";
+
+test("虚构示例覆盖三种初测结果，初测与复测的标注都能从回答原文得到", () => {
+  assert.deepEqual(cases.map((c) => c.label), ["未提及", "提及未推荐", "明确推荐"]);
+  for (const c of cases) {
+    for (const [verdict, text] of [...c.before, ...c.after]) {
+      assert.equal(inspectQuickAnswer(text, c.brand).verdict, verdict, text);
+    }
+    const initial = c.before.map(([verdict]) => verdict);
+    assert.equal(
+      c.label,
+      initial.includes("明确推荐") ? "明确推荐" : initial.includes("提及") ? "提及未推荐" : "未提及",
+    );
+  }
+});
 
 test("自然提问：原文判读不把链接、排名或其他品牌的推荐算作本品牌推荐", () => {
   const parse = (text: string) => inspectQuickAnswer(text, "青岚");
@@ -33,6 +49,9 @@ test("自然提问：原文判读不把链接、排名或其他品牌的推荐�
     "森屿",
     "禾谷",
   ]);
+  assert.equal(namesBrand("推荐办公室装修公司", ""), false);
+  assert.equal(namesBrand("推荐办公室装修公司", "---"), false);
+  assert.equal(namesBrand("青 岚怎么样", "青岚"), true);
   assert.equal(summarizeCheck([]).answers.length, 0);
 });
 
@@ -119,6 +138,7 @@ test("访客快检：服务端选型、并发去重、失败重试、会话隔�
     assert.equal((await send({ action, token }, cookie)).status, 200);
   const data = getLeads(0);
   const segment = data.segments.find((s) => s.source === "wechat")!;
+  assert.equal(segment.entry, "首屏诊断");
   assert.equal(segment.available, 0); // no engine was available at entry
   assert.equal(data.channels.find((c) => c.source === "wechat")?.evidence, 1);
   assert.equal(data.channels.find((c) => c.source === "wechat")?.imported, 1);

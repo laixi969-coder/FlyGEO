@@ -53,6 +53,10 @@ export default function OnboardPage() {
   }, []);
   async function save() {
     if (!draft || busy) return;
+    if (document.documentElement.dataset.view === "preview") {
+      setError("客户视角仅供只读查看，请切换至可写工作台后再加入题库。");
+      return;
+    }
     setBusy(true);
     const { brand, service, region, question, token, models, repeats } = draft;
     try {

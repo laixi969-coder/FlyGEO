@@ -202,3 +202,14 @@ test("customer worker leaves independent workspace reservations and deadlines al
     ["running", "pending", "pending", "pending"],
   );
 });
+
+test("self-signup customer downgraded to cn-free cannot run or resume hosted retests", async () => {
+  storeCustomer({ ...account, planId: "cn-entry" });
+  db().prepare("INSERT OR REPLACE INTO signups VALUES(?,?)").run(account.id, now);
+  const id = createPlan(owner, spec(), now);
+  storeCustomer({ ...account, planId: "cn-free" });
+  assert.equal(await runNext(now + 3 * DAY), false);
+  assert.equal(info().plans[0].state, "paused");
+  assert.throws(() => controlPlan(owner, id, "resume"), /托管复测需开通服务/);
+  db().prepare("DELETE FROM signups WHERE customer=?").run(account.id);
+});

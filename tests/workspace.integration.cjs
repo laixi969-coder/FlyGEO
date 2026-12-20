@@ -110,8 +110,12 @@ test("workspace authentication, report ownership and public tracking survive pro
   const outsider=await post(manage+"/activity",{id:fixed.id,event:"open"});
   const viewer=outsider.headers.get("set-cookie").split(";")[0];
   await post(manage+"/activity",{id:fixed.id,event:"open"},{cookie:viewer});
+  const malformed=await post(manage+"/activity",{id:fixed.id,event:"open"},{cookie:"flygeo-report-reader=invalid"});
+  const repaired=malformed.headers.get("set-cookie")?.split(";")[0];
+  assert.match(repaired || "",/^flygeo-report-reader=[0-9a-f]{48}$/);
+  await post(manage+"/activity",{id:fixed.id,event:"open"},{cookie:repaired});
   const lookup=async()=> (await (await request(manage+"?brand=acme",{headers:{...auth,cookie}})).json());
-  assert.equal((await lookup()).links.find(l=>l.id===fixed.id).opens,1);
+  assert.equal((await lookup()).links.find(l=>l.id===fixed.id).opens,2);
   assert.equal((await lookup()).report.revision,2);
   const shared=await create({...fixedBody,originals:true});
   assert.equal((await (await raw(shared.id)).json()).samples[0].answer,"合成回答");
@@ -122,6 +126,7 @@ test("workspace authentication, report ownership and public tracking survive pro
   assert.equal((await request("/client-report/"+shared.id)).status,404);
   assert.equal((await revoke(report.id)).status,200);
   assert.equal((await post(manage,{...payload,id:report.id,revision:2},{...auth,cookie})).status,409);
+  assert.equal((await post(manage,{...payload,revision:0},{...auth,cookie})).status,409);
   const next=await create({...fixedBody,mode:"live"});
   assert.notEqual(next.id,report.id);
   assert.equal((await raw(report.id)).status,404);

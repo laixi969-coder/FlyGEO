@@ -232,7 +232,7 @@
 .hero .wrap h1 span {
   color: #065d4e;
 }
-.hero .wrap p {
+.hero .wrap > p {
   font-size: 16px;
   margin: 14px 0 23px;
   color: #304842;
@@ -267,10 +267,6 @@
   color: var(--gray);
   line-height: 1.6;
 }
-.hero small {
-  display: block;
-  margin-top: 11px;
-}
 .link {
   display: inline-flex;
   gap: 8px;
@@ -294,6 +290,10 @@
 }
 .bar {
   border-bottom: 1px solid var(--rule);
+}
+.bar .tabs > span {
+  color: var(--gray);
+  font-size: 14px;
 }
 .bar small {
   font-size: 12px;
@@ -322,7 +322,12 @@
   line-height: 1.45;
   text-wrap: balance;
   letter-spacing: -0.035em;
-  margin: 12px 0 24px;
+  margin: 12px 0;
+}
+.sheet section > p {
+  color: var(--ink-soft);
+  line-height: 1.75;
+  text-wrap: pretty;
 }
 .result {
   margin: 18px 0 6px;
@@ -355,7 +360,13 @@
 }
 .follow h3 {
   font-size: 18px;
+  line-height: 1.55;
+  text-wrap: pretty;
   margin: 4px 0;
+}
+.follow > .row > div {
+  flex: 1 1 440px;
+  max-width: 38em;
 }
 .paths {
   border-top: 1px solid #142f2b30;
@@ -485,6 +496,32 @@
 
 .formPanel :is(input, textarea)::placeholder {
   color: var(--muted);
+}
+
+.hero .formPanel {
+  width: min(100%, 584px);
+  gap: 14px;
+  padding: 22px 24px 18px;
+  background: #fffefaf5;
+}
+.hero .formPanel h2 {
+  font-size: 19px;
+}
+.hero .formPanel label {
+  font-size: 14px;
+}
+.hero .fields input {
+  margin-top: 5px;
+  padding: 9px 12px;
+  font-size: 16px;
+  background: white;
+}
+.hero .primary {
+  width: 100%;
+}
+.hero small {
+  text-align: center;
+  margin-top: -4px;
 }
 
 .quote {
@@ -634,6 +671,10 @@
       linear-gradient(90deg, #f5f3eb 18%, #f5f3ebee 36%, transparent 80%),
       linear-gradient(#fff9, transparent 28%);
   }
+  .motionControl {
+    top: 200px;
+    bottom: auto;
+  }
   .sheet {
     gap: 5%;
   }
@@ -671,29 +712,43 @@
   .hero .wrap h1 {
     font-size: clamp(27px, 7.6vw, 38px);
   }
-  .hero .wrap p {
+  .hero .wrap > p {
     font-size: 14px;
     margin: 10px 0 18px;
   }
   .heroBackdrop {
     right: -114px;
     width: 620px;
+    height: 310px;
   }
   .heroBackdrop:after {
     background:
-      linear-gradient(90deg, #f5f3eb 17%, #f5f3ebdd 41%, transparent 74%),
-      linear-gradient(#fff9, transparent 35%, transparent 70%, #f5f3ebcf);
+      linear-gradient(90deg, #f5f3eb 17%, #f5f3ebdd 52%, transparent 78%),
+      linear-gradient(#fff9, transparent 35%, transparent 70%, #f5f3eb);
   }
   .hero small {
     font-size: 12px;
+  }
+  .hero .formPanel {
+    padding: 16px;
+    gap: 12px;
+  }
+  .hero .fields {
+    gap: 10px;
+  }
+  .hero .formPanel label {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 4em minmax(0, 1fr);
+    gap: 12px;
+  }
+  .hero .fields input {
+    margin-top: 0;
   }
   .primary {
     font-size: 14px;
     min-height: 44px;
     padding: 10px 15px;
-  }
-  .motionControl {
-    bottom: 56px;
   }
   .motionTrack {
     display: none;
@@ -707,6 +762,12 @@
   }
   .bar {
     gap: 5px;
+  }
+  .bar .tabs {
+    gap: clamp(10px, 3.5vw, 20px);
+  }
+  .bar .tabs > span {
+    font-size: 12px;
   }
   .bar small:before {
     display: none;

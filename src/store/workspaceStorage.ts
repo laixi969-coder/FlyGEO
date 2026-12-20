@@ -61,7 +61,11 @@ export function workspaceStorage<T extends Saved>(
   preview?: (value: StorageValue<T>) => StorageValue<T>,
 ): PersistStorage<T> {
   let database: Promise<IDBDatabase> | undefined;
-  const connect = (name: string) => (database ??= open(name));
+  const connect = (name: string) =>
+    (database ??= open(name).catch((error) => {
+      database = undefined;
+      throw error;
+    }));
   let previous = new Map<string, ProbeResult>();
   let lastList: ProbeResult[] | undefined;
   let writes = 0;

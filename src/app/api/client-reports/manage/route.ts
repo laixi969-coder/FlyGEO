@@ -49,6 +49,8 @@ const current = (manager: string) =>
   db()
     .prepare("SELECT * FROM report_links WHERE manager=? AND mode='live' AND revoked=0 AND expires>?")
     .get(manager, Date.now()) as LinkRow | undefined;
+const hasLiveHistory = (manager: string) =>
+  Boolean(db().prepare("SELECT 1 FROM report_links WHERE manager=? AND mode='live'").get(manager));
 function describe(row: LinkRow, last: { revision: number; date: string }) {
   const counts = db()
     .prepare(
@@ -170,7 +172,7 @@ export async function POST(req: NextRequest) {
     if (action === "create" && (row || old))
       return json({ error: "已有实时链接，修改授权前请先撤销。" }, 409);
     if (!row && !old) {
-      if (expected || id || (action === "sync" && getLink(manager))) throw new RevisionConflict();
+      if (expected || id || (action === "sync" && hasLiveHistory(manager))) throw new RevisionConflict();
       const fresh = randomBytes(24).toString("hex"),
         now = Date.now();
       atomic(() => {

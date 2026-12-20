@@ -20,7 +20,7 @@ export function originCheck(req: Request) {
     throw new BusinessError("请从当前应用提交。", 403);
 }
 export async function payload(req: Request, limit = 8 * 1024 * 1024) {
-  if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
+  if (req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json")
     throw new BusinessError("需要 JSON。", 415);
   return JSON.parse((await readBodyBytes(req, limit)).toString("utf8"));
 }
