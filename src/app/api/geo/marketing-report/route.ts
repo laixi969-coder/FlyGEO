@@ -1,4 +1,4 @@
-import { withReportAllowance } from "@/lib/business/entitlements";
+import { assertServerKeyBudget, withReportAllowance } from "@/lib/business/entitlements";
 import { BusinessError } from "@/lib/business/database";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
@@ -295,6 +295,9 @@ async function handlePost(req: Request, customerId?: string) {
     }
     if (body.evidence && !body.evidence.models?.length) {
       return NextResponse.json({ ok: false, error: "缺少真实模型回答" }, { status: 400 });
+    }
+    if (body.engine && isEngineLive(body.engine) && customerId && !body.engine.apiKey?.trim() && body.engine.id !== "ollama") {
+      assertServerKeyBudget(customerId, 1);
     }
     const report = await withReportAllowance(customerId, body.reportType, () => generateReport(body));
     return NextResponse.json({ ok: true, ...report });

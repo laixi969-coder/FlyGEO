@@ -2,8 +2,7 @@
 
 import { ArrowRight, Target } from "lucide-react";
 import { useState } from "react";
-import { SUPER_ADMIN_EMAIL } from "@/data/pricing";
-import { api } from "@/lib/business/client";
+import { api, ApiError } from "@/lib/business/client";
 import { OpticalSignalField } from "@/components/landing/OpticalSignalField";
 
 export function WorkspaceLogin({
@@ -19,17 +18,13 @@ export function WorkspaceLogin({
 }) {
   const [register, setRegister] = useState(false);
   const [adminEmail, setAdminEmail] = useState(false);
+  const [mfaRequired, setMfaRequired] = useState(false);
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fields = new FormData(e.currentTarget);
-    if (!staff && String(fields.get("email")).trim().toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()) {
-      setAdminEmail(true);
-      setError("");
-      return;
-    }
     setBusy(true);
     setError("");
     try {
@@ -39,11 +34,21 @@ export function WorkspaceLogin({
           companyName: fields.get("companyName"),
           email: fields.get("email"),
           password: fields.get("password"),
+          ...(staff && mfaRequired ? { totp: fields.get("totp") } : {}),
         },
       );
       if (!staff) localStorage.setItem("flygeo-account-change", String(Date.now()));
       location.replace(staff ? "/admin" : handoff ? "/onboard" : register ? "/new-brand" : "/");
     } catch (err) {
+      if (err instanceof ApiError && err.extra?.useOffice) {
+        setAdminEmail(true);
+        setError("");
+        setBusy(false);
+        return;
+      }
+      if (err instanceof ApiError && err.extra?.mfaRequired) {
+        setMfaRequired(true);
+      }
       setError(err instanceof Error ? err.message : "登录失败");
       setBusy(false);
     }
@@ -79,6 +84,20 @@ export function WorkspaceLogin({
               required
             />
           </label>
+          {mfaRequired && (
+            <label className="grid gap-1.5 text-sm font-medium text-[var(--ink-1)]">
+              双因素验证码或恢复码
+              <input
+                className="min-h-12 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3.5 font-mono text-[15px] text-[var(--ink-1)] outline-none transition-colors focus:border-[var(--accent)] focus:bg-[var(--bg)]"
+                type="text"
+                inputMode="text"
+                autoComplete="one-time-code"
+                name="totp"
+                placeholder="6 位动态码或恢复码"
+                required
+              />
+            </label>
+          )}
           {error && (
             <p
               role="alert"
@@ -209,8 +228,8 @@ export function WorkspaceLogin({
                 type="email"
                 autoComplete="username"
                 name="email"
-                onChange={(e) => {
-                  setAdminEmail(e.target.value.trim().toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase());
+                onChange={() => {
+                  setAdminEmail(false);
                   setError("");
                 }}
                 placeholder="name@company.com"

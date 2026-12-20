@@ -1,5 +1,14 @@
 import { NextResponse } from "next/server";
 import type { ProbeTarget } from "@/data/engines";
+import { ADMIN_WORKSPACE_ID } from "@/data/pricing";
+import { BusinessError } from "@/lib/business/database";
+import {
+  assertServerKeyBudget,
+  creditCostConfig,
+  customerPlan,
+  refundServerCredits,
+  reserveServerCredits,
+} from "@/lib/business/entitlements";
 import { analyzeProbeAnswer, callTextEngine, isEngineLive } from "@/lib/llm/adapter";
 import { buildEntityMatcher, computeProtocolHash } from "@/lib/geo/diagnostics";
 import { DEMO_BRAND_ID } from "@/lib/geo/measurements";
@@ -45,7 +54,10 @@ function buildDemoProbeAnswer(
   };
 }
 
-export async function handleProbe(req: Request) {
+export async function handleProbe(req: Request, customerId?: string) {
+  let reservedCredits = 0;
+  let serverCallsSucceeded = 0;
+  let perServerCallCost = 0;
   try {
     const body = (await req.json()) as ProbeRequestBody;
     const { brand, prompts, engines, samplesPerPrompt: rawSamples = 1 } = body;
@@ -65,6 +77,22 @@ export async function handleProbe(req: Request) {
     const jobCount = selectedPrompts.length * selectedEngines.length * samplesPerPrompt;
     if (jobCount > 2000) {
       return NextResponse.json({ error: "每轮最多处理 2000 个样本，请减少本轮的问句、引擎或抽样次数。" }, { status: 413 });
+    }
+    if (!simulate && customerId && customerId !== ADMIN_WORKSPACE_ID) {
+      const plan = customerPlan(customerId);
+      if (selectedEngines.length > plan.engineLimit) {
+        return NextResponse.json(
+          { error: `当前套餐最多同时探测 ${plan.engineLimit} 个引擎，请减少本轮引擎或升级套餐。` },
+          { status: 403 },
+        );
+      }
+      const serverEngineCount = selectedEngines.filter((e) => !e.apiKey?.trim() && e.id !== "ollama").length;
+      const serverCalls = selectedPrompts.length * serverEngineCount * samplesPerPrompt;
+      if (serverCalls > 0) {
+        assertServerKeyBudget(customerId, serverCalls);
+        perServerCallCost = creditCostConfig().probePerCall;
+        reservedCredits = reserveServerCredits(customerId, serverCalls * perServerCallCost);
+      }
     }
     const truncated = { promptsSkipped: 0, enginesSkipped: 0 };
 
@@ -111,6 +139,7 @@ export async function handleProbe(req: Request) {
                   if (!res.text.trim()) throw new Error("服务商未返回最终回答，本条未计入统计。");
 
                   const analysis = analyzeProbeAnswer(res.text, brand, res.citations);
+                  if (!eng.apiKey?.trim() && eng.id !== "ollama") serverCallsSucceeded++;
                   return {
                     ok: true,
                     result: {
@@ -218,7 +247,13 @@ export async function handleProbe(req: Request) {
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "多引擎探测执行异常" },
-      { status: 500 }
+      { status: err instanceof BusinessError ? err.status : 500 }
     );
+  } finally {
+    if (reservedCredits > 0) {
+      const used = serverCallsSucceeded * perServerCallCost;
+      const refund = Math.max(0, reservedCredits - used);
+      if (refund > 0) refundServerCredits(customerId, refund);
+    }
   }
 }

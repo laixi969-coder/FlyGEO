@@ -3,6 +3,7 @@ import { DEFAULT_TEXT_ENGINES } from "@/data/engines";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
 import { inspectQuickAnswer, namesBrand, type CheckAnswer, type CheckReport } from "@/lib/geo/quickCheck";
 import { safeLink } from "@/lib/geo/sourceLinks";
+import { logEvent } from "@/lib/server/logger";
 import { atomic, BusinessError, db, digest } from "./database";
 
 export const day = 86400000;
@@ -186,8 +187,9 @@ export async function runSlot(
               : "检索状态未核验",
         sources: res.citations.filter((url) => url.length <= 1024 && safeLink(url)).slice(0, 8),
       };
-  } catch {
-    /* Provider errors may contain private upstream details. */
+  } catch (err) {
+    /* Provider errors may contain private upstream details; log redacted error server-side only. */
+    logEvent("warn", "quick_check.slot_failed", { engineId: engine.id, error: err });
   }
   return atomic(() => {
     const current = visitFor(id, visitor);

@@ -8,9 +8,12 @@ import type {
 
 // Customer IDs are restricted to letters, digits, "-" and "_".
 export const ADMIN_WORKSPACE_ID = "@admin";
-export const SUPER_ADMIN_EMAIL = "66445039@qq.com";
+// Client-safe placeholder for local demo fixtures. Real production staff identity
+// is resolved exclusively on the server via src/lib/business/adminIdentity.ts.
+export const SUPER_ADMIN_EMAIL = "admin@flygeo.local";
 
-export function isCustomerAccount(account: Pick<AdminTenantRecord, "email">) {
+export function isCustomerAccount(account: Pick<AdminTenantRecord, "email"> & { id?: string }) {
+  if (account.id === "usr-admin" || account.id === ADMIN_WORKSPACE_ID) return false;
   return account.email.trim().toLowerCase() !== SUPER_ADMIN_EMAIL.toLowerCase();
 }
 

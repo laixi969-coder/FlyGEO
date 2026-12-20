@@ -18,6 +18,7 @@ import {
 import { book } from "@/lib/business/leads";
 import { withUsageReceipt } from "@/lib/server/usageReceipt";
 import { BodyTooLarge } from "@/lib/server/boundedBody";
+import { rateLimitByIp } from "@/lib/server/rateLimit";
 
 export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
@@ -29,6 +30,7 @@ export async function POST(req: Request) {
     const credential = cookie ?? randomBytes(32).toString("hex");
     const visitor = digest(credential);
     if (body.action === "visit") {
+      rateLimitByIp(req, "quick-check-visit", 30, 60_000, "访问过于频繁，请一分钟后重试。");
       const engines = dailyLimit() > budgetUsed() ? checkEngines().map((e) => e.shortName) : [];
       const token = createVisit(visitor, body.source, {
         entry: body.entry,
@@ -61,6 +63,7 @@ export async function POST(req: Request) {
     }
     const id = digest(field(body.token, 64, "检测编号", 64));
     if (body.action === "answer") {
+      rateLimitByIp(req, "quick-check-answer-ip", 12, 86_400_000, "当前网络今天已达到免费实测上限，请明天再试或预约人工解读。");
       const target = field(body.target, 36, "模型");
       const result = await withUsageReceipt(req, async () =>
         json({ slot: await runSlot(id, visitor, target, body.retry === true) }),

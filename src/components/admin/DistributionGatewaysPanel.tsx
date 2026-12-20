@@ -45,6 +45,8 @@ const AUTH_LABELS: Record<GatewayAuthMode, string> = {
   none: "无额外鉴权（URL自带凭证）",
 };
 
+const MASKED_SECRET = "__FLYGEO_REDACTED__";
+
 const CHANNEL_TYPES: Array<MediaChannel["channelType"]> = ["新闻媒体", "自媒体", "海外媒体"];
 
 export function DistributionGatewaysPanel({
@@ -512,11 +514,15 @@ export function DistributionGatewaysPanel({
                         </div>
                         <input
                           type={secretVisible || gw.preset === "wordpress" ? "text" : "password"}
-                          value={gw.apiKey || ""}
+                          value={gw.apiKey === MASKED_SECRET ? "" : gw.apiKey || ""}
                           onChange={(e) =>
                             updateDistributionGateway(gw.id, { apiKey: e.target.value })
                           }
-                          placeholder={meta.apiKeyPlaceholder}
+                          placeholder={
+                            gw.apiKey === MASKED_SECRET
+                              ? "已加密保存（输入新密钥可替换）"
+                              : meta.apiKeyPlaceholder
+                          }
                           className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
                         />
                       </label>
@@ -530,11 +536,15 @@ export function DistributionGatewaysPanel({
                           </span>
                           <input
                             type={secretVisible ? "text" : "password"}
-                            value={gw.apiSecret || ""}
+                            value={gw.apiSecret === MASKED_SECRET ? "" : gw.apiSecret || ""}
                             onChange={(e) =>
                               updateDistributionGateway(gw.id, { apiSecret: e.target.value })
                             }
-                            placeholder={meta.apiSecretPlaceholder || "选填密钥"}
+                            placeholder={
+                              gw.apiSecret === MASKED_SECRET
+                                ? "已加密保存（输入新密钥可替换）"
+                                : meta.apiSecretPlaceholder || "选填密钥"
+                            }
                             className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
                           />
                         </label>
@@ -612,13 +622,17 @@ export function DistributionGatewaysPanel({
                           自定义附加请求头 JSON（可选）
                         </span>
                         <input
-                          value={gw.extraHeadersJson || ""}
+                          value={gw.extraHeadersJson === MASKED_SECRET ? "" : gw.extraHeadersJson || ""}
                           onChange={(e) =>
                             updateDistributionGateway(gw.id, {
                               extraHeadersJson: e.target.value,
                             })
                           }
-                          placeholder='例：{"X-Tenant-Id": "flygeo-01"}'
+                          placeholder={
+                            gw.extraHeadersJson === MASKED_SECRET
+                              ? "已加密保存（输入新 JSON 可替换）"
+                              : '例：{"X-Tenant-Id": "flygeo-01"}'
+                          }
                           className="h-8 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 font-mono text-[11px] text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
                         />
                       </label>

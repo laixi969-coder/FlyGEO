@@ -1,5 +1,15 @@
 // Cookies are shared across tabs. Bind work from this page to its original account
 // even if another tab signs in before the storage event arrives.
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public extra?: Record<string, unknown>,
+  ) {
+    super(message);
+  }
+}
+
 export async function productFetch(url: string, init?: RequestInit) {
   const customer = typeof document !== "undefined" && document.documentElement.dataset.customer;
   if (!customer || customer === "staff") return fetch(url, init);
@@ -32,6 +42,6 @@ export async function api<T>(url: string, body?: unknown): Promise<T> {
   );
   const result = await response.json();
   if (response.status === 401 && !url.endsWith("/login")) location.replace("/login");
-  if (!response.ok) throw new Error(result.error || "操作失败，请重试。");
+  if (!response.ok) throw new ApiError(result.error || "操作失败，请重试。", response.status, result);
   return result;
 }

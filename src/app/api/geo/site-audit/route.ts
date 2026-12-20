@@ -1,3 +1,5 @@
+import { BusinessError } from "@/lib/business/database";
+import { consumeSiteAuditQuota } from "@/lib/business/entitlements";
 import { scriptSafeJson } from "@/lib/geo/exportText";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
@@ -310,7 +312,7 @@ function buildAuditDiff(
   return diffs;
 }
 
-async function handlePost(req: Request) {
+async function handlePost(req: Request, customerId?: string) {
   try {
     const body = (await req.json()) as SiteAuditReq;
     const { brand, url: rawUrl, previousReport } = body;
@@ -396,6 +398,7 @@ async function handlePost(req: Request) {
 
     const normalized = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
     const parsed = publicUrl(normalized);
+    if (customerId) consumeSiteAuditQuota(customerId);
     const origin = parsed.origin;
     const headers = { "User-Agent": "FlyGEO-SiteAuditor/2.1 (+https://localhost)" };
 
@@ -668,7 +671,7 @@ async function handlePost(req: Request) {
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "官网 AI 体检失败" },
-      { status: err instanceof DestinationError ? 400 : 500 }
+      { status: err instanceof BusinessError ? err.status : err instanceof DestinationError ? 400 : 500 }
     );
   }
 }

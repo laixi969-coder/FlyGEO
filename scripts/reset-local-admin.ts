@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { SUPER_ADMIN_EMAIL } from "@/data/pricing";
+import { staffEmail } from "@/lib/business/adminIdentity";
 import { atomic, changePassword, db, digest, validPassword } from "@/lib/business/database";
 
 // This utility runs on the database owner's Mac. No reset route is exposed over HTTP.
@@ -36,7 +36,8 @@ function dialog(message: string, button: string, hidden = true): string | null {
 }
 
 function reset() {
-  const prompt = `为 ${SUPER_ADMIN_EMAIL} 设置新密码（12 至 256 位）。保存后所有管理员会话将退出。`;
+  const email = staffEmail();
+  const prompt = `为 ${email} 设置新密码（12 至 256 位）。保存后所有管理员会话将退出。`;
   let message = prompt;
   while (true) {
     const password = dialog(message, "下一步");
@@ -45,7 +46,7 @@ function reset() {
       message = "密码长度不符合要求。\n" + prompt;
       continue;
     }
-    const confirm = dialog(`请再次输入 ${SUPER_ADMIN_EMAIL} 的新密码。`, "保存密码");
+    const confirm = dialog(`请再次输入 ${email} 的新密码。`, "保存密码");
     if (confirm === null) return;
     if (password !== confirm) {
       message = "两次输入不一致，请重新设置。\n" + prompt;

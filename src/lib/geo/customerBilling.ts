@@ -13,9 +13,19 @@ export interface BillingEntry {
   note: string;
 }
 
-export function calendarDate(time = Date.now()) {
-  const d = new Date(time);
-  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+export function calendarDate(time = Date.now(), timeZone?: string) {
+  const tz =
+    timeZone ||
+    (typeof process !== "undefined" && process.env?.FLYGEO_BUSINESS_TZ) ||
+    "Asia/Shanghai";
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(time));
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
 export const billingKey = (r: BillingEntry) => JSON.stringify([r.tenantId, r.kind, r.reference, r.kind === "renewal" ? r.date : ""]);

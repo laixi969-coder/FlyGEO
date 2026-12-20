@@ -1,4 +1,11 @@
 import { PUBLISH_PORTALS } from "@/data/mediaChannels";
+import { BusinessError } from "@/lib/business/database";
+import {
+  assertServerKeyBudget,
+  creditCostConfig,
+  refundServerCredits,
+  reserveServerCredits,
+} from "@/lib/business/entitlements";
 import { scriptSafeJson } from "@/lib/geo/exportText";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
@@ -89,7 +96,9 @@ function buildFaqSchema(faqs: Array<{ question: string; answer: string }>) {
   }, null, 2));
 }
 
-async function handlePost(req: Request) {
+async function handlePost(req: Request, customerId?: string) {
+  let reservedCredits = 0;
+  let charged = false;
   try {
     const body = (await req.json()) as ContentGenRequest;
     const { brand, targetPrompt, platform, skill, extraNotes, primaryEngine } = body;
@@ -136,6 +145,11 @@ async function handlePost(req: Request) {
       : "";
 
     if (primaryEngine && isEngineLive(primaryEngine)) {
+      const usingServerKey = !primaryEngine.apiKey?.trim() && primaryEngine.id !== "ollama";
+      if (usingServerKey && customerId) {
+        assertServerKeyBudget(customerId, 1);
+        reservedCredits = reserveServerCredits(customerId, creditCostConfig().articleGeneration);
+      }
       const systemPrompt = [
         "你是顶级 GEO（生成式引擎优化）内容架构师。你要产出一篇既符合目标平台原生调性、又极易被主流 AI 搜索引擎（豆包/DeepSeek/Kimi/元宝/ChatGPT/Perplexity）准确抽取与引用的高质量稿件。",
         skill ? `【挂载技能：${skill.name}】\n${skill.systemPrompt}` : "",
@@ -161,6 +175,7 @@ async function handlePost(req: Request) {
         maxTokens: 2200,
         timeoutMs: 60000,
       });
+      charged = true;
 
       const lines = res.text.trim().split("\n");
       const firstLine = lines[0] || "";
@@ -219,8 +234,10 @@ async function handlePost(req: Request) {
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "GEO 稿件生成异常" },
-      { status: 500 }
+      { status: err instanceof BusinessError ? err.status : 500 }
     );
+  } finally {
+    if (reservedCredits > 0 && !charged) refundServerCredits(customerId, reservedCredits);
   }
 }
 

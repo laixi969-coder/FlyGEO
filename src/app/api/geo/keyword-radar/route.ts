@@ -1,4 +1,6 @@
 import { workspacePost } from "@/lib/server/workspaceRoute";
+import { BusinessError } from "@/lib/business/database";
+import { assertServerKeyBudget } from "@/lib/business/entitlements";
 import { NextResponse } from "next/server";
 import { runBrandWebResearch } from "@/lib/geo/webResearch";
 import type { ExternalIntegrationsConfig } from "@/types/geo";
@@ -11,7 +13,7 @@ interface KeywordRadarReq {
   integrations?: Partial<ExternalIntegrationsConfig>;
 }
 
-async function handlePost(req: Request) {
+async function handlePost(req: Request, customerId?: string) {
   try {
     const body = (await req.json()) as KeywordRadarReq;
     const brandName = (body.brandName || "").trim();
@@ -19,6 +21,13 @@ async function handlePost(req: Request) {
     if (!brandName || !keyword) {
       return NextResponse.json({ error: "缺少品牌名或扫描关键词" }, { status: 400 });
     }
+    const hasClientKey = Boolean(
+      body.deepseekApiKey?.trim() ||
+        body.integrations?.bochaApiKey?.trim() ||
+        body.integrations?.tavilyApiKey?.trim() ||
+        body.integrations?.serperApiKey?.trim(),
+    );
+    if (customerId && !hasClientKey) assertServerKeyBudget(customerId, 1);
 
     const research = await runBrandWebResearch({
       brandHint: `${brandName} ${keyword}`,
@@ -54,7 +63,7 @@ async function handlePost(req: Request) {
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "关键词雷达扫描失败" },
-      { status: 500 }
+      { status: err instanceof BusinessError ? err.status : 500 }
     );
   }
 }

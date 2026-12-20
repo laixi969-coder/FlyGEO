@@ -1,8 +1,9 @@
 import { workspacePost } from "@/lib/server/workspaceRoute";
-import { customerPlan } from "@/lib/business/entitlements";
+import { assertServerKeyBudget, customerPlan } from "@/lib/business/entitlements";
 import { BusinessError } from "@/lib/business/database";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
+import { UNTRUSTED_DATA_POLICY, wrapUntrusted } from "@/lib/llm/promptGuard";
 import type {
   BrandProfile,
   CommentAnalysisItem,
@@ -229,11 +230,12 @@ async function handlePost(req: Request, customerId?: string) {
     let summary = "";
 
     if (engine && isEngineLive(engine)) {
+      if (customerId && !engine.apiKey?.trim() && engine.id !== "ollama") assertServerKeyBudget(customerId, 1);
       try {
         const prompt =
           cleanedRaw.length > 0
             ? `请对以下针对品牌「${brand.name}」在「${reputationItem.platform}」热帖《${reputationItem.title}》下的 ${cleanedRaw.length} 条真实评论逐条做 GEO 舆情与 AI 引用风险分析：
-${cleanedRaw.map((c, i) => `${i + 1}. ${c}`).join("\n")}
+${wrapUntrusted("第三方社媒评论", cleanedRaw.map((c, i) => `${i + 1}. ${c}`).join("\n"), 6000)}
 
 严格返回 JSON：
 {
@@ -268,7 +270,7 @@ ${cleanedRaw.map((c, i) => `${i + 1}. ${c}`).join("\n")}
 
         const res = await callTextEngine({
           engine,
-          systemPrompt: "你是资深社媒舆情与 GEO 风控专家，只输出合法 JSON。",
+          systemPrompt: `你是资深社媒舆情与 GEO 风控专家，只输出合法 JSON。\n${UNTRUSTED_DATA_POLICY}`,
           userPrompt: prompt,
           temperature: 0.5,
           maxTokens: 2400,

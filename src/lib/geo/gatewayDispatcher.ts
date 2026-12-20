@@ -31,6 +31,7 @@ export interface GatewayDispatchResult {
   externalOrderId?: string;
   message: string;
   httpStatus?: number;
+  attempts?: number;
 }
 
 function base64Url(input: Buffer | string): string {
@@ -207,7 +208,7 @@ function buildTextSummary(
   };
 }
 
-export async function dispatchToGateway(params: {
+async function dispatchOnce(params: {
   gateway: DistributionGateway;
   kind: "media" | "creator" | "test";
   mediaPayload?: MediaDispatchPayload;
@@ -751,4 +752,30 @@ export async function dispatchToGateway(params: {
       message: `网关「${gateway.name}」调用失败：${err instanceof Error ? err.message : "网络异常"}`,
     };
   }
+}
+
+export async function dispatchToGateway(params: {
+  gateway: DistributionGateway;
+  kind: "media" | "creator" | "test";
+  mediaPayload?: MediaDispatchPayload;
+  creatorPayload?: CreatorDispatchPayload;
+  maxRetries?: number;
+}): Promise<GatewayDispatchResult> {
+  const maxRetries = params.kind === "test" ? 0 : Math.min(3, Math.max(0, params.maxRetries ?? 2));
+  let attempt = 0;
+  let lastResult!: GatewayDispatchResult;
+  while (attempt <= maxRetries) {
+    attempt++;
+    lastResult = await dispatchOnce(params);
+    if (lastResult.ok) return { ...lastResult, attempts: attempt };
+    // Never retry deterministic 4xx client/auth errors (except 429 rate limit).
+    const status = lastResult.httpStatus;
+    const retryable = status === undefined || status === 429 || status >= 500;
+    if (!retryable || attempt > maxRetries) {
+      return { ...lastResult, attempts: attempt };
+    }
+    const backoffMs = Math.min(2000, 250 * 2 ** (attempt - 1));
+    await new Promise((resolve) => setTimeout(resolve, backoffMs));
+  }
+  return { ...lastResult, attempts: attempt };
 }

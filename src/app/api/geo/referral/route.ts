@@ -1,42 +1,65 @@
 import { viewToken } from "@/lib/business/workspaceView";
 import { productAccess } from "@/lib/business/access";
-import { digest } from "@/lib/business/database";
-import { readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { atomic, db, digest } from "@/lib/business/database";
 import { randomUUID } from "node:crypto";
-import { lock } from "proper-lockfile";
 import { classifyReferral } from "@/lib/geo/referrals";
 import { workspaceGet } from "@/lib/server/workspaceRoute";
 import { BodyTooLarge, readBodyBytes } from "@/lib/server/boundedBody";
-import path from "node:path";
+import { enforceRateLimit, rateLimitByIp } from "@/lib/server/rateLimit";
+import { logEvent } from "@/lib/server/logger";
+import { BusinessError } from "@/lib/business/database";
 import { NextResponse } from "next/server";
 import type { AiReferralEvent } from "@/types/geo";
 
-const STORE_FILE = process.env.FLYGEO_REFERRAL_FILE || path.join(process.cwd(), ".flygeo-referrals.json");
-const MAX_EVENTS = 5000;
-
+const MAX_EVENTS_PER_BRAND = 2000;
 const validBrand = (id: unknown): id is string => typeof id === "string" && /^[\w-]{1,180}$/.test(id);
 
-async function readEvents(): Promise<AiReferralEvent[]> {
-  try {
-    const events = JSON.parse(await readFile(STORE_FILE, "utf8"));
-    if (!Array.isArray(events)) throw new Error("引流数据格式无效");
-    return events;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
+function readBrandEvents(brandId: string): AiReferralEvent[] {
+  return db()
+    .prepare(
+      `SELECT id, brand_id AS brandId, source_engine AS sourceEngine, referrer_domain AS referrerDomain,
+        landing_path AS landingPath, visitor_hash AS visitorHash, created_at AS createdAt
+      FROM referral_events WHERE brand_id=? ORDER BY at DESC LIMIT ?`,
+    )
+    .all(brandId, MAX_EVENTS_PER_BRAND)
+    .map((r) => ({
+      id: String(r.id),
+      brandId: String(r.brandId),
+      sourceEngine: String(r.sourceEngine),
+      referrerDomain: String(r.referrerDomain),
+      landingPath: String(r.landingPath),
+      ...(r.visitorHash ? { visitorHash: String(r.visitorHash) } : {}),
+      createdAt: String(r.createdAt),
+    }));
 }
 
-async function recordEvent(event: AiReferralEvent) {
-  const release = await lock(STORE_FILE, { realpath: false, retries: { retries: 5, minTimeout: 15, randomize: true } });
-  const temp = STORE_FILE + "." + randomUUID() + ".tmp";
-  try {
-    const events = await readEvents();
-    await writeFile(temp, JSON.stringify([event, ...events.slice(0, MAX_EVENTS - 1)]), { flag: "wx", mode: 0o600 });
-    await rename(temp, STORE_FILE);
-  } finally {
-    try { await unlink(temp).catch(() => undefined); } finally { await release(); }
-  }
+function recordEvent(event: AiReferralEvent, at: number) {
+  atomic(() => {
+    const sql = db();
+    sql
+      .prepare(
+        `INSERT INTO referral_events(id, brand_id, source_engine, referrer_domain, landing_path, visitor_hash, created_at, at)
+        VALUES(?,?,?,?,?,?,?,?)`,
+      )
+      .run(
+        event.id,
+        event.brandId,
+        event.sourceEngine,
+        event.referrerDomain,
+        event.landingPath,
+        event.visitorHash ?? null,
+        event.createdAt,
+        at,
+      );
+    // Prune ONLY this brand's oldest rows so one tenant/attacker can never evict another tenant's events.
+    sql
+      .prepare(
+        `DELETE FROM referral_events WHERE brand_id=? AND id NOT IN (
+          SELECT id FROM referral_events WHERE brand_id=? ORDER BY at DESC LIMIT ?
+        )`,
+      )
+      .run(event.brandId, event.brandId, MAX_EVENTS_PER_BRAND);
+  });
 }
 
 const CORS_HEADERS = {
@@ -54,7 +77,7 @@ async function getStats(req: Request, customerId?: string) {
   const brandId = (searchParams.get("brandId") || "").trim();
   if (!validBrand(brandId)) return NextResponse.json({ error: "请提供有效的品牌编号" }, { status: 400 });
   const trackingId = customerId ? digest(JSON.stringify([customerId, brandId])) : brandId;
-  const filtered = (await readEvents()).filter(event => event.brandId === trackingId).map(e=>({...e,brandId}));
+  const filtered = readBrandEvents(trackingId).map((e) => ({ ...e, brandId }));
 
   const byEngineMap = new Map<string, number>();
   const byLandingMap = new Map<string, number>();
@@ -66,7 +89,8 @@ async function getStats(req: Request, customerId?: string) {
   return NextResponse.json(
     {
       ok: true,
-      trackingId, total: filtered.length,
+      trackingId,
+      total: filtered.length,
       events: filtered.slice(0, 120),
       byEngine: [...byEngineMap.entries()]
         .map(([engine, count]) => ({ engine, count }))
@@ -76,7 +100,7 @@ async function getStats(req: Request, customerId?: string) {
         .sort((a, b) => b.count - a.count)
         .slice(0, 15),
     },
-    { headers: { "Cache-Control": "private, no-store" } }
+    { headers: { "Cache-Control": "private, no-store" } },
   );
 }
 
@@ -88,6 +112,7 @@ export async function POST(req: Request) {
     if (session instanceof Response) return session;
   }
   try {
+    rateLimitByIp(req, "referral-post-ip", 60, 60_000, "上报请求过于频繁，请稍后再试");
     const raw = (await readBodyBytes(req, 16 * 1024)).toString("utf8");
     const body = (raw ? JSON.parse(raw) : {}) as {
       brandId?: string;
@@ -99,10 +124,22 @@ export async function POST(req: Request) {
     };
 
     const brandId = body?.brandId;
-    if (!validBrand(brandId) || [body.referrer, body.source, body.landingPath, body.url, body.visitorHash]
-        .some(value => value != null && typeof value !== "string")) {
+    if (
+      !validBrand(brandId) ||
+      [body.referrer, body.source, body.landingPath, body.url, body.visitorHash].some(
+        (value) => value != null && typeof value !== "string",
+      )
+    ) {
       return NextResponse.json({ ok: false, error: "上报字段或品牌编号无效" }, { status: 400, headers: CORS_HEADERS });
     }
+    enforceRateLimit({
+      scope: "referral-post-brand",
+      key: brandId,
+      limit: 300,
+      windowMs: 60_000,
+      message: "该品牌上报频率超限",
+    });
+
     let landingPath = (body.landingPath || "").trim();
     if (!landingPath && body.url) {
       try {
@@ -113,11 +150,8 @@ export async function POST(req: Request) {
     }
     landingPath = (landingPath.split(/[?#]/, 1)[0] || "/").slice(0, 200);
 
-    const { sourceEngine, referrerDomain } = classifyReferral(
-      body.referrer || "",
-      body.source
-    );
-
+    const { sourceEngine, referrerDomain } = classifyReferral(body.referrer || "", body.source);
+    const now = Date.now();
     const event: AiReferralEvent = {
       id: "ref-" + randomUUID(),
       brandId,
@@ -125,17 +159,33 @@ export async function POST(req: Request) {
       referrerDomain,
       landingPath,
       visitorHash: body.visitorHash?.slice(0, 48),
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(now).toISOString(),
     };
 
-    try { await recordEvent(event); }
-    catch { return NextResponse.json({ ok: false, error: "引流记录未保存，请稍后重试" }, { status: 503, headers: CORS_HEADERS }); }
+    try {
+      recordEvent(event, now);
+    } catch (err) {
+      logEvent("error", "referral.persist_failed", { error: err });
+      return NextResponse.json({ ok: false, error: "引流记录未保存，请稍后重试" }, { status: 503, headers: CORS_HEADERS });
+    }
 
     return NextResponse.json({ ok: true, event }, { headers: CORS_HEADERS });
   } catch (err) {
+    if (err instanceof BusinessError && err.status === 429) {
+      return NextResponse.json(
+        { ok: false, error: err.message },
+        {
+          status: 429,
+          headers: {
+            ...CORS_HEADERS,
+            ...(typeof err.extra?.retryAfter === "number" ? { "Retry-After": String(err.extra.retryAfter) } : {}),
+          },
+        },
+      );
+    }
     return NextResponse.json(
       { ok: false, error: err instanceof BodyTooLarge ? err.message : "无效的上报请求" },
-      { status: err instanceof BodyTooLarge ? 413 : 400, headers: CORS_HEADERS }
+      { status: err instanceof BodyTooLarge ? 413 : 400, headers: CORS_HEADERS },
     );
   }
 }

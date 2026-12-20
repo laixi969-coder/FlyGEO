@@ -7,6 +7,8 @@ import type { RetestSnapshot, RetestResult } from "@/lib/geo/retests";
 import type { ProbeResult } from "@/types/geo";
 import { workspaceUsageOwner, withUsageReceipt } from "./usageReceipt";
 import { handleProbe } from "./probe";
+import { logEvent } from "./logger";
+import { pruneExpiredReports } from "@/lib/business/reportRetention";
 
 // A reservation is durable before dispatch. An interrupted upstream request may
 // already have cost money. Never retry this slot automatically.
@@ -133,7 +135,8 @@ export async function runNext(now = Date.now()) {
       state = results.length === count ? "success" : "partial";
       message = results.length + "/" + count + " 条回答";
     }
-  } catch {
+  } catch (err) {
+    logEvent("error", "retest.execution_failed", { plan: id, day, owner, error: err });
     state = "unknown";
     message = "执行异常，调用可能已计费，请核对回执";
   }
@@ -160,7 +163,7 @@ export async function runNext(now = Date.now()) {
   return true;
 }
 
-const runtime = globalThis as typeof globalThis & { flygeoRetestWorker?: boolean };
+const runtime = globalThis as typeof globalThis & { flygeoRetestWorker?: boolean; flygeoLastPrune?: number };
 export function startRetestWorker() {
   if (runtime.flygeoRetestWorker || !schedulerEnabled()) return;
   runtime.flygeoRetestWorker = true;
@@ -168,8 +171,14 @@ export function startRetestWorker() {
     let delay = 30000;
     try {
       if (await runNext()) delay = 250;
-    } catch {
-      console.error("[FlyGEO] 自动复测调度异常，请检查业务数据库与持久卷。");
+      const now = Date.now();
+      if (!runtime.flygeoLastPrune || now - runtime.flygeoLastPrune > 6 * 3600_000) {
+        runtime.flygeoLastPrune = now;
+        const removed = await pruneExpiredReports(30, now);
+        if (removed > 0) logEvent("info", "reports.pruned_expired", { removed });
+      }
+    } catch (err) {
+      logEvent("error", "retest.worker_tick_failed", { error: err });
     }
     setTimeout(tick, delay).unref();
   };

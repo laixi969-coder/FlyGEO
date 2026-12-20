@@ -1,8 +1,11 @@
 import { productAccess, recheckSession } from "@/lib/business/access";
+import { BusinessError, clientIpHash } from "@/lib/business/database";
 import { personalKeysOnly } from "../business/entitlements";
 import { ownKeysOnly, workspaceUsageOwner, withUsageReceipt } from "./usageReceipt";
 import { BodyTooLarge, readBodyBytes } from "./boundedBody";
 import { requestError } from "./workspaceAccess";
+import { enforceRateLimit } from "./rateLimit";
+import { logEvent } from "./logger";
 
 const uploadRequestLimit = 9 * 1024 * 1024; // 8 MiB file plus multipart fields
 type Route = (req: Request) => Promise<Response>;
@@ -32,6 +35,15 @@ export function workspaceGet(handler: Handler): Route {
       session.headers.set("Cache-Control", "private, no-store");
       return session;
     }
+    try {
+      const actorKey = session.customerId ?? `${session.role}:${clientIpHash(req)}`;
+      enforceRateLimit({ scope: "geo-get", key: actorKey, limit: 120, windowMs: 60_000 });
+    } catch (error) {
+      if (error instanceof BusinessError) {
+        const retryAfter = typeof error.extra?.retryAfter === "number" ? { "Retry-After": String(error.extra.retryAfter) } : undefined;
+        return requestError(error.message, error.status, retryAfter);
+      }
+    }
     const personal = personalKeysOnly(session.customerId);
     const blocked = hostedOnlyError(req, personal);
     if (blocked) {
@@ -48,6 +60,15 @@ export function workspacePost(handler: Handler, options?: { upload: true }): Rou
   return async (req) => {
     const session = productAccess(req);
     if (session instanceof Response) return session;
+    try {
+      const actorKey = session.customerId ?? `${session.role}:${clientIpHash(req)}`;
+      enforceRateLimit({ scope: "geo-post", key: actorKey, limit: 60, windowMs: 60_000 });
+    } catch (error) {
+      if (error instanceof BusinessError) {
+        const retryAfter = typeof error.extra?.retryAfter === "number" ? { "Retry-After": String(error.extra.retryAfter) } : undefined;
+        return requestError(error.message, error.status, retryAfter);
+      }
+    }
     const type = req.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
     if (type !== "application/json" && !(options?.upload && type === "multipart/form-data")) {
       return requestError("请求格式无效。", 415);
@@ -74,6 +95,11 @@ export function workspacePost(handler: Handler, options?: { upload: true }): Rou
       return response;
     } catch (error) {
       if (error instanceof BodyTooLarge) return requestError(error.message, 413);
+      if (error instanceof BusinessError) {
+        const retryAfter = typeof error.extra?.retryAfter === "number" ? { "Retry-After": String(error.extra.retryAfter) } : undefined;
+        return requestError(error.message, error.status, retryAfter);
+      }
+      logEvent("error", "workspace.post_failed", { path: new URL(req.url).pathname, error });
       return requestError("请求处理或用量保存失败。", 503);
     }
   };

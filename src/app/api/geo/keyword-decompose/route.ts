@@ -1,9 +1,12 @@
 import { InvalidOfficeFile, maxUploadBytes, officeTextArchive, readOfficeSheets } from "@/lib/server/officeUpload";
+import { BusinessError } from "@/lib/business/database";
+import { assertServerKeyBudget } from "@/lib/business/entitlements";
 import { BodyTooLarge } from "@/lib/server/boundedBody";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import mammoth from "mammoth";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
+import { UNTRUSTED_DATA_POLICY, wrapUntrusted } from "@/lib/llm/promptGuard";
 import {
   decodeBufferSmart,
   decomposeKeywordsRuleBased,
@@ -226,6 +229,7 @@ async function refineWithAi(params: {
 
   const systemPrompt = `你是 FlyGEO 资深关键词架构师与 GEO（生成式引擎优化）场景问法拆解专家。
 你的任务是将用户导入的原始关键词表格（如 5118 长尾词/需求图谱/下拉词）或非结构化行业/产品文档，梳理、去噪、聚类并分解为可直接用于 AI 搜索引擎探测的 FlyGEO 结构化资产。
+${UNTRUSTED_DATA_POLICY}
 
 严格要求：
 1. 归属区明确：当前归属类型为 ${scopeType}（brand=品牌区, category=产品品类区, product=具体产品区, industry=行业与竞品区），归属名称为「${scopeName}」。
@@ -252,14 +256,14 @@ async function refineWithAi(params: {
   };
 
   const userPrompt = isDocHeavy
-    ? `品牌与归属区上下文：${JSON.stringify(brandContext)}\n\n请从以下原始文档中提炼并拆解出 12 到 35 条高价值、去重、覆盖不同意图（品类推荐/场景痛点/对比评测/口碑避坑）的 FlyGEO 关键词与场景问法：\n\n${plainDocumentText.slice(0, 6000)}`
-    : `品牌与归属区上下文：${JSON.stringify(brandContext)}\n\n以下是初步解析出的 ${sampleForAi.length} 条关键词（含已有搜索量），请对它们进行深度核心词聚类、长尾梳理，并将生硬搜索词改写为自然的 AI 场景问法（保留全部高价值词条，去除明显垃圾词）：\n${JSON.stringify(
+    ? `品牌与归属区上下文：${JSON.stringify(brandContext)}\n\n请从以下原始文档中提炼并拆解出 12 到 35 条高价值、去重、覆盖不同意图（品类推荐/场景痛点/对比评测/口碑避坑）的 FlyGEO 关键词与场景问法：\n\n${wrapUntrusted("上传的原始文档", plainDocumentText, 6000)}`
+    : `品牌与归属区上下文：${JSON.stringify(brandContext)}\n\n以下是初步解析出的 ${sampleForAi.length} 条关键词（含已有搜索量），请对它们进行深度核心词聚类、长尾梳理，并将生硬搜索词改写为自然的 AI 场景问法（保留全部高价值词条，去除明显垃圾词）：\n${wrapUntrusted("导入词表样本", JSON.stringify(
         sampleForAi.map((it) => ({
           rawTerm: it.rawTerm,
           core: it.coreKeyword,
           vol: it.searchVolume,
         }))
-      )}`;
+      ), 6000)}`;
 
   const res = await callTextEngine({
     engine,
@@ -351,7 +355,7 @@ async function refineWithAi(params: {
   return { items: aiItems, modelUsed: res.model };
 }
 
-async function handlePost(req: Request) {
+async function handlePost(req: Request, customerId?: string) {
   try {
     const payload = await parseRequestPayload(req);
     const scopeName = payload.scopeName || payload.brand?.name || "未分类领域";
@@ -397,6 +401,8 @@ async function handlePost(req: Request) {
     let modelUsed: string | undefined;
 
     if (payload.useAi && payload.primaryEngine && isEngineLive(payload.primaryEngine)) {
+      if (customerId && !payload.primaryEngine.apiKey?.trim() && payload.primaryEngine.id !== "ollama")
+        assertServerKeyBudget(customerId, 1);
       try {
         const aiRes = await refineWithAi({
           engine: payload.primaryEngine,
@@ -436,7 +442,7 @@ async function handlePost(req: Request) {
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "关键词文档解析与分解失败" },
-      { status: err instanceof BodyTooLarge ? 413 : err instanceof InvalidOfficeFile ? 400 : 500 }
+      { status: err instanceof BusinessError ? err.status : err instanceof BodyTooLarge ? 413 : err instanceof InvalidOfficeFile ? 400 : 500 }
     );
   }
 }

@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { atomic, BusinessError, cookieToken, customer, db, digest } from "./database";
+import { staffEmail } from "./adminIdentity";
+import { atomic, BusinessError, clientIpHash, cookieToken, customer, db, digest, recordAudit } from "./database";
 import { ADMIN_WORKSPACE_ID } from "@/data/pricing";
 
 // Only the office bridge may mint a handoff. A redeemed token has no office privileges.
@@ -30,10 +31,17 @@ export function issueHandoff(req: Request, body: { mode?: unknown; customerId?: 
     SELECT ?,digest,?,?,1,min(expires,?) FROM sessions WHERE digest=? AND subject='staff' AND expires>?`)
     .run(digest(ticket), target, office, now + 60000, digest(staff), now);
   if (!sent.changes) throw new BusinessError("请重新登录运营后台。", 401);
+  recordAudit(
+    staffEmail(),
+    target === ADMIN_WORKSPACE_ID ? "打开管理员工作台" : "查看客户视角（签发票据）",
+    target === ADMIN_WORKSPACE_ID ? "" : `只读预览 ${targetName(target)}`,
+    target,
+    clientIpHash(req),
+  );
   return { ticket };
 }
 
-export function redeemHandoff(ticket: string, origin: string) {
+export function redeemHandoff(ticket: string, origin: string, ipHash = "") {
   return atomic(() => {
     const now = Date.now();
     const row = db().prepare(`SELECT v.parent,v.target,s.expires FROM workspace_views v
@@ -44,6 +52,14 @@ export function redeemHandoff(ticket: string, origin: string) {
     const token = newToken();
     db().prepare("UPDATE workspace_views SET digest=?,pending=0,expires=? WHERE digest=?")
       .run(digest(token), row.expires, digest(ticket));
+    const target = String(row.target);
+    recordAudit(
+      staffEmail(),
+      target === ADMIN_WORKSPACE_ID ? "进入管理员工作台" : "进入客户只读视角",
+      target === ADMIN_WORKSPACE_ID ? "" : String(targetName(target) || ""),
+      target,
+      ipHash,
+    );
     return { token, maxAge: Math.ceil((Number(row.expires) - now) / 1000) };
   });
 }

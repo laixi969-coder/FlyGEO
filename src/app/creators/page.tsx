@@ -381,10 +381,15 @@ export default function CreatorsPage() {
                       let externalOrderId: string | undefined;
 
                       if (targetGateways.length > 0) {
+                        const idempotencyKey =
+                          typeof crypto !== "undefined" && "randomUUID" in crypto
+                            ? crypto.randomUUID()
+                            : `creator-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
                         const res = await productFetch("/api/geo/dispatch-creator", {
                           method: "POST",
-                          headers: { "Content-Type": "application/json" },
+                          headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
                           body: JSON.stringify({
+                            idempotencyKey,
                             gateways: targetGateways,
                             brandName: brand.name,
                             creatorName,

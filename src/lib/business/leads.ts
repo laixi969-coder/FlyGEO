@@ -107,17 +107,35 @@ export function requestPlan(customerId: string, raw: Record<string, unknown>) {
     purpose,
   });
 }
-export function getLeads(page: number, status = ""): LeadOverview {
+export function getLeads(
+  page: number,
+  status = "",
+  cursor?: { beforeCreated?: number; beforeId?: string },
+): LeadOverview {
   if (status && !stages.some((s) => s === status)) throw new BusinessError("未知跟进状态。");
   const filter = "WHERE (? = '' OR json_extract(data, '$.status') = ?)";
   const since = Date.now() - 30 * day;
+  const useCursor =
+    cursor && Number.isSafeInteger(cursor.beforeCreated) && typeof cursor.beforeId === "string" && cursor.beforeId.length > 0;
+  const leadList = useCursor
+    ? rows<Lead>(
+        "SELECT data FROM sales_leads " +
+          filter +
+          " AND (created < ? OR (created = ? AND id < ?)) ORDER BY created DESC, id DESC LIMIT 20",
+        status,
+        status,
+        cursor.beforeCreated!,
+        cursor.beforeCreated!,
+        cursor.beforeId!,
+      )
+    : rows<Lead>(
+        "SELECT data FROM sales_leads " + filter + " ORDER BY created DESC, rowid DESC LIMIT 20 OFFSET ?",
+        status,
+        status,
+        page * 20,
+      );
   return {
-    leads: rows<Lead>(
-      "SELECT data FROM sales_leads " + filter + " ORDER BY created DESC, rowid DESC LIMIT 20 OFFSET ?",
-      status,
-      status,
-      page * 20,
-    ),
+    leads: leadList,
     total: Number(
       db()
         .prepare("SELECT count(*) n FROM sales_leads " + filter)

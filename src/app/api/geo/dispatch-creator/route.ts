@@ -1,5 +1,7 @@
 import { configuredGateways, customerGatewayResult } from "@/lib/business/gateways";
+import { findCachedDelivery, recordDelivery } from "@/lib/business/deliveries";
 import { workspacePost } from "@/lib/server/workspaceRoute";
+import { logEvent } from "@/lib/server/logger";
 import { NextResponse } from "next/server";
 import { dispatchToGateway, type GatewayDispatchResult } from "@/lib/geo/gatewayDispatcher";
 import type { DistributionGateway } from "@/types/geo";
@@ -12,6 +14,7 @@ interface DispatchCreatorRequest {
   budgetYuan: number;
   brief: string;
   isCustomScout?: boolean;
+  idempotencyKey?: string;
 }
 
 /**
@@ -21,8 +24,24 @@ interface DispatchCreatorRequest {
 async function handlePost(req: Request, customerId?: string) {
   try {
     const body = (await req.json()) as DispatchCreatorRequest;
-    const managed = new Map((customerId ? configuredGateways("creator") : []).map(g => [g.id, { ...g, serverManaged: true }]));
-    const validGateways = (body.gateways || []).flatMap(g => {
+    const owner = customerId ? `customer:${customerId}` : "workspace";
+    const rawKey = (req.headers.get("idempotency-key") || body.idempotencyKey || "").trim();
+    const idempotencyKey = rawKey && /^[\w.:-]{6,128}$/.test(rawKey) ? `${owner}:creator:${rawKey}` : undefined;
+
+    if (idempotencyKey) {
+      const cached = findCachedDelivery(owner, idempotencyKey);
+      if (cached) {
+        return NextResponse.json(cached.body, {
+          status: cached.status,
+          headers: { "X-Idempotent-Replay": "1" },
+        });
+      }
+    }
+
+    const managed = new Map(
+      (customerId ? configuredGateways("creator") : []).map((g) => [g.id, { ...g, serverManaged: true }]),
+    );
+    const validGateways = (body.gateways || []).flatMap((g) => {
       if (!g.serverManaged) return g.enabled && g.endpointUrl?.trim() ? [g] : [];
       const saved = managed.get(g.id);
       managed.delete(g.id); // Submit once when the same managed gateway is selected twice.
@@ -30,7 +49,10 @@ async function handlePost(req: Request, customerId?: string) {
     });
 
     if (validGateways.length > 16) {
-      return NextResponse.json({ ok: false, results: [], message: "每次最多提交到 16 个网关，请分批派单。" }, { status: 413 });
+      return NextResponse.json(
+        { ok: false, results: [], message: "每次最多提交到 16 个网关，请分批派单。" },
+        { status: 413 },
+      );
     }
     if (validGateways.length === 0) {
       return NextResponse.json(
@@ -39,7 +61,7 @@ async function handlePost(req: Request, customerId?: string) {
           results: [],
           message: "未配置已启用的达人履约 Webhook / API 网关，已仅在本地建立建联记录",
         },
-        { status: 200 }
+        { status: 200 },
       );
     }
 
@@ -58,7 +80,7 @@ async function handlePost(req: Request, customerId?: string) {
           },
         });
         return gateway.serverManaged ? customerGatewayResult(result) : result;
-      })
+      }),
     );
 
     const succeeded = results.filter((r) => r.ok);
@@ -74,17 +96,37 @@ async function handlePost(req: Request, customerId?: string) {
       message = failed.map((r) => r.message).join("；");
     }
 
-    return NextResponse.json({
+    const payload = {
       ok: succeeded.length > 0,
       results,
       externalOrderId: firstOrderId || undefined,
       gatewayName: succeeded.map((r) => r.gatewayName).join(" / ") || validGateways[0].name,
       message,
+    };
+
+    recordDelivery({
+      idempotencyKey,
+      owner,
+      kind: "creator",
+      gatewayId: validGateways.map((g) => g.id).join(",").slice(0, 120),
+      gatewayName: payload.gatewayName.slice(0, 120),
+      status: payload.ok ? "delivered" : "dead_letter",
+      attempts: Math.max(...results.map((r) => r.attempts ?? 1)),
+      httpStatus: results.find((r) => r.httpStatus)?.httpStatus,
+      externalOrderId: firstOrderId || undefined,
+      message,
+      responseJson: JSON.stringify(payload),
     });
+    if (!payload.ok) {
+      logEvent("warn", "gateway.creator_dead_letter", { owner, gateways: validGateways.length });
+    }
+
+    return NextResponse.json(payload);
   } catch (err) {
+    logEvent("error", "gateway.dispatch_creator_error", { error: err });
     return NextResponse.json(
       { ok: false, results: [], message: err instanceof Error ? err.message : "达人派单接口调用失败" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

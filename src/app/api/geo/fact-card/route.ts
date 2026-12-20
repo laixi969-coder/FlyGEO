@@ -1,6 +1,9 @@
 import { workspacePost } from "@/lib/server/workspaceRoute";
+import { BusinessError } from "@/lib/business/database";
+import { assertServerKeyBudget } from "@/lib/business/entitlements";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
+import { UNTRUSTED_DATA_POLICY, wrapUntrusted } from "@/lib/llm/promptGuard";
 import type { BrandFactCard, BrandProfile, TextEngineConfig } from "@/types/geo";
 
 interface FactCardDraftReq {
@@ -9,7 +12,7 @@ interface FactCardDraftReq {
   primaryEngine?: TextEngineConfig;
 }
 
-async function handlePost(req: Request) {
+async function handlePost(req: Request, customerId?: string) {
   try {
     const body = (await req.json()) as FactCardDraftReq;
     const { brand, extraContext = "", primaryEngine } = body;
@@ -21,7 +24,9 @@ async function handlePost(req: Request) {
     const nowMonth = new Date().toISOString().slice(0, 7);
 
     if (primaryEngine && isEngineLive(primaryEngine)) {
+      if (customerId && !primaryEngine.apiKey?.trim() && primaryEngine.id !== "ollama") assertServerKeyBudget(customerId, 1);
       const systemPrompt = `你是 GEO 品牌事实卡顾问。仅依据提供的品牌资料整理待确认草稿。材料没有说明的优势、服务对象或边界留空。关键数字必须在所给材料中有明确数值、出处和日期，否则返回空数组。
+${UNTRUSTED_DATA_POLICY}
 严格输出纯 JSON（不要 markdown 代码块）：
 {
   "definition": "AI 介绍该品牌时可直接引用的一句话权威定义（50-90字，包含品类、定位、核心交付与地域）",
@@ -44,7 +49,7 @@ async function handlePost(req: Request) {
 官网：${brand.website || "暂无"}
 生意简介：${brand.summary}
 竞品：${brand.competitors.join("、") || "待补充"}
-补充资料：${extraContext || "无"}`,
+补充资料：${extraContext ? wrapUntrusted("补充资料", extraContext, 4000) : "无"}`,
         temperature: 0.4,
         maxTokens: 1400,
       });
@@ -97,7 +102,7 @@ async function handlePost(req: Request) {
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "事实卡起草异常" },
-      { status: 500 }
+      { status: err instanceof BusinessError ? err.status : 500 }
     );
   }
 }

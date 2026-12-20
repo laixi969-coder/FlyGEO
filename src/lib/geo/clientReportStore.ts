@@ -82,6 +82,7 @@ export async function readEdition(id: string, revision?: number): Promise<Editio
   }
 }
 const fileName = (revision: number) => String(revision).padStart(10, "0") + ".json";
+const MAX_REVISIONS_KEPT = 20;
 export class RevisionConflict extends Error {}
 export async function saveEdition(id: string, expected: number, data: ClientReportData) {
   const old = await readEdition(id);
@@ -101,5 +102,14 @@ export async function saveEdition(id: string, expected: number, data: ClientRepo
     if ((e as NodeJS.ErrnoException).code === "EEXIST") throw new RevisionConflict();
     throw e;
   } finally { await unlink(temp).catch(() => undefined); }
+  // Bound disk usage per report by pruning revisions beyond MAX_REVISIONS_KEPT.
+  try {
+    const files = (await readdir(folder)).filter((x) => /^\d{10}\.json$/.test(x)).sort();
+    if (files.length > MAX_REVISIONS_KEPT) {
+      for (const stale of files.slice(0, files.length - MAX_REVISIONS_KEPT)) {
+        await unlink(path.join(folder, stale)).catch(() => undefined);
+      }
+    }
+  } catch { /* Best-effort cleanup */ }
   return update;
 }

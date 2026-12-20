@@ -21,7 +21,7 @@ import {
   Users,
 } from "lucide-react";
 import { OpenWorkspace } from "./OpenWorkspace";
-import { OfficeWorkspace } from "./workspace";
+import { OfficeWorkspace, useOfficeMeta } from "./workspace";
 import { api } from "@/lib/business/client";
 import { LegacyMigration } from "./migration";
 import { LeadPanel } from "@/components/admin/LeadPanel";
@@ -31,7 +31,7 @@ import { Api5118ConfigCard } from "@/components/admin/Api5118ConfigCard";
 import { DistributionGatewaysPanel } from "@/components/admin/DistributionGatewaysPanel";
 import { useGeoStore } from "@/store/useGeoStore";
 import { BrandOwnership, CustomerFollowUp } from "@/components/admin/TenantOperations";
-import { isCustomerAccount, SUPER_ADMIN_EMAIL } from "@/data/pricing";
+import { isCustomerAccount } from "@/data/pricing";
 import type { MediaChannel } from "@/types/geo";
 
 const adminTabs = [
@@ -72,7 +72,11 @@ function AdminWorkspace() {
     addInboxMessage,
   } = useGeoStore();
 
+  const { staffEmail, mfa, refresh: refreshOffice } = useOfficeMeta();
   const [authError, setAuthError] = useState<string | null>(null);
+  const [mfaSetup, setMfaSetup] = useState<{ secret: string; uri: string; recoveryCodes: string[] } | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaError, setMfaError] = useState("");
   const search = useSearchParams();
   const tabParam = search.get("tab");
   const customerId = search.get("customer");
@@ -125,7 +129,7 @@ function AdminWorkspace() {
               <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 font-mono font-medium text-[var(--accent)]">
                 超级管理员
               </span>
-              <span className="font-mono">{SUPER_ADMIN_EMAIL}</span>
+              <span className="font-mono">{staffEmail || "超级管理员"}</span>
             </div>
             <h1 className="mt-1.5 text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)]">
               超级管理后台
@@ -673,6 +677,40 @@ function AdminWorkspace() {
                       >
                         +1000 点
                       </button>
+                      {isCustomerAccount(t) && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await api("/api/office/revoke-sessions", { id: t.id });
+                                flash(`已强制退出 ${t.email} 的全部登录会话`);
+                                refreshOffice();
+                              } catch (err) {
+                                flash(err instanceof Error ? err.message : "操作失败");
+                              }
+                            }}
+                            className="fg-btn-secondary h-7 px-2.5 text-[11px] font-medium"
+                          >
+                            强制下线
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextStatus = t.status === "active" ? "suspended" : "active";
+                              updateAdminTenant(t.id, { status: nextStatus });
+                              flash(nextStatus === "suspended" ? `已停用 ${t.email} 并清除其会话` : `已恢复 ${t.email}`);
+                            }}
+                            className={`h-7 rounded-md border px-2.5 text-[11px] font-medium ${
+                              t.status === "active"
+                                ? "border-[var(--down)]/40 text-[var(--down)] hover:bg-[var(--down-soft)]"
+                                : "border-[var(--up)]/40 text-[var(--up)] hover:bg-[var(--up-soft)]"
+                            }`}
+                          >
+                            {t.status === "active" ? "停用账户" : "恢复账户"}
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -726,43 +764,150 @@ function AdminWorkspace() {
         {activeTab === "security" && <LegacyMigration />}
         {activeTab === "security" && (
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-            <section className="fg-card p-5 lg:col-span-5">
-              <h2 className="text-sm font-semibold text-[var(--ink-1)]">修改超级管理员密码</h2>
-              <p className="mt-0.5 text-xs text-[var(--ink-3)]">账号：{SUPER_ADMIN_EMAIL}</p>
-              <form onSubmit={handleChangePassword} className="mt-4 space-y-3 text-xs">
-                <input
-                  type="password"
-                  value={oldPwd}
-                  onChange={(e) => setOldPwd(e.target.value)}
-                  placeholder="当前密码"
-                  required
-                  className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 outline-none focus:border-[var(--accent)]"
-                />
-                <input
-                  type="password"
-                  value={newPwd}
-                  onChange={(e) => setNewPwd(e.target.value)}
-                  placeholder="新密码（至少 12 位）"
-                  required
-                  className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 outline-none focus:border-[var(--accent)]"
-                />
-                <input
-                  type="password"
-                  value={newPwd2}
-                  onChange={(e) => setNewPwd2(e.target.value)}
-                  placeholder="确认新密码"
-                  required
-                  className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 outline-none focus:border-[var(--accent)]"
-                />
-                {authError && (
-                  <div className="rounded-lg bg-[var(--down-soft)] px-3 py-2 text-xs text-[var(--down)]">
-                    {authError}
+            <section className="fg-card space-y-5 p-5 lg:col-span-5">
+              <div>
+                <h2 className="text-sm font-semibold text-[var(--ink-1)]">修改超级管理员密码</h2>
+                <p className="mt-0.5 text-xs text-[var(--ink-3)]">账号：{staffEmail || "超级管理员"}</p>
+                <form onSubmit={handleChangePassword} className="mt-4 space-y-3 text-xs">
+                  <input
+                    type="password"
+                    value={oldPwd}
+                    onChange={(e) => setOldPwd(e.target.value)}
+                    placeholder="当前密码"
+                    required
+                    className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 outline-none focus:border-[var(--accent)]"
+                  />
+                  <input
+                    type="password"
+                    value={newPwd}
+                    onChange={(e) => setNewPwd(e.target.value)}
+                    placeholder="新密码（至少 12 位）"
+                    required
+                    className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 outline-none focus:border-[var(--accent)]"
+                  />
+                  <input
+                    type="password"
+                    value={newPwd2}
+                    onChange={(e) => setNewPwd2(e.target.value)}
+                    placeholder="确认新密码"
+                    required
+                    className="h-9 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 outline-none focus:border-[var(--accent)]"
+                  />
+                  {authError && (
+                    <div className="rounded-lg bg-[var(--down-soft)] px-3 py-2 text-xs text-[var(--down)]">
+                      {authError}
+                    </div>
+                  )}
+                  <button type="submit" className="fg-btn-primary h-9 w-full text-xs font-medium">
+                    更新超管密码
+                  </button>
+                </form>
+              </div>
+
+              <div className="border-t border-[var(--border)] pt-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-[var(--ink-1)]">双因素认证（MFA / TOTP）</h2>
+                  <span
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium ${
+                      mfa.enabled ? "bg-[var(--up-soft)] text-[var(--up)]" : "bg-[var(--panel-2)] text-[var(--ink-3)]"
+                    }`}
+                  >
+                    {mfa.enabled ? `已启用 · 剩余 ${mfa.recoveryRemaining} 个恢复码` : "未启用"}
+                  </span>
+                </div>
+                {!mfa.enabled && !mfaSetup && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setMfaError("");
+                      try {
+                        const res = await api<{ secret: string; uri: string; recoveryCodes: string[] }>("/api/office/mfa", { op: "setup" });
+                        setMfaSetup(res);
+                      } catch (err) {
+                        setMfaError(err instanceof Error ? err.message : "初始化失败");
+                      }
+                    }}
+                    className="fg-btn-secondary mt-3 h-9 w-full text-xs font-medium"
+                  >
+                    开启 TOTP 双因素认证
+                  </button>
+                )}
+                {mfaSetup && (
+                  <div className="mt-3 space-y-2.5 text-xs">
+                    <p className="text-[var(--ink-2)]">在身份验证器（1Password / Google Authenticator）中添加以下密钥，并妥善保存一次性恢复码：</p>
+                    <div className="rounded-lg bg-[var(--panel-2)] p-2.5 font-mono text-[11px] break-all">
+                      <div>Secret: {mfaSetup.secret}</div>
+                      <div className="mt-1 text-[var(--ink-3)]">{mfaSetup.uri}</div>
+                    </div>
+                    <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 font-mono text-[11px]">
+                      <div className="mb-1 font-sans font-medium text-amber-700">一次性恢复码（仅展示这一次）：</div>
+                      <div className="grid grid-cols-2 gap-1">
+                        {mfaSetup.recoveryCodes.map((c) => (
+                          <span key={c}>{c}</span>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        value={mfaCode}
+                        onChange={(e) => setMfaCode(e.target.value)}
+                        placeholder="输入验证器 6 位动态码确认启用"
+                        className="h-9 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 font-mono outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setMfaError("");
+                          try {
+                            await api("/api/office/mfa", { op: "confirm", code: mfaCode });
+                            setMfaSetup(null);
+                            setMfaCode("");
+                            flash("双因素认证已启用");
+                            refreshOffice();
+                          } catch (err) {
+                            setMfaError(err instanceof Error ? err.message : "校验失败");
+                          }
+                        }}
+                        className="fg-btn-primary h-9 px-3.5 text-xs font-medium"
+                      >
+                        确认启用
+                      </button>
+                    </div>
                   </div>
                 )}
-                <button type="submit" className="fg-btn-primary h-9 w-full text-xs font-medium">
-                  更新超管密码
-                </button>
-              </form>
+                {mfa.enabled && (
+                  <div className="mt-3 flex gap-2 text-xs">
+                    <input
+                      value={mfaCode}
+                      onChange={(e) => setMfaCode(e.target.value)}
+                      placeholder="输入 6 位动态码或恢复码以停用"
+                      className="h-9 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 font-mono outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setMfaError("");
+                        try {
+                          await api("/api/office/mfa", { op: "disable", code: mfaCode });
+                          setMfaCode("");
+                          flash("已停用双因素认证");
+                          refreshOffice();
+                        } catch (err) {
+                          setMfaError(err instanceof Error ? err.message : "校验失败");
+                        }
+                      }}
+                      className="fg-btn-secondary h-9 px-3 text-xs text-[var(--down)]"
+                    >
+                      停用 MFA
+                    </button>
+                  </div>
+                )}
+                {mfaError && (
+                  <div className="mt-2 rounded-lg bg-[var(--down-soft)] px-3 py-2 text-xs text-[var(--down)]">
+                    {mfaError}
+                  </div>
+                )}
+              </div>
             </section>
 
             <section className="fg-card overflow-hidden lg:col-span-7">

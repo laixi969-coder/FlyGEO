@@ -1,7 +1,21 @@
 import { readBodyBytes, BodyTooLarge } from "@/lib/server/boundedBody";
 
 // Only these versioned operations may cross from the staff host to the business API.
-const actions = new Set(["login", "workspace", "leads", "state", "billing", "usage", "changes", "migration", "password", "logout"]);
+const actions = new Set([
+  "login",
+  "workspace",
+  "leads",
+  "state",
+  "billing",
+  "usage",
+  "changes",
+  "migration",
+  "password",
+  "logout",
+  "revoke-sessions",
+  "mfa",
+  "deliveries",
+]);
 export async function forward(req: Request, action: string, geo = false) {
   const err = (error: string, status: number) =>
     Response.json({ error }, { status, headers: { "Cache-Control": "no-store" } });
@@ -29,6 +43,10 @@ export async function forward(req: Request, action: string, geo = false) {
       return err("业务服务连接需要 HTTPS。", 503);
     url.search = new URL(req.url).search;
     const headers = new Headers({ "x-flygeo-bridge": bridge, "content-type": "application/json" });
+    const forwardedFor = req.headers.get("x-forwarded-for");
+    const realIp = req.headers.get("x-real-ip");
+    if (forwardedFor) headers.set("x-forwarded-for", forwardedFor);
+    if (realIp) headers.set("x-real-ip", realIp);
     let productOrigin: string | undefined;
     if (!geo && action === "workspace") {
       const office = protocol + "://" + host;

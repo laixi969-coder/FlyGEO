@@ -1,9 +1,12 @@
 import { InvalidOfficeFile, maxUploadBytes, officeTextArchive, readOfficeSheets } from "@/lib/server/officeUpload";
+import { BusinessError } from "@/lib/business/database";
+import { assertServerKeyBudget } from "@/lib/business/entitlements";
 import { BodyTooLarge } from "@/lib/server/boundedBody";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import mammoth from "mammoth";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
+import { UNTRUSTED_DATA_POLICY, wrapUntrusted } from "@/lib/llm/promptGuard";
 import {
   parseBrandIntakeRows,
   parseBrandIntakeText,
@@ -119,6 +122,7 @@ async function extractWithAi(params: {
 }): Promise<{ intake: ParsedBrandIntake; modelUsed: string } | null> {
   const { engine, plainText, base } = params;
   const systemPrompt = `你是 FlyGEO 企业资料结构化抽取引擎。请从用户提供的企业/品牌资料文档中，严谨抽取品牌档案、权威事实卡、产品/FAQ/团队/资质/案例及首批监测问法。
+${UNTRUSTED_DATA_POLICY}
 规则：
 1. 只抽取文档中明确出现或有依据的事实，没有依据的字段必须留空字符串或空数组，绝不编造数字、案例、官网或竞品。
 2. 严格输出纯 JSON（不要 markdown 代码块），结构如下：
@@ -157,7 +161,7 @@ async function extractWithAi(params: {
   const res = await callTextEngine({
     engine,
     systemPrompt,
-    userPrompt: `请抽取以下企业资料：\n\n${plainText.slice(0, 7500)}`,
+    userPrompt: `请抽取以下企业资料：\n\n${wrapUntrusted("上传的企业资料文档", plainText, 7500)}`,
     temperature: 0.25,
     maxTokens: 2800,
     timeoutMs: 45000,
@@ -330,7 +334,7 @@ async function extractWithAi(params: {
   return { intake: merged, modelUsed: res.model };
 }
 
-async function handlePost(req: Request) {
+async function handlePost(req: Request, customerId?: string) {
   try {
     const contentType = req.headers.get("content-type") || "";
     let file: File | undefined;
@@ -379,6 +383,7 @@ async function handlePost(req: Request) {
 
     const needsAiExtraction = !parsed.matchedTemplate || parsed.matchedFieldCount < 3;
     if (useAi && (needsAiExtraction || !parsed.factCard.definition) && primaryEngine && isEngineLive(primaryEngine) && plainText.length >= 20) {
+      if (customerId && !primaryEngine.apiKey?.trim() && primaryEngine.id !== "ollama") assertServerKeyBudget(customerId, 1);
       try {
         const aiRes = await extractWithAi({
           engine: primaryEngine,
@@ -412,7 +417,7 @@ async function handlePost(req: Request) {
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "企业资料解析失败" },
-      { status: err instanceof BodyTooLarge ? 413 : err instanceof InvalidOfficeFile ? 400 : 500 }
+      { status: err instanceof BusinessError ? err.status : err instanceof BodyTooLarge ? 413 : err instanceof InvalidOfficeFile ? 400 : 500 }
     );
   }
 }

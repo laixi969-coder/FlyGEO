@@ -1,9 +1,25 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useGeoStore, type GeoState } from "@/store/useGeoStore";
 import { api } from "@/lib/business/client";
 import type { AdminTenantRecord } from "@/types/geo";
+
+export interface OfficeMeta {
+  staffEmail: string;
+  mfa: { enabled: boolean; recoveryRemaining: number };
+  refresh: () => void;
+}
+
+const OfficeMetaContext = createContext<OfficeMeta>({
+  staffEmail: "",
+  mfa: { enabled: false, recoveryRemaining: 0 },
+  refresh: () => undefined,
+});
+
+export function useOfficeMeta() {
+  return useContext(OfficeMetaContext);
+}
 
 const keys = [
   "apiUsageRates",
@@ -18,9 +34,16 @@ const keys = [
   "distributionGateways",
 ] as const;
 type Config = Pick<GeoState, (typeof keys)[number]>;
+
 export function OfficeWorkspace({ children }: { children: ReactNode }) {
-  const [ready, setReady] = useState(false),
-    [message, setMessage] = useState("");
+  const [ready, setReady] = useState(false);
+  const [message, setMessage] = useState("");
+  const [meta, setMeta] = useState<Omit<OfficeMeta, "refresh">>({
+    staffEmail: "",
+    mfa: { enabled: false, recoveryRemaining: 0 },
+  });
+  const [reloadNonce, setReloadNonce] = useState(0);
+
   useEffect(() => {
     let stopped = false,
       applying = false,
@@ -40,6 +63,8 @@ export function OfficeWorkspace({ children }: { children: ReactNode }) {
         const data = (await res.json()) as {
           customers: AdminTenantRecord[];
           settings: Partial<Config>;
+          staffEmail?: string;
+          mfa?: { enabled: boolean; recoveryRemaining: number };
           error?: string;
         };
         if (stopped || ticket !== generation) return;
@@ -49,6 +74,10 @@ export function OfficeWorkspace({ children }: { children: ReactNode }) {
         const config = Object.fromEntries(keys.map((key) => [key, data.settings[key] ?? defaults[key]]));
         useGeoStore.setState({ ...config, adminTenants: data.customers });
         acknowledged = useGeoStore.getState();
+        setMeta({
+          staffEmail: data.staffEmail || "",
+          mfa: data.mfa ?? { enabled: false, recoveryRemaining: 0 },
+        });
         setReady(true);
       } catch (e) {
         if (!stopped) {
@@ -71,7 +100,9 @@ export function OfficeWorkspace({ children }: { children: ReactNode }) {
             return before === t ? [] : [{ before: before ?? null, after: t }];
           });
           const config = Object.fromEntries(
-            keys.filter((k) => prev[k] !== next[k]).map((k) => [k, { before: prev[k], after: next[k] }]),
+            keys
+              .filter((k) => k !== "adminAuditLogs" && prev[k] !== next[k])
+              .map((k) => [k, { before: prev[k], after: next[k] }]),
           );
           if (!customers.length && !Object.keys(config).length) break;
           generation++;
@@ -107,15 +138,18 @@ export function OfficeWorkspace({ children }: { children: ReactNode }) {
       window.removeEventListener("focus", load);
       window.removeEventListener("flygeo-imported", load);
     };
-  }, []);
+  }, [reloadNonce]);
+
   return (
-    <>
+    <OfficeMetaContext.Provider
+      value={{ ...meta, refresh: () => setReloadNonce((n) => n + 1) }}
+    >
       {message && (
         <p role="status" className="mx-auto max-w-5xl p-3">
           {message}
         </p>
       )}
       {ready ? children : <p className="p-6">正在连接运营后台…</p>}
-    </>
+    </OfficeMetaContext.Provider>
   );
 }

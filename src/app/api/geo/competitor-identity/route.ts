@@ -1,5 +1,5 @@
 import { workspacePost } from "@/lib/server/workspaceRoute";
-import { customerPlan } from "@/lib/business/entitlements";
+import { assertServerKeyBudget, customerPlan } from "@/lib/business/entitlements";
 import { BusinessError } from "@/lib/business/database";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
@@ -151,6 +151,7 @@ async function handlePost(req: Request, customerId?: string) {
     let providerMode: "demo" | "live" = "demo";
 
     if (engine && isEngineLive(engine) && allNames.length >= 2) {
+      if (customerId && !engine.apiKey?.trim() && engine.id !== "ollama") assertServerKeyBudget(customerId, 1);
       try {
         const prompt = `你是商业实体对齐与竞对同一性识别专家。当前品牌为「${brand.name}」（品类：${brand.categories.join("、")}）。
 以下是系统中出现的所有竞品名称（含已维护竞品与 AI 回答中提取出的竞品）：

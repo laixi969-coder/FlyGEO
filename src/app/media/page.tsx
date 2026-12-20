@@ -115,11 +115,16 @@ export default function MediaDistributionPage() {
           ? activeMediaGateways.find((g) => g.id === selectedGatewayId) || null
           : null;
 
+      const idempotencyKey =
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `media-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       if (chosenGateway) {
         const res = await productFetch("/api/geo/publish-media", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
           body: JSON.stringify({
+            idempotencyKey,
             gateway: chosenGateway,
             brandName: brand.name,
             channelId: selectedChannel.id,
@@ -147,8 +152,9 @@ export default function MediaDistributionPage() {
       } else if (selectedGatewayId === "__legacy__" && integrations.mediaPublishWebhookUrl?.trim()) {
         const res = await productFetch("/api/geo/publish-media", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
           body: JSON.stringify({
+            idempotencyKey,
             webhookUrl: integrations.mediaPublishWebhookUrl.trim(),
             token: integrations.mediaPublishToken,
             providerName: integrations.mediaPublishProviderName,

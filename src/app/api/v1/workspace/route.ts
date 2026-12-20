@@ -1,4 +1,4 @@
-import { BusinessError } from "@/lib/business/database";
+import { BusinessError, clientIpHash } from "@/lib/business/database";
 import { failure, json, originCheck, transportCheck } from "@/lib/business/http";
 import { endView, redeemHandoff, viewCookie, workspaceView } from "@/lib/business/workspaceView";
 import { readBodyBytes } from "@/lib/server/boundedBody";
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     if (req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/x-www-form-urlencoded")
       throw new BusinessError("入口格式无效。", 415);
     const form = new URLSearchParams((await readBodyBytes(req, 1024)).toString());
-    const { token, maxAge } = redeemHandoff(form.get("ticket") || "", req.headers.get("origin") || "");
+    const { token, maxAge } = redeemHandoff(form.get("ticket") || "", req.headers.get("origin") || "", clientIpHash(req));
     endView(req);
     return setCookie(req, new Response(null, { status: 303, headers: { Location: "/", "Cache-Control": "no-store" } }), token, maxAge);
   } catch (e) {
