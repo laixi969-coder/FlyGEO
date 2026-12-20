@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, ChevronRight, CircleDot, LoaderCircle, Printer, Target } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronRight, CircleDot, LoaderCircle, Printer, Target } from "lucide-react";
 import { api } from "@/lib/business/client";
 import { buildEntityMatcher } from "@/lib/geo/diagnostics";
 import {
@@ -143,7 +143,11 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
   const [edited, setEdited] = useState(false);
   const [concern, setConcern] = useState("");
   const [requests, setRequests] = useState<string[]>([]);
+  const [navScrolled, setNavScrolled] = useState(false);
   const viewed = useRef<HTMLHeadingElement>(null);
+  const heroSentinelRef = useRef<HTMLDivElement>(null);
+  const brandInput = useRef<HTMLInputElement>(null);
+
   const track = (action: string) => {
     if (session)
       void fetch("/api/check", {
@@ -254,6 +258,23 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
     window.addEventListener("popstate", back);
     return () => window.removeEventListener("popstate", back);
   }, [report, form.question, busy, step, booked]);
+
+  const isLanding = step === "intro";
+
+  useEffect(() => {
+    if (!isLanding) {
+      setNavScrolled(false);
+      return;
+    }
+    const sentinel = heroSentinelRef.current;
+    if (!sentinel) return;
+    const io = new IntersectionObserver(
+      ([entry]) => setNavScrolled(!entry.isIntersecting),
+      { threshold: 0 },
+    );
+    io.observe(sentinel);
+    return () => io.disconnect();
+  }, [isLanding]);
 
   async function reset(to: Step, push = true) {
     if (busy) return;
@@ -373,136 +394,352 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
       document.removeEventListener("visibilitychange", send);
     };
   }, [step, session, hasAnswer, busy]);
+
   const alert = error ? (
     <p role="alert" className={styles.error}>
       {error}
     </p>
   ) : null;
 
-  const isLanding = step === "intro";
-  const brandInput = useRef<HTMLInputElement>(null);
+  const workspaceHref = session?.workspace ? "/" : "/login";
+
   function showExamples() {
     if (!isLanding) go("intro");
     requestAnimationFrame(() => {
       const examples = document.getElementById("check-examples");
       examples?.focus({ preventScroll: true });
-      examples?.scrollIntoView();
+      examples?.scrollIntoView({ behavior: "smooth", block: "center" });
     });
   }
 
-  const brandForm = (
-    <form
-      aria-label="免费 AI 品牌诊断"
-      className={styles.panel + " " + styles.formPanel}
-      onSubmit={(e) => {
-        e.preventDefault();
-        const brand = form.brand.trim(),
-          service = form.service.trim(),
-          region = form.region.trim();
-        if (brand.length < 2 || !service || !region) {
-          setError("请填全资料，品牌名至少两个字。");
-          return;
-        }
-        setForm({
-          brand,
-          service,
-          region,
-          question: edited ? form.question : suggestQuestion(service, region),
-        });
-        if (report || booked) void reset("confirm");
-        else go("confirm");
-      }}
-    >
-      {isLanding && <h2>免费 AI 品牌诊断</h2>}
-      <div className={styles.fields}>
-        {(
-          [
-            ["brand", "品牌名称", "如青岚空间"],
-            ["service", "主营业务", "办公室装修"],
-            ["region", "目标地区", "厦门或全国"],
-          ] as const
-        ).map(([k, label, hint]) => (
-          <label key={k}>
-            {label}
-            <input
-              ref={k === "brand" ? brandInput : undefined}
-              required
-              value={form[k]}
-              placeholder={hint}
-              minLength={k === "brand" ? 2 : 1}
-              maxLength={k === "region" ? 24 : 48}
-              onChange={(e) => change(k, e.target.value)}
-            />
-          </label>
-        ))}
-      </div>
-      {alert}
-      <button className={styles.primary} disabled={busy} aria-describedby="check-note">
-        {edited ? "继续编辑我的问题" : "看看客户会怎么问"} <ArrowRight size={18} />
-      </button>
-      <small id="check-note" role="status">
-        {!session
-          ? "无需注册，确认问题后再检测。"
-          : session.engines.length
-            ? "不提品牌名，确认后再问" + session.engines.join("、") + "。"
-            : "实测暂未开放，可先拟题或预约解读。"}
-      </small>
-      {savedSession && (
-        <div className={styles.row}>
-          <button type="button" onClick={recover} disabled={busy} className={styles.link}>
-            查看上次报告
-          </button>
-          <button type="button" disabled={busy} className={styles.link} onClick={() => remember()}>
-            移除本地入口
-          </button>
-        </div>
-      )}
-    </form>
-  );
+  function focusCheckForm() {
+    if (!isLanding) {
+      go("intro");
+      requestAnimationFrame(() => brandInput.current?.focus());
+      return;
+    }
+    brandInput.current?.closest("section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setTimeout(() => brandInput.current?.focus({ preventScroll: true }), 260);
+  }
+
+  function handleBrandSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const brand = form.brand.trim(),
+      service = form.service.trim(),
+      region = form.region.trim();
+    if (brand.length < 2 || !service || !region) {
+      setError("请填全资料，品牌名至少两个字。");
+      return;
+    }
+    setForm({
+      brand,
+      service,
+      region,
+      question: edited ? form.question : suggestQuestion(service, region),
+    });
+    if (report || booked) void reset("confirm");
+    else go("confirm");
+  }
+
+  const formHint = !session
+    ? "无需注册，确认问题后再检测。"
+    : session.engines.length
+      ? "不提品牌名，确认后再问" + session.engines.join("、") + "。"
+      : "实测暂未开放，可先拟题或预约解读。";
 
   return (
-    <div className={styles.page}>
-      <header className={isLanding ? styles.topBar + " " + styles.overlay : styles.topBar}>
-        <a href="/check" className={styles.logo}>
-          <Target size={31} /> FlyGEO
-        </a>
-        <nav>
-          <button type="button" className={styles.link} disabled={busy} onClick={showExamples}>
-            诊断示例
-          </button>
-          <a className={styles.login} href={session?.workspace ? "/" : "/login"}>
-            客户工作台 <ChevronRight size={16} />
-          </a>
-        </nav>
-      </header>
+    <div className={isLanding ? `${styles.page} ${styles.landing}` : styles.page}>
+      {isLanding ? (
+        <header
+          className={
+            navScrolled
+              ? `${styles.topBarFloating} ${styles.topBarScrolled}`
+              : styles.topBarFloating
+          }
+        >
+          <div className={styles.topBarInner}>
+            <a href="/check" className={styles.logo}>
+              <span className={styles.logoMark} aria-hidden="true">
+                <Target size={19} strokeWidth={1.8} />
+              </span>
+              FlyGEO
+            </a>
+
+            <nav className={styles.navLinks} aria-label="页面导航">
+              <a href="#how-it-works" className={styles.navLink}>
+                为什么搜不到你
+              </a>
+              <a href="#what-we-check" className={styles.navLink}>
+                诊断能解决什么
+              </a>
+              <button type="button" className={styles.navLink} disabled={busy} onClick={showExamples}>
+                示例诊断单
+              </button>
+            </nav>
+
+            <div className={styles.topActions}>
+              {navScrolled && (
+                <button type="button" className={styles.navCta} onClick={focusCheckForm}>
+                  立即免费测一次
+                </button>
+              )}
+              <a className={styles.login} href={workspaceHref}>
+                客户工作台 <ArrowUpRight size={15} aria-hidden="true" />
+              </a>
+            </div>
+          </div>
+        </header>
+      ) : (
+        <div className={styles.wrap}>
+          <header className={styles.topBar}>
+            <a href="/check" className={styles.logo}>
+              <span className={styles.logoMark} aria-hidden="true">
+                <Target size={19} strokeWidth={1.8} />
+              </span>
+              FlyGEO
+            </a>
+            <div className={styles.topActions}>
+              <button type="button" className={styles.navLink} disabled={busy} onClick={showExamples}>
+                诊断示例
+              </button>
+              <a className={styles.login} href={workspaceHref}>
+                客户工作台 <ChevronRight size={16} aria-hidden="true" />
+              </a>
+            </div>
+          </header>
+        </div>
+      )}
+
       <main tabIndex={-1} ref={main}>
         {isLanding && (
           <>
-            <section className={styles.hero}>
+            <div
+              ref={heroSentinelRef}
+              style={{ position: "absolute", top: 0, height: 48, width: 1 }}
+              aria-hidden="true"
+            />
+
+            <section className={styles.heroStage} aria-label="免费 AI 品牌检测">
               <MeadowHero />
-              <div className={styles.wrap}>
-                <h1>
-                  客户问「哪家靠谱」，
-                  <br />
-                  <span>AI 会推荐你吗？</span>
+              <div className={styles.heroCopy}>
+                <h1 className={styles.heroTitle}>
+                  客户问 AI 选哪家时，<em>正在把生意推给竞品吗？</em>
                 </h1>
-                <p>看 AI 怎么介绍你和同行，判断官网先补什么。</p>
-                {brandForm}
+                <p className={styles.heroLead}>
+                  输入品牌与业务，<span>1 分钟看清主流 AI 到底推荐了谁。</span>
+                </p>
+              </div>
+
+              <div className={styles.heroDock}>
+                <form className={styles.checkForm} aria-label="免费 AI 品牌诊断" onSubmit={handleBrandSubmit}>
+                  <div className={styles.formHeader}>
+                    <h2>免费 AI 品牌实测</h2>
+                    <button className={styles.link} type="button" disabled={busy} onClick={showExamples}>
+                      查看示例诊断单 <ChevronRight size={16} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className={styles.fields}>
+                    {(
+                      [
+                        ["brand", "品牌名称", "如青岚空间"],
+                        ["service", "主营业务", "办公室装修"],
+                        ["region", "目标地区", "厦门或全国"],
+                      ] as const
+                    ).map(([k, label, hint]) => (
+                      <label key={k} className={styles.fieldLabel}>
+                        {label}
+                        <input
+                          ref={k === "brand" ? brandInput : undefined}
+                          required
+                          value={form[k]}
+                          placeholder={hint}
+                          minLength={k === "brand" ? 2 : 1}
+                          maxLength={k === "region" ? 24 : 48}
+                          onChange={(e) => change(k, e.target.value)}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  <button
+                    className={styles.detectButton}
+                    type="submit"
+                    disabled={busy}
+                    aria-describedby="check-note"
+                  >
+                    {edited ? "继续编辑我的问题" : "看看客户会怎么问"}{" "}
+                    <ArrowRight size={18} aria-hidden="true" />
+                  </button>
+                  <p id="check-note" className={styles.formNote} role="status">
+                    {formHint}
+                  </p>
+                  {savedSession && (
+                    <div className={styles.formFoot}>
+                      <button type="button" onClick={recover} disabled={busy} className={styles.link}>
+                        查看上次报告
+                      </button>
+                      <button type="button" disabled={busy} className={styles.link} onClick={() => remember()}>
+                        移除本地入口
+                      </button>
+                    </div>
+                  )}
+                  {alert && <div style={{ marginTop: 14 }}>{alert}</div>}
+                </form>
               </div>
             </section>
-            <Showcase start={() => brandInput.current?.focus()} track={track} session={session} />
+
+            <section id="how-it-works" className={styles.method}>
+              <div className={styles.methodHeader}>
+                <h2 className={styles.sectionHeading}>
+                  产品不差，<span>为什么 AI 不提你？</span>
+                </h2>
+                <div className={styles.methodMeta}>
+                  <p className={styles.sectionLead}>
+                    客户直接问 AI 买哪家，你的品牌不在回答里，商机就没了。
+                  </p>
+                  <div className={styles.painSummaryBar}>
+                    <strong>只看真实模型原话</strong>
+                    <span>不编分数，不猜排名</span>
+                  </div>
+                </div>
+              </div>
+
+              <ol className={styles.steps}>
+                <li>
+                  <span className={styles.stepIndex}>01</span>
+                  <div>
+                    <span className={styles.painTag}>AI 到底怎么介绍你</span>
+                    <h3>用客户真实问法直接摸底</h3>
+                    <p>不点名自家品牌，还原买家看到的第一屏答案。</p>
+                  </div>
+                </li>
+                <li>
+                  <span className={styles.stepIndex}>02</span>
+                  <div>
+                    <span className={styles.painTag}>为什么总推荐同行</span>
+                    <h3>分清推荐、提及还是缺席</h3>
+                    <p>高亮品牌位置，直接揪出同屏抢单的竞品名单。</p>
+                  </div>
+                </li>
+                <li>
+                  <span className={styles.stepIndex}>03</span>
+                  <div>
+                    <span className={styles.painTag}>发了稿还是没收录</span>
+                    <h3>顺着引用源精准补缺口</h3>
+                    <p>核对 AI 参考的来源链接，一眼看出缺了哪块资料。</p>
+                  </div>
+                </li>
+              </ol>
+            </section>
+
+            <section id="what-we-check" className={styles.diagnosis}>
+              <div className={styles.diagnosisCopy}>
+                <h2 className={styles.sectionHeading}>
+                  一份能直接<span>开工的诊断单</span>
+                </h2>
+                <p className={styles.sectionLead}>不搞黑箱评分，把原话、竞品和缺口一次摊开。</p>
+
+                <div className={styles.deliverableGrid}>
+                  <div>
+                    <strong>丢单原因一眼看清</strong>
+                    <span>展开回答原文，高亮品牌位置。</span>
+                  </div>
+                  <div>
+                    <strong>抢单对手是谁</strong>
+                    <span>自动抽出同屏出现的同行名单。</span>
+                  </div>
+                  <div>
+                    <strong>AI 信了哪些网页</strong>
+                    <span>汇总引用域名，定向补齐内容。</span>
+                  </div>
+                  <div>
+                    <strong>汇报一键存 PDF</strong>
+                    <span>展开全部原话，直接打印传阅。</span>
+                  </div>
+                </div>
+
+                <div className={styles.diagnosisMeta}>
+                  <p>每句结论均标明实测模型与时间，本页 24 小时随时找回。</p>
+                  <a href={workspaceHref} className={styles.reportLink}>
+                    想持续追踪排名与发稿复测？进入客户工作台 <ArrowRight size={16} aria-hidden="true" />
+                  </a>
+                </div>
+              </div>
+
+              <Showcase start={focusCheckForm} track={track} session={session} />
+            </section>
+
+            <section className={styles.closingBand}>
+              <h2 className={styles.sectionHeading}>
+                别等客户问完竞品，<span>才查一次 AI</span>
+              </h2>
+              <p className={styles.sectionLead}>填上品牌与业务，1 分钟免费看清 AI 原话。</p>
+              <div className={styles.closingActions}>
+                <button type="button" className={styles.primary} onClick={focusCheckForm}>
+                  立即免费检测品牌 <ArrowRight size={18} aria-hidden="true" />
+                </button>
+                <a href={workspaceHref} className={styles.secondary}>
+                  登录客户工作台 <ArrowUpRight size={18} aria-hidden="true" />
+                </a>
+              </div>
+            </section>
           </>
         )}
+
         {!isLanding && (
-          <div className={styles.wrap + " " + styles.workflowMain}>
+          <div className={`${styles.wrap} ${styles.workflowMain}`}>
             {step === "form" && (
               <div className={styles.narrow}>
                 <span className={styles.kicker}>第 1 步 / 2 · 品牌资料</span>
                 <h1>客户问「哪家靠谱」，AI 会推荐你吗？</h1>
                 <p>先模拟新客户提问，确认后再发给 AI。</p>
-                {brandForm}
+                <form
+                  aria-label="免费 AI 品牌诊断"
+                  className={`${styles.panel} ${styles.formPanel}`}
+                  onSubmit={handleBrandSubmit}
+                >
+                  <div className={styles.fields}>
+                    {(
+                      [
+                        ["brand", "品牌名称", "如青岚空间"],
+                        ["service", "主营业务", "办公室装修"],
+                        ["region", "目标地区", "厦门或全国"],
+                      ] as const
+                    ).map(([k, label, hint]) => (
+                      <label key={k}>
+                        {label}
+                        <input
+                          ref={k === "brand" ? brandInput : undefined}
+                          required
+                          value={form[k]}
+                          placeholder={hint}
+                          minLength={k === "brand" ? 2 : 1}
+                          maxLength={k === "region" ? 24 : 48}
+                          onChange={(e) => change(k, e.target.value)}
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  {alert}
+                  <button className={styles.primary} disabled={busy} aria-describedby="check-note">
+                    {edited ? "继续编辑我的问题" : "看看客户会怎么问"} <ArrowRight size={18} />
+                  </button>
+                  <small id="check-note" role="status">
+                    {formHint}
+                  </small>
+                  {savedSession && (
+                    <div className={styles.row}>
+                      <button type="button" onClick={recover} disabled={busy} className={styles.link}>
+                        查看上次报告
+                      </button>
+                      <button type="button" disabled={busy} className={styles.link} onClick={() => remember()}>
+                        移除本地入口
+                      </button>
+                    </div>
+                  )}
+                </form>
               </div>
             )}
+
             {step === "confirm" && (
               <div className={styles.narrow}>
                 <button
@@ -553,9 +790,7 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
                       按资料重新拟题
                     </button>
                   )}
-                  <p className={styles.meta}>
-                    不提「{form.brand}」，看看新客户能否找到你。
-                  </p>
+                  <p className={styles.meta}>不提「{form.brand}」，看看新客户能否找到你。</p>
                   {alert}
                   {session ? (
                     session.engines.length ? (
@@ -577,10 +812,7 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
                       </>
                     ) : (
                       <>
-                        <p role="status">
-                          实测暂未开放，可预约解读或查看虚构示例。
-                        </p>
-
+                        <p role="status">实测暂未开放，可预约解读或查看虚构示例。</p>
                         <button type="button" className={styles.link} onClick={showExamples}>
                           查看示例报告
                         </button>
