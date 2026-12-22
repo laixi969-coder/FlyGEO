@@ -6,6 +6,7 @@ import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BellRing, Loader2, MessageSquareText, Plus, Sparkles, X } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
+import { savedLocally } from "@/store/workspaceStorage";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { AlertWebhookConfig, ReputationCommentRound, ReputationItem, SentimentType } from "@/types/geo";
 
@@ -93,8 +94,7 @@ export default function ReputationPage() {
       const rawLines = rawText
         .split(/\r?\n/)
         .map((s) => s.trim())
-        .filter(Boolean)
-        .slice(0, commentQuotaPerRound);
+        .filter(Boolean);
 
       const primaryEngine =
         engines.find((e) => e.id === primaryEngineId && e.apiKey?.trim()) ||
@@ -115,6 +115,7 @@ export default function ReputationPage() {
         throw new Error(data.error || "评论区舆情分析失败");
       }
       saveReputationCommentRound(item.id, data.round as ReputationCommentRound);
+      await savedLocally();
     } catch (err) {
       setCommentAuditErr(err instanceof Error ? err.message : "评论区舆情分析失败");
     } finally {
@@ -162,7 +163,7 @@ export default function ReputationPage() {
               全网社媒口碑与情绪雷达
             </h1>
             <p className="mt-1 text-sm text-[var(--ink-3)]">
-              追踪社媒平台中易被 AI 大模型抓取放大的品牌讨论与高风险负面槽点，及时生成事实澄清对冲稿
+              从帖子和评论中找出用户期待、购买条件与售后问题，核实后再回应
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -289,31 +290,6 @@ export default function ReputationPage() {
           ) : (
             filtered.map((item) => {
               const isExpanded = expandedCommentsId === item.id;
-              const commentStats =
-                item.sentiment === "negative"
-                  ? {
-                      pos: 18,
-                      neu: 29,
-                      neg: 53,
-                      riskQuote:
-                        "评论区高频质疑售后响应时效与收费透明度，极易被联网大模型摘录为负面依据。",
-                    }
-                  : item.sentiment === "positive"
-                    ? {
-                        pos: 74,
-                        neu: 20,
-                        neg: 6,
-                        riskQuote:
-                          "评论区整体正向反馈集中，多人询问购买渠道与具体参数，适合沉淀至官网 FAQ。",
-                      }
-                    : {
-                        pos: 38,
-                        neu: 46,
-                        neg: 16,
-                        riskQuote:
-                          "评论区以横向对比与询价为主，建议补充客观实测参数与适用边界说明。",
-                      };
-
               return (
                 <div key={item.id} className="fg-card p-5">
                   <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -334,7 +310,7 @@ export default function ReputationPage() {
                           {item.sentiment === "positive"
                             ? "正面"
                             : item.sentiment === "negative"
-                              ? "负面 · 高 AI 引用风险"
+                              ? "负面 · 待核实"
                               : "中性讨论"}
                         </span>
                         <span className="text-[var(--ink-3)]">#{item.topicTag}</span>
@@ -356,7 +332,7 @@ export default function ReputationPage() {
                         <span>
                           {isExpanded
                             ? "收起评论区分析"
-                            : reputationCommentRounds[item.id]
+                            : reputationCommentRounds[item.id]?.source === "provided"
                               ? `评论区分析（已析 ${reputationCommentRounds[item.id].comments.length} 条）`
                               : `评论区舆情分析（${commentQuotaPerRound} 条/轮）`}
                         </span>
@@ -366,23 +342,21 @@ export default function ReputationPage() {
                           onClick={() =>
                             router.push(
                               `/content?prompt=${encodeURIComponent(
-                                `${brand?.name || ""}「${item.topicTag}」真实情况与服务升级说明`
+                                `${brand?.name || ""}「${item.topicTag}」有哪些现行条款可查，哪些问题仍待核实？`
                               )}&skill=geo-reputation-shield`
                             )
                           }
                           className="fg-btn-primary h-9 shrink-0 px-3.5 text-xs font-medium"
                         >
-                          生成口碑澄清稿
+                          生成口碑回应草稿
                         </button>
                       )}
                     </div>
                   </div>
 
                   {isExpanded && (() => {
-                    const round = reputationCommentRounds[item.id];
-                    const posPct = round ? round.posPct : commentStats.pos;
-                    const neuPct = round ? round.neuPct : commentStats.neu;
-                    const negPct = round ? round.negPct : commentStats.neg;
+                    const saved = reputationCommentRounds[item.id];
+                    const round = saved?.source === "provided" ? saved : undefined;
 
                     return (
                       <div className="mt-4 space-y-4 rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs">
@@ -393,36 +367,41 @@ export default function ReputationPage() {
                             </span>
                             {round && (
                               <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[10.5px] font-medium text-[var(--accent)]">
-                                本轮已析 {round.comments.length} 条 · {round.providerMode === "live" ? "Live AI" : "Demo"}
+                                本轮已析 {round.comments.length} 条 · {round.providerMode === "live" ? "AI 摘取 + 本地初筛" : "本地初筛"}
                               </span>
                             )}
                           </div>
                           <span className="font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
-                            正面 {posPct}% · 中性 {neuPct}% · 负面 {negPct}%
+                            {round && <>正面 {round.posPct}% · 中性 {round.neuPct}% · 负面 {round.negPct}%</>}
                           </span>
                         </div>
 
-                        <div className="flex h-2 w-full overflow-hidden rounded-full bg-[var(--bg)]">
-                          <div style={{ width: `${posPct}%`, backgroundColor: "var(--up)" }} />
+                        {round && (<div className="flex h-2 w-full overflow-hidden rounded-full bg-[var(--bg)]">
+                          <div style={{ width: `${round.posPct}%`, backgroundColor: "var(--up)" }} />
                           <div
                             style={{
-                              width: `${neuPct}%`,
+                              width: `${round.neuPct}%`,
                               backgroundColor: "var(--ink-3)",
                               opacity: 0.35,
                             }}
                           />
-                          <div style={{ width: `${negPct}%`, backgroundColor: "var(--down)" }} />
-                        </div>
+                          <div style={{ width: `${round.negPct}%`, backgroundColor: "var(--down)" }} />
+                        </div>)}
+                        {saved && !round && (
+                          <details>
+                            <summary className="cursor-pointer">历史结果可能含模拟评论，未计入本轮。展开查看旧文本</summary>
+                            {saved.comments.map(c => <p key={c.id}>{c.content}</p>)}
+                          </details>
+                        )}
 
                         <p className="leading-5 text-[var(--ink-2)]">
-                          {round ? round.summary : commentStats.riskQuote}
+                          {round?.summary ?? "尚未分析。输入原文后查看本轮分布和核对建议。"}
                         </p>
 
-                        {/* Input & Trigger for Per-Round 15-Comment Audit */}
                         <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
                           <label className="block space-y-1">
                             <span className="text-[11px] font-medium text-[var(--ink-2)]">
-                              粘贴真实评论区明细（每行 1 条，本轮最多解析 {commentQuotaPerRound} 条；留空则由 AI 生成本轮 {commentQuotaPerRound} 条典型热评深度拆解）
+                              粘贴已脱敏、可用于分析的原文，每行一条。合并相同文本后最多分析 {commentQuotaPerRound} 条，重新分析会替换上次结果。
                             </span>
                             <textarea
                               rows={2}
@@ -433,7 +412,7 @@ export default function ReputationPage() {
                                   [item.id]: e.target.value,
                                 }))
                               }
-                              placeholder="可选：从贴文评论区复制真实评论粘贴到此处，每行一条..."
+                              placeholder="每行粘贴一条评论，去除昵称、电话和订单号"
                               className="w-full resize-none rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] p-2 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)]"
                             />
                           </label>
@@ -443,7 +422,7 @@ export default function ReputationPage() {
                             )}
                             <button
                               type="button"
-                              disabled={auditingCommentId !== null}
+                              disabled={auditingCommentId !== null || !rawCommentsByItem[item.id]?.trim()}
                               onClick={() => handleRunCommentAudit(item)}
                               className="fg-btn-primary ml-auto inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium disabled:opacity-50"
                             >
@@ -461,14 +440,12 @@ export default function ReputationPage() {
                           </div>
                         </div>
 
-                        {/* Detailed Per-Comment Table (up to 15 comments) */}
                         {round && round.comments.length > 0 && (
                           <div className="max-h-[340px] divide-y divide-[var(--border)] overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--bg)]">
-                            {round.comments.map((c, idx) => (
+                            {round.comments.map((c) => (
                               <div key={c.id} className="space-y-1 px-3.5 py-2.5">
                                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                                   <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="font-mono text-[var(--ink-3)]">#{idx + 1}</span>
                                     <span className="font-medium text-[var(--ink-1)]">{c.author}</span>
                                     <span
                                       className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
@@ -487,17 +464,14 @@ export default function ReputationPage() {
                                     </span>
                                     {c.riskLevel === "high" && (
                                       <span className="rounded bg-[var(--down-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--down)]">
-                                        高 AI 摘录风险
+                                        优先核实
                                       </span>
                                     )}
                                   </div>
-                                  <span className="font-mono text-[10.5px] text-[var(--ink-3)] tabular-nums">
-                                    赞 {c.likes}
-                                  </span>
                                 </div>
                                 <p className="text-xs leading-5 text-[var(--ink-1)]">{c.content}</p>
                                 <p className="text-[11px] text-[var(--ink-3)]">
-                                  AI 影响判定：{c.aiPickupReason}
+                                  核对建议 · {c.aiPickupReason}
                                 </p>
                               </div>
                             ))}

@@ -131,6 +131,7 @@ function snapshot(input: RetestSnapshot, owner: string, now: number): RetestSnap
       id: identifier(b.id),
       name: field(b.name, 300),
       market: b.market,
+      region: b.region === undefined ? undefined : field(b.region, 2000),
       aliases: names(b.aliases),
       competitors: names(b.competitors),
     },

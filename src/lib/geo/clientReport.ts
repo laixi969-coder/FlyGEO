@@ -1,5 +1,7 @@
 import { DOMESTIC_PLATFORMS, platformOfAnswer } from "./domesticCoverage";
-import { latestModelBatches } from "./measurements";
+import { latestModelBatches, liveAnswers } from "./measurements";
+import { decisionFor } from "./userQuestions";
+import { answerSources } from "./verification";
 import type { BrandProfile, DomesticPlatformId, HumanVerdict, MonitorPrompt, ProbeResult } from "@/types/geo";
 
 export const reportPlatforms = DOMESTIC_PLATFORMS.map(({ id, webName, name }) => ({ id, name: webName || name }));
@@ -72,14 +74,9 @@ export function makeClientReport(brand: Pick<BrandProfile, "id" | "name">, promp
       ...(p.originalSources?.length ? {originalCount:new Set(p.originalSources).size} : {}),
       ...(p.expansionSources?.length ? {seedCount:new Set(p.expansionSources).size} : {}),
       core: p.coreKeyword || "", longTail: p.longTailKeyword || "",
-      intent: p.intent || "", enabled: p.enabled, samples: [] });
+      intent: decisionFor(text)?.label ?? p.intent ?? "", enabled: p.enabled, samples: [] });
   }
-  const counted = new Set<string>();
-  const measured = probes.filter(p => {
-    if (p.brandId !== brand.id || p.providerMode !== "live" || !p.answerText?.trim() || !questions.has(p.promptText.trim()) || counted.has(p.id)) return false;
-    counted.add(p.id);
-    return true;
-  });
+  const measured = liveAnswers(probes, brand.id).filter(p => questions.has(p.promptText.trim()));
   const daily = new Map<string, DailyCount>();
   for (const p of measured) {
     const platform = platformOfAnswer(p);
@@ -95,7 +92,7 @@ export function makeClientReport(brand: Pick<BrandProfile, "id" | "name">, promp
     if (!platform || !q) continue;
     q.samples.push({ platform, model: p.model, channel: p.observationChannel === "official_web" ? "official_web" : "api",
       date: p.createdAt, mentioned: p.mentioned, rank: p.rank ?? null, answer: p.answerText,
-      conversation: p.observationUrl || "", links: p.citations || [], providerLinks: p.providerCitations || [],
+      conversation: p.observationUrl || "", ...answerSources(p),
       ...(p.observationChannel === "official_web" && p.observationDevice ? { device: p.observationDevice } : {}),
       ...(p.humanReview ? { review: { verdict: p.humanReview.verdict, note: p.humanReview.note || "" } } : {}) });
   }
@@ -118,6 +115,14 @@ export function coverageTotals(questions: PublicQuestion[]) {
   return { answered, target: enabled.length * reportPlatforms.length };
 }
 
+export function sourceStatus(s: PublicSample) {
+  if (!s.answer.trim()) return "此版未附原文与来源";
+  if (s.review?.verdict === "incorrect_info") return "人工标错，须核对原始资料";
+  if (s.providerLinks.length) return "有平台引用，需核对适用条件";
+  if (s.links.length) return "有回答内网址，内容待核";
+  return "未附来源";
+}
+
 export function reportIndex(data: ClientReportData) {
   return {
     ...(data.delivery ? { delivery: data.delivery } : {}),
@@ -137,6 +142,7 @@ export function reportIndex(data: ClientReportData) {
         conversation: s.conversation,
         sources: s.links.length,
         citations: s.providerLinks.length,
+        sourceStatus: sourceStatus(s),
         verdict: s.review?.verdict,
       })),
       platforms: reportPlatforms.map(({ id }) => {

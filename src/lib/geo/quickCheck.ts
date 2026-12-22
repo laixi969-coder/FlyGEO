@@ -72,11 +72,15 @@ export type LeadOverview = {
 export function suggestQuestion(service: string, region: string) {
   const place = region === "全国" ? "国内" : region;
   if (/装修|设计|工程|施工|定制/.test(service))
-    return place + "有哪些值得推荐的" + service + "公司？希望能看到同类项目案例。";
+    return place + "有哪些值得推荐的" + service + "公司？怎么对比同类项目的报价范围和增项条件？";
+  if (/租赁|租用/.test(service))
+    return "在" + place + "选" + service + "，有哪些服务商？短期和长期使用分别要看哪些费用和退租条件？";
   if (/设备|机械|工厂|制造|零件/.test(service))
-    return place + "有哪些可靠的" + service + "供应商？请比较交期和售后服务。";
-  if (/酒店|民宿|餐厅|摄影|婚庆/.test(service))
-    return "在" + place + "选" + service + "，有哪些值得推荐的商家？各自有什么特色？";
+    return place + "有哪些可靠的" + service + "供应商？请按相同规格比较交期、维护和停机支持。";
+  if (/酒店|民宿/.test(service))
+    return "在" + place + "选" + service + "，想住得安静又方便出行，有哪些选择？怎么核对房型和位置？";
+  if (/餐厅|摄影|婚庆/.test(service))
+    return "在" + place + "选" + service + "，有哪些值得推荐的商家？各自适合什么场合，能在哪里看到实际样例和费用？";
   return "在" + place + "找" + service + "，有哪些值得推荐的品牌或服务商？请说明各自适合什么需求。";
 }
 

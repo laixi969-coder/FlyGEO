@@ -1,14 +1,23 @@
 import type { BrandProfile, ProbeResult } from "@/types/geo";
+import { answerSources } from "./verification";
 import { buildEntityMatcher } from "./diagnostics";
 
 export const DEMO_BRAND_ID = "brand-demo-starcrest";
 
+export function liveAnswers(probes: ProbeResult[], brandId?: string) {
+  const seen = new Set<string>();
+  return probes.filter(p => {
+    if (p.brandId !== brandId || p.providerMode !== "live" || !p.answerText?.trim() || seen.has(p.id)) return false;
+    seen.add(p.id);
+    return true;
+  });
+}
+
 /** Keep preview answers in history without treating them as observations of a real brand. */
 export function getBrandMeasurements(probes: ProbeResult[], brandId?: string): ProbeResult[] {
-  const history = probes.filter((probe) => probe.brandId === brandId);
-  const measured = history.filter((probe) => probe.providerMode === "live");
+  const measured = liveAnswers(probes, brandId);
   if (brandId === DEMO_BRAND_ID && measured.length === 0) {
-    return history.filter((probe) => probe.providerMode === "demo");
+    return probes.filter((probe) => probe.brandId === brandId && probe.providerMode === "demo");
   }
   return measured;
 }
@@ -35,7 +44,7 @@ export function latestModelBatches(results: ProbeResult[]) {
 
 export function summarizeProbeEvidence(brand: BrandProfile, results: ProbeResult[]) {
   const matcher = buildEntityMatcher([brand.name, ...(brand.aliases || [])]);
-  const measured = results.filter((p) => p.brandId === brand.id && p.providerMode === "live");
+  const measured = liveAnswers(results, brand.id);
   const rows = measured.map((p) => ({
     model: p.model,
     question: p.promptText,
@@ -43,8 +52,7 @@ export function summarizeProbeEvidence(brand: BrandProfile, results: ProbeResult
     product: Boolean(p.productPrompt),
     mentioned: p.mentioned,
     rank: p.rank,
-    links: p.citations.length,
-    providerLinks: p.providerCitations?.length ?? 0,
+    ...answerSources(p),
     search: p.searchEvidence,
   }));
   const count = (items: typeof rows) => ({
@@ -65,8 +73,8 @@ export function summarizeProbeEvidence(brand: BrandProfile, results: ProbeResult
     const items = rows.filter((i) => i.model === model);
     return {
       model, ...stats(items),
-      linkedAnswers: items.filter((i) => i.links > 0).length,
-      citedAnswers: items.filter((i) => i.providerLinks > 0).length,
+      linkedAnswers: items.filter((i) => i.links.length || i.providerLinks.length).length,
+      citedAnswers: items.filter((i) => i.providerLinks.length).length,
       confirmedSearches: items.filter((i) => i.search === "confirmed").length,
     };
   });

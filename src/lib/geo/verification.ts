@@ -33,6 +33,12 @@ export function answerLinks(p: ProbeResult) {
   return links;
 }
 
+export function answerSources(p: ProbeResult) {
+  const links: string[] = [], providerLinks: string[] = [];
+  for (const {url, provider} of answerLinks(p).values()) (provider ? providerLinks : links).push(url);
+  return { links, providerLinks };
+}
+
 function matchPage(target: string | undefined, row: ProbeResult): { kind: CitationMatch; url?: string } {
   if (!target) return { kind: "preview" };
   const links = answerLinks(row);
@@ -134,7 +140,7 @@ export function comparisonIssue(before: BaselineSample[], after: ProbeResult[], 
     .map(([label]) => String(label));
   if (before.length !== after.length) changes.unshift("抽样数 " + before.length + " → " + after.length);
   if (changes.length) return changes.join("、") + " 已变，仅作本轮观察";
-  if (before[0][hash] !== after[0][hash]) return "品牌、问句或模型配置指纹已变，仅作本轮观察";
+  if (before[0][hash] !== after[0][hash]) return "品牌、地域、问句或模型配置指纹已变，仅作本轮观察";
   if (JSON.stringify(before.map(signature).sort()) !== JSON.stringify(after.map(signature).sort()))
     return "实际模型、问句、检索状态或样本序号不一致";
   return "";

@@ -201,7 +201,7 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
                 )}
               </div>
               <p className="text-[var(--ink-3)]">
-                {d.stage} · {d.natural ? "自然发现" : "点名或产品题"} ·{" "}
+                {d.decision ?? d.stage} · {d.natural ? "自然发现" : "点名或产品题"} ·{" "}
                 {d.samples.length ? "提及 " + d.hits + "/" + d.samples.length : "待测"} · 原话依据{" "}
                 {d.prompt.originalSources?.length ?? 0} 条
               </p>

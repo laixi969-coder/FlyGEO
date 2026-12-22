@@ -5,7 +5,7 @@ import type { Policy, StrategySignal } from "./strategy";
 
 export type RetestTarget = Pick<ProbeTarget, "id" | "model" | "retrievalMode" | "probeId">;
 export type RetestSnapshot = {
-  brand: Pick<BrandProfile, "id" | "name" | "aliases" | "competitors" | "market">;
+  brand: Pick<BrandProfile, "id" | "name" | "aliases" | "competitors" | "market"> & { region?: string };
   article: Pick<
     GeoArticle,
     "id" | "title" | "platform" | "publishedUrl" | "linkRecordedAt" | "targetPrompt" | "brandId" | "providerMode"
@@ -93,6 +93,7 @@ export function scheduleInput(
       id: brand.id,
       name: brand.name,
       market: brand.market,
+      region: brand.region?.trim() || undefined,
       aliases: brand.aliases,
       competitors: brand.competitors,
     },

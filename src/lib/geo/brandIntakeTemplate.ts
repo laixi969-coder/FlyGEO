@@ -527,7 +527,6 @@ function buildIntakeFromFieldMap(fields: Record<string, string>): ParsedBrandInt
   const summary = cleanValue(fields.summary || "");
 
   const now = new Date().toISOString();
-  const ym = now.slice(0, 7);
 
   const keyNumbers: FactCardNumber[] = parsePipeLines(fields.keyNumbers || "")
     .filter((cols) => cols.length >= 2 && cols[0] && cols[1])
@@ -535,8 +534,8 @@ function buildIntakeFromFieldMap(fields: Record<string, string>): ParsedBrandInt
       id: `num-in-${idx}-${Date.now()}`,
       label: cols[0],
       value: cols[1],
-      source: cols[2] || "企业提供资料",
-      asOf: cols[3] && /^\d{4}-\d{2}/.test(cols[3]) ? cols[3].slice(0, 7) : ym,
+      source: cols[2] || "",
+      asOf: cols[3] && /^\d{4}-\d{2}/.test(cols[3]) ? cols[3].slice(0, 7) : "",
     }));
 
   const factCard: BrandFactCard = {

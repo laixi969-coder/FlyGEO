@@ -24,7 +24,7 @@ export const PUBLISH_PORTALS: PublishPortalMeta[] = [
     market: "domestic",
     publishUrl: "https://mp.weixin.qq.com/",
     primaryEngines: ["腾讯元宝", "DeepSeek"],
-    formatTip: "腾讯元宝优先引用公众号原文，建议保留清晰 H2 小标题与参数表",
+    formatTip: "建议保留清晰 H2 小标题与参数表",
   },
   {
     platform: "小红书种草笔记",
@@ -32,7 +32,7 @@ export const PUBLISH_PORTALS: PublishPortalMeta[] = [
     market: "domestic",
     publishUrl: "https://creator.xiaohongshu.com/publish/publish",
     primaryEngines: ["豆包", "Kimi"],
-    formatTip: "真实场景体验 + 明确价格区间 + 适用/不适用人群",
+    formatTip: "具体场景 + 有出处的费用条件 + 适用/不适用人群",
   },
   {
     platform: "权威新闻稿 / 百家号",
@@ -48,7 +48,7 @@ export const PUBLISH_PORTALS: PublishPortalMeta[] = [
     market: "domestic",
     publishUrl: "https://mp.toutiao.com/profile_v4/graphic/publish",
     primaryEngines: ["豆包", "DeepSeek"],
-    formatTip: "豆包高频抓取头条系长文，建议结构化分段并突出品牌全称",
+    formatTip: "建议结构化分段并突出品牌全称",
   },
   {
     platform: "B站专栏深度评测",
@@ -56,7 +56,7 @@ export const PUBLISH_PORTALS: PublishPortalMeta[] = [
     market: "domestic",
     publishUrl: "https://member.bilibili.com/platform/upload/text/new-edit",
     primaryEngines: ["Kimi", "DeepSeek", "豆包"],
-    formatTip: "适合硬件/消费品横评与实测拆解，长尾留存高",
+    formatTip: "适合硬件/消费品横评与实测拆解，说明测试条件",
   },
   {
     platform: "CSDN 技术实战",
@@ -64,7 +64,7 @@ export const PUBLISH_PORTALS: PublishPortalMeta[] = [
     market: "domestic",
     publishUrl: "https://editor.csdn.net/md/",
     primaryEngines: ["DeepSeek", "Kimi", "通义千问"],
-    formatTip: "B2B/SaaS/技术类品牌高权重信源，适合架构与实操对比",
+    formatTip: "B2B/SaaS/技术类品牌内容，适合架构与实操对比",
   },
   {
     platform: "搜狐号商业观察",
@@ -72,7 +72,7 @@ export const PUBLISH_PORTALS: PublishPortalMeta[] = [
     market: "domestic",
     publishUrl: "https://mp.sohu.com/",
     primaryEngines: ["文心一言", "通义千问", "Kimi"],
-    formatTip: "百度与国内搜索引擎收录极快，适合品牌背书与评测稿",
+    formatTip: "核实主体和资料出处，明确报道或品牌自述的身份",
   },
   {
     platform: "简书品牌长文",
@@ -88,7 +88,7 @@ export const PUBLISH_PORTALS: PublishPortalMeta[] = [
     market: "domestic",
     publishUrl: "https://om.qq.com/",
     primaryEngines: ["腾讯元宝"],
-    formatTip: "腾讯系内容分发入口，补充元宝在新闻侧的品牌引用",
+    formatTip: "腾讯系内容分发入口，注明事件发生时间和原始出处",
   },
   {
     platform: "网易号行业专栏",
@@ -96,7 +96,7 @@ export const PUBLISH_PORTALS: PublishPortalMeta[] = [
     market: "domestic",
     publishUrl: "https://mp.163.com/",
     primaryEngines: ["文心一言", "DeepSeek", "通义千问"],
-    formatTip: "商业/消费/科技类行业观察权重稳定，适合竞品横评",
+    formatTip: "商业/消费/科技类行业观察，适合竞品横评",
   },
   {
     platform: "官网 FAQ + JSON-LD Schema",
@@ -104,7 +104,7 @@ export const PUBLISH_PORTALS: PublishPortalMeta[] = [
     market: "domestic",
     publishUrl: "",
     primaryEngines: ["DeepSeek", "Kimi", "豆包", "通义千问", "ChatGPT", "Perplexity"],
-    formatTip: "将生成的 FAQ 正文与 JSON-LD 一起部署至官网，稳固全引擎基础认知",
+    formatTip: "将生成的 FAQ 正文与 JSON-LD 一起部署至官网，确保可见正文与问答一致",
   },
   {
     platform: "Reddit / Medium 出海评测",
@@ -112,7 +112,7 @@ export const PUBLISH_PORTALS: PublishPortalMeta[] = [
     market: "global",
     publishUrl: "https://medium.com/new-story",
     primaryEngines: ["ChatGPT", "Perplexity", "Gemini", "Claude"],
-    formatTip: "海外 AI 搜索最高权重信源，保持克制客观并附实测数据与对比表",
+    formatTip: "海外 AI 搜索最内容，保持克制客观并附实测数据与对比表",
   },
   {
     platform: "LinkedIn / Quora 专业问答",
@@ -120,7 +120,7 @@ export const PUBLISH_PORTALS: PublishPortalMeta[] = [
     market: "global",
     publishUrl: "https://www.linkedin.com/article/new/",
     primaryEngines: ["ChatGPT", "Perplexity", "Gemini"],
-    formatTip: "B2B 出海与专业服务首选，强化品牌实体权威度",
+    formatTip: "B2B 出海与专业服务可说明选型、实施与维护条件",
   },
 ];
 
@@ -137,7 +137,7 @@ export const CURATED_MEDIA_CHANNELS: MediaChannel[] = [
     indexRate: 92,
     allowsBacklink: true,
     turnaroundHours: 12,
-    note: "DeepSeek 与 Kimi 引用率最高的问答/专栏阵地，支持带官网链接与参数对比表",
+    note: "问答或专栏可对照同一场景下的参数与适用条件",
   },
   {
     id: "ch-toutiao-biz",
@@ -151,7 +151,7 @@ export const CURATED_MEDIA_CHANNELS: MediaChannel[] = [
     indexRate: 88,
     allowsBacklink: false,
     turnaroundHours: 8,
-    note: "豆包联网检索高权重信源，适合补齐字节生态品牌曝光缺口",
+    note: "适合拆解具体行业问题，写清事实出处和日期",
   },
   {
     id: "ch-mp-tech",
@@ -165,7 +165,7 @@ export const CURATED_MEDIA_CHANNELS: MediaChannel[] = [
     indexRate: 94,
     allowsBacklink: true,
     turnaroundHours: 24,
-    note: "腾讯元宝核心引用源，支持搜一搜收录与原文链接",
+    note: "适合保留完整选型过程与原始资料链接",
   },
   {
     id: "ch-sohu-news",
@@ -179,7 +179,7 @@ export const CURATED_MEDIA_CHANNELS: MediaChannel[] = [
     indexRate: 91,
     allowsBacklink: false,
     turnaroundHours: 4,
-    note: "极速出稿、百度与国产大模型收录率极高，性价比入门首选",
+    note: "先核对发布渠道、排期与报价",
   },
   {
     id: "ch-netease-tech",
@@ -193,7 +193,7 @@ export const CURATED_MEDIA_CHANNELS: MediaChannel[] = [
     indexRate: 89,
     allowsBacklink: false,
     turnaroundHours: 6,
-    note: "门户背书强，适合品牌新品发布、权威测评与口碑修复稿",
+    note: "新品说明或技术对比需列出可核查的变化",
   },
   {
     id: "ch-36kr-contrib",
@@ -207,7 +207,7 @@ export const CURATED_MEDIA_CHANNELS: MediaChannel[] = [
     indexRate: 97,
     allowsBacklink: true,
     turnaroundHours: 48,
-    note: "顶级商业媒体白名单信源，单篇即可显著拉升全引擎品牌信任度",
+    note: "适合讨论行业取舍，核对合作方式和署名",
   },
   {
     id: "ch-baijia-auth",
@@ -221,7 +221,7 @@ export const CURATED_MEDIA_CHANNELS: MediaChannel[] = [
     indexRate: 90,
     allowsBacklink: false,
     turnaroundHours: 6,
-    note: "百度系优先收录，补齐文心一言与百度 AI 搜索位次",
+    note: "适合整理选购与售后常见问题",
   },
   {
     id: "ch-csdn-dev",
@@ -235,7 +235,7 @@ export const CURATED_MEDIA_CHANNELS: MediaChannel[] = [
     indexRate: 93,
     allowsBacklink: true,
     turnaroundHours: 8,
-    note: "SaaS、工业软件与技术服务品牌高权重信源，支持外链与代码示例",
+    note: "技术实操可说明环境、版本和复现方法",
   },
   {
     id: "ch-xhs-koc",
@@ -249,7 +249,7 @@ export const CURATED_MEDIA_CHANNELS: MediaChannel[] = [
     indexRate: 86,
     allowsBacklink: false,
     turnaroundHours: 24,
-    note: "消费品、本地生活、餐饮与美妆赛道必备口碑铺量阵地",
+    note: "用样品或现场细节说明体验差异，披露合作关系",
   },
   {
     id: "ch-pr-global",
@@ -263,7 +263,7 @@ export const CURATED_MEDIA_CHANNELS: MediaChannel[] = [
     indexRate: 95,
     allowsBacklink: true,
     turnaroundHours: 24,
-    note: "面向出海品牌，覆盖 150+ 海外新闻站点并支持 canonical 外链回指官网",
+    note: "核对实际分发站点、链接方式和回执",
   },
 ];
 
@@ -280,7 +280,7 @@ export const CURATED_CREATORS: CreatorProfile[] = [
     priceYuan: 3800,
     priceTier: "5千以下",
     aiFriendlyTags: ["实测对比表", "价格透明", "适合/不适合清单"],
-    note: "擅长企业行政采购与办公茶水间横评，图文结构极易被豆包与 Kimi 引用",
+    note: "企业行政采购与茶水间方案对照，需说明相同用量下的成本",
   },
   {
     id: "cr-2",
@@ -294,7 +294,7 @@ export const CURATED_CREATORS: CreatorProfile[] = [
     priceYuan: 8500,
     priceTier: "5千-1万",
     aiFriendlyTags: ["分贝实测", "维保探访", "口播字幕规范"],
-    note: "硬核设备拆机与实测，抖音搜索与豆包视频摘要高频引用",
+    note: "设备拆解，需保留样机型号和测试条件",
   },
   {
     id: "cr-3",
@@ -307,8 +307,8 @@ export const CURATED_CREATORS: CreatorProfile[] = [
     avgViews: "5.6 万",
     priceYuan: 4200,
     priceTier: "5千以下",
-    aiFriendlyTags: ["高赞长回答", "ROI 测算", "品牌事实核验"],
-    note: "知乎高赞答主，DeepSeek / Kimi 商业评测类问句高频信源",
+    aiFriendlyTags: ["长回答", "ROI 测算", "品牌事实核验"],
+    note: "商业评测，核实比较对象与数据来源",
   },
   {
     id: "cr-4",
@@ -322,7 +322,7 @@ export const CURATED_CREATORS: CreatorProfile[] = [
     priceYuan: 2600,
     priceTier: "5千以下",
     aiFriendlyTags: ["同城口碑", "真实客单价", "避坑指南"],
-    note: "川渝本地高互动 KOC，适合区域门店与新中式茶饮品牌口碑建设",
+    note: "区域到店内容，记录门店、时段与适用条件",
   },
   {
     id: "cr-5",
@@ -335,7 +335,7 @@ export const CURATED_CREATORS: CreatorProfile[] = [
     avgViews: "18.5 万",
     priceYuan: 18000,
     priceTier: "1万-3万",
-    aiFriendlyTags: ["图文专栏同步", "长尾搜索权重高", "参数对比"],
-    note: "视频 + B站专栏双发，长期沉淀在多引擎检索结果前列",
+    aiFriendlyTags: ["图文专栏同步", "长尾问题", "参数对比"],
+    note: "视频与专栏可对照同一场景，提交前确认交付清单",
   },
 ];

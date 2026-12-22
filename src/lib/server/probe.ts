@@ -65,6 +65,9 @@ export async function handleProbe(req: Request, customerId?: string) {
     if (!brand?.name || !Array.isArray(prompts) || !Array.isArray(engines)) {
       return NextResponse.json({ error: "缺少品牌、监测问句或目标引擎参数" }, { status: 400 });
     }
+    if (brand.region !== undefined && (typeof brand.region !== "string" || brand.region.length > 2000)) {
+      return NextResponse.json({ error: "品牌地域无效" }, { status: 400 });
+    }
 
     const samplesPerPrompt = Math.min(Math.max(Math.floor(Number(rawSamples) || 1), 1), 5);
     const liveEngines = engines.filter(isEngineLive);

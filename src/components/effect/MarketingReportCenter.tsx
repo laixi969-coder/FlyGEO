@@ -21,7 +21,8 @@ import {
 } from "lucide-react";
 import { keywordReport } from "@/lib/geo/keywordReport";
 import { domesticCoverage } from "@/lib/geo/domesticCoverage";
-import { latestModelBatches, summarizeProbeEvidence } from "@/lib/geo/measurements";
+import { answerLinks } from "@/lib/geo/verification";
+import { latestModelBatches, liveAnswers, summarizeProbeEvidence } from "@/lib/geo/measurements";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { BrandProfile, MarketingReportRecord, ProbeResult } from "@/types/geo";
 
@@ -59,7 +60,7 @@ function collectEngineRankings(brandProbes: ProbeResult[]) {
     entry.samples += 1;
     if (p.mentioned) entry.hits += 1;
     if (p.rank !== null) entry.ranks.push(p.rank);
-    for (const c of p.citations) {
+    for (const c of answerLinks(p).keys()) {
       const d = extractDomain(c);
       if (d) entry.domains.set(d, (entry.domains.get(d) || 0) + 1);
     }
@@ -130,7 +131,7 @@ function collectCompetitors(brand: BrandProfile | undefined, brandProbes: ProbeR
 function collectSources(brandProbes: ProbeResult[]) {
   const map = new Map<string, number>();
   for (const p of brandProbes) {
-    for (const c of p.citations) {
+    for (const c of answerLinks(p).keys()) {
       const d = extractDomain(c);
       if (d) map.set(d, (map.get(d) || 0) + 1);
     }
@@ -207,7 +208,7 @@ export function MarketingReportCenter() {
   const monthlyIncluded = currentPlan?.monthlyReportIncluded ?? true;
 
   const measured = useMemo(
-    () => probes.filter((p) => p.brandId === brand?.id && p.providerMode === "live"), [probes, brand?.id]
+    () => liveAnswers(probes, brand?.id), [probes, brand?.id]
   );
   const brandProbes = useMemo(() => latestModelBatches(measured), [measured]);
   const brandArticles = useMemo(
@@ -271,7 +272,7 @@ export function MarketingReportCenter() {
         "",
       ] : []),
       "【一、各 AI 引擎完整排名表】",
-      ["AI引擎", "探测样本数", "品牌提及率(%)", "平均推荐位次", "最高频回答链接域名"].join(","),
+      ["AI引擎", "探测样本数", "品牌提及率(%)", "平均出现位次", "最高频回答链接域名"].join(","),
       ...engineRankings.map((e) =>
         [
           csvCell(e.engineName),
@@ -283,7 +284,7 @@ export function MarketingReportCenter() {
       ),
       "",
       "【二、完整竞对名单与声量格局】",
-      ["排名", "品牌名称", "类型", "提及次数", "声量占比(%)", "平均推荐位次"].join(","),
+      ["排名", "品牌名称", "类型", "提及次数", "声量占比(%)", "平均出现位次"].join(","),
       ...competitorLeaderboard.map((c, idx) =>
         [
           hasPeers ? idx + 1 : "—",
@@ -295,14 +296,14 @@ export function MarketingReportCenter() {
         ].join(",")
       ),
       "",
-      "【三、高频引用信源域名 Top 榜】",
-      ["排名", "引用域名", "被引用次数"].join(","),
+      "【三、回答中的来源域名】",
+      ["排名", "来源域名", "页面出现次数（每份回答内去重）"].join(","),
       ...topSourceDomains.map((d, idx) => [idx + 1, csvCell(d.domain), d.hits].join(",")),
     ];
 
     const plan = keywordReport(brand.id, prompts, brandProbes);
-    rows.push("", "【关键词与场景问法】", "核心词,长尾词,场景问法,意图,词层,取样状态,平台提及/回答");
-    for (const q of plan) rows.push([q.core, q.longTail, q.text, q.intent, q.tier, q.samples.length ? "已取样" : "待测",
+    rows.push("", "【关键词与场景问法】", "核心词,长尾词,场景问法,问法依据,意图,词层,取样状态,平台提及/回答");
+    for (const q of plan) rows.push([q.core, q.longTail, q.text, q.basis, q.intent, q.tier, q.samples.length ? "已取样" : "待测",
       q.platforms.map((p) => p.name + " " + p.mentions + "/" + p.total).join("、")].map(csvCell).join(","));
 
     // UTF-8 BOM for clean Excel Chinese display

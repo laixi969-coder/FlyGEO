@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
 import { UNTRUSTED_DATA_POLICY, wrapUntrusted } from "@/lib/llm/promptGuard";
 import { runBrandWebResearch } from "@/lib/geo/webResearch";
+import { questionKey } from "@/lib/geo/userQuestions";
 import type {
   BrandIdentity,
   ExternalIntegrationsConfig,
@@ -45,15 +46,25 @@ async function handlePost(req: Request, customerId?: string) {
       const core = (body.expansionKeyword || "").trim().slice(0, 160);
       const existing = (Array.isArray(body.existingQuestions) ? body.existingQuestions : []).filter(s => typeof s === "string").slice(0, 75).map(s => s.slice(0, 240));
       const result = await callTextEngine({ engine, temperature: 0.45, maxTokens: 1600,
-        systemPrompt: "你为品牌维护 GEO 问法库。输入的用户原话是研究材料。找出提问者要完成的事、手头已有的素材、现实限制和还需要做的决定。保留有依据的措辞。给出最多五条从用户角度自然说出口的候选追问，每条对应不同的具体决策，例如能否实现、怎么选、成本和交付。原话只有一个需求时，可以只给一条。避免堆品牌名、同义词排列、前三名和空泛的推荐。不要虚构用户身份、预算、频次或搜索量。扩展问题均为假设，不能当作实际用户原话。仅输出 JSON 对象，字段 suggestedPrompts 为数组，每项有 coreKeyword、longTailKeyword、text、intent；intent 取品类推荐、场景痛点、对比评测或口碑避坑。",
-        userPrompt: JSON.stringify({ 品牌业务: message, 核心词: core, 用户原话: original, 已有问法: existing }),
+        systemPrompt: [
+          UNTRUSTED_DATA_POLICY,
+          "维护 GEO 问法库。保留原话中明确的人物、要办的事、具体限制和已做的选择。未说明的动机与后续行为留为未知。询价不能推断嫌贵，担忧与购买可以同时发生。",
+          "按需从品类发现、具体查证或同条件比较中选取最多五个自然追问。一次核对一个会改变选择的条件。按原文追问使用者喜欢的细节、期望结果或沿用旧办法的原因。可以只给一条。避免堆品牌名、同义改写和空泛排名。",
+          "扩展均为待验证假设，不虚构原话、身份、预算、频次、搜索量或商家承诺。仅输出 JSON 对象，字段 suggestedPrompts 为数组，每项有 coreKeyword、longTailKeyword、text、intent。intent 取品类推荐、场景痛点、对比评测或口碑避坑。",
+        ].join("\n"),
+        userPrompt: wrapUntrusted("问法资料", JSON.stringify({ 品牌业务: message, 核心词: core, 用户原话: original, 已有问法: existing }), 30000),
       });
       try {
         const parsed = JSON.parse(result.text.slice(result.text.indexOf("{"), result.text.lastIndexOf("}")+1));
         if (!Array.isArray(parsed.suggestedPrompts)) throw new Error();
-        const suggestedPrompts = parsed.suggestedPrompts.filter((p: Record<string, unknown>) =>
-          p && typeof p.text === "string" && p.text.trim() && typeof p.longTailKeyword === "string" && p.longTailKeyword.trim()
-        ).slice(0, 5).map((p: { text: string; intent: PromptIntent; coreKeyword?: string; longTailKeyword: string }) => ({
+        const seen = new Set([original, ...existing].map(questionKey));
+        const suggestedPrompts = parsed.suggestedPrompts.filter((p: Record<string, unknown>) => {
+          if (!p || typeof p.text !== "string" || typeof p.longTailKeyword !== "string" || !p.longTailKeyword.trim()) return false;
+          const key = questionKey(p.text.trim().slice(0, 3000));
+          if (!key || seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        }).slice(0, 5).map((p: { text: string; intent: PromptIntent; coreKeyword?: string; longTailKeyword: string }) => ({
           text: p.text.trim().slice(0, 3000), coreKeyword: core || (typeof p.coreKeyword === "string" ? p.coreKeyword.slice(0,160) : ""),
           longTailKeyword: p.longTailKeyword.trim().slice(0,500), tier: "长尾",
           intent: ["品类推荐","场景痛点","对比评测","口碑避坑"].includes(p.intent) ? p.intent : "场景痛点",
@@ -77,11 +88,11 @@ async function handlePost(req: Request, customerId?: string) {
 
     if (live && engine) {
       if (customerId && !engine.apiKey?.trim() && engine.id !== "ollama") assertServerKeyBudget(customerId, 1);
-      const systemPrompt = `你是专业 GEO 品牌建档顾问。请结合用户输入和与该主体明确匹配的公开资料，提炼品牌档案，并为每一项给出依据。没有依据的别名、官网、主营地域、细分业务、案例、竞品请留空。公司名称中的地名不能证明服务范围。搜索摘要是待核验线索。
+      const systemPrompt = `你是专业 GEO 品牌建档顾问。请结合用户输入和与该主体明确匹配的公开资料，提炼品牌档案，并为每一项给出依据。没有依据的别名、官网、主营地域、细分业务、案例、竞品请留空。公司名称中的地名不能证明服务范围。搜索摘要是待核验线索。问法是候选假设，结合具体使用时刻、期待的体验与比较条件。缺少决策信息时仅追问一个最影响选择的问题。
 ${UNTRUSTED_DATA_POLICY}
 严格输出纯 JSON（不要 markdown 代码块）：
 {
-  "reply": "简短友好的中文回复，告知用户已核验资料并请确认下方档案卡片",
+  "reply": "简短友好的中文回复，指出缺少的关键依据，请用户确认草稿",
   "profile": {
     "name": "品牌名",
     "aliases": ["别名1", "公司全称"],

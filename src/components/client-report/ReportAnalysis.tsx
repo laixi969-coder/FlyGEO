@@ -93,7 +93,7 @@ export function ObservationDetails({data,id,revision,platform,core}: {data:Clien
     <p className={styles.matchCount} aria-live="polite">匹配 {rows.length} 条{mode==="pending"?"待补任务":mode==="error"?"待纠错记录":"实测回答"}{rows.length > 0 && " · 第 " + page + " / " + Math.ceil(rows.length/limit) + " 页"}</p>
     {rows.slice((page-1)*limit,page*limit).map((r)=><div className={styles.detailRow} key={r.key}>
       <div><b>{r.core || "待补核心词"}</b><small>{r.longTail}</small></div><div>{r.text}<small>{platformName(r.platform)} · {r.sample?entryLabel(r.sample)+" · "+dateLabel(r.sample.date):"待补测"}</small></div>
-      <div>{r.sample?.verdict && <small>{verdictLabels[r.sample.verdict]}</small>}{r.url && <a href={r.url} target="_blank" rel="noreferrer">查看回答快照 ↗</a>}{r.sample?.conversation && <a href={r.sample.conversation} target="_blank" rel="noreferrer">官方会话 ↗</a>}</div>
+    <div>{r.sample && <small>{r.sample.mentioned ? "提及母品牌" : "未提及母品牌"} · {r.sample.sourceStatus}</small>}{r.sample?.verdict && <small>{verdictLabels[r.sample.verdict]}</small>}{r.url && <a href={r.url} target="_blank" rel="noreferrer">查看回答快照 ↗</a>}{r.sample?.conversation && <a href={r.sample.conversation} target="_blank" rel="noreferrer">官方会话 ↗</a>}</div>
     </div>)}
     {!rows.length && <p className={styles.empty}>当前筛选范围内没有记录。</p>}
     <ReportPagination count={rows.length} size={limit} page={page} pageKey="evidencePage" section="evidence" label="明细"/>

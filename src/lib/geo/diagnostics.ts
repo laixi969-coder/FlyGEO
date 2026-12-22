@@ -1,4 +1,4 @@
-import { stripAnswerUrls } from "./sourceLinks";
+import { extractUrlsFromText, stripAnswerUrls } from "./sourceLinks";
 import type {
   BrandProfile,
   ClaimSignal,
@@ -112,90 +112,78 @@ const DIAGNOSIS_META: Record<
 > = {
   corpus_gap: {
     label: "本轮均未提及",
-    detail: "参与本轮探测的模型均未提到品牌，需核对问题贴合度并排查缺失的高权信源。",
-    nextStep: "先查看 AI 原话提到了哪些竞品与引用页面，补充可核验事实内容后再复测。",
+    detail: "本轮取得的回答都未提及品牌，原因未知。",
+    nextStep: "先核对问法与品牌业务是否相关，再查看回答和引用。",
     priority: "高",
   },
   search_gap: {
-    label: "联网侧未提及",
-    detail: "不联网模型记得品牌，但联网检索模型未提及，说明最新公开检索页面缺乏品牌覆盖。",
-    nextStep: "优先在联网侧引用的高权域名或官网补齐最新评测与 FAQ 数据单元。",
+    label: "有检索回执的模型未提及",
+    detail: "本轮仅在未观测到检索的模型中看到品牌。现有记录无法解释差异。",
+    nextStep: "核对有检索回执的回答引用了哪些页面，检查页面是否适用于本题。",
     priority: "高",
   },
   not_indexed: {
-    label: "仅联网侧提及",
-    detail: "联网检索能查到品牌，但纯内参模型尚未记忆，属于品牌声量仍在爬坡期。",
-    nextStep: "保持联网信源信息准确与持续更新，核对联网回答中有无过期参数。",
+    label: "仅有检索回执的模型提及",
+    detail: "未观测到检索的模型在本轮未提及品牌。模型收录情况未知。",
+    nextStep: "核对原文与来源，保持题目和模型配置一致再复测。",
     priority: "中",
   },
   inconsistent: {
     label: "模型间有差异",
-    detail: "部分模型主动推荐了品牌，另一些模型完全未提，反映各生态信源覆盖不均。",
-    nextStep: "针对未提及的弱势引擎，去「GEO 行动中心」按其偏好阵地针对性铺稿。",
+    detail: "本轮部分模型提到品牌，其他模型未提。仅凭提及情况无法判断推荐原因。",
+    nextStep: "逐条对照原文和引用，核对适用对象、地区及有效期。",
     priority: "中",
   },
   unstable: {
     label: "本轮提及有波动",
-    detail: "各模型均提到过品牌，但多次抽样并非每次都提，推荐稳定性仍有提升空间。",
-    nextStep: "强化品牌事实卡关键数字与适用边界表述，保持定期复测观察波动区间。",
+    detail: "各模型均提到过品牌，但并非每次都提。",
+    nextStep: "对照同一模型的多次回答，核查差异能否复现。",
     priority: "中",
   },
   stable: {
-    label: "本轮稳定提及",
-    detail: "所有抽样均提及品牌；注意提及不等于信息完全准确，建议人工核验原话。",
-    nextStep: "打开原话抽屉完成人工 5 态核验，确认价格、参数与定位无误。",
+    label: "本轮均有提及",
+    detail: "所有已取得的回答均提及品牌，推荐态度和信息准确性需另行核验。",
+    nextStep: "核对原话中的价格、参数与适用条件。",
     priority: "低",
   },
 };
 
-/**
- * 6-tier scientific cross-model diagnosis separating web-retrieval vs non-web engines.
- */
-export function diagnoseCrossModel(probesForPrompt: ProbeResult[]): CrossModelDiagnosis | null {
-  if (probesForPrompt.length === 0) return null;
+// The monitor describes one round. Never fill a missing response from a previous round.
+export function diagnoseCrossModel(history: ProbeResult[]): CrossModelDiagnosis | null {
+  const rows = history.filter(p => p.answerText?.trim() && p.observationChannel !== "official_web");
+  if (!rows.length) return null;
+  const last = rows.reduce((a,b) => a.createdAt > b.createdAt ? a : b);
+  const protocol = last.promptProtocol || last.protocolHash;
+  const samples = last.roundId && protocol ? rows.filter(p =>
+    p.brandId === last.brandId && p.promptText === last.promptText && p.providerMode === last.providerMode &&
+    p.roundId === last.roundId && (p.promptProtocol || p.protocolHash) === protocol
+  ) : [last];
 
-  const byEngine = new Map<string, ProbeResult[]>();
-  for (const p of probesForPrompt) {
-    byEngine.set(p.engineId, [...(byEngine.get(p.engineId) || []), p]);
+  const byModel = new Map<string, ProbeResult[]>();
+  for (const p of samples) {
+    const key = JSON.stringify([p.engineId, p.model]);
+    if (!byModel.has(key)) byModel.set(key, []);
+    byModel.get(key)!.push(p);
   }
-
-  const summaries = [...byEngine.values()].map((group) => {
-    const mentionedSamples = group.filter((r) => r.mentioned).length;
-    return {
-      engineId: group[0].engineId,
-      retrieval: group[0].retrievalMode || "none",
-      samples: group.length,
-      mentionedSamples,
-      mentionRate: Math.round((mentionedSamples / group.length) * 100),
-    };
-  });
-
-  const silent = summaries.filter((s) => s.mentionedSamples === 0);
+  const groups = [...byModel.values()];
+  const silent = groups.filter(group => !group.some(p => p.mentioned));
+  const speaking = groups.filter(group => group.some(p => p.mentioned));
+  const allSearched = (groups: ProbeResult[][]) => groups.every(g => g.every(p => p.searchEvidence === "confirmed"));
+  const noneObserved = (groups: ProbeResult[][]) => groups.every(g => g.every(p => p.searchEvidence === "not_observed"));
+  const totalSamples = samples.length;
+  const totalMentioned = samples.filter(p => p.mentioned).length;
   let code: DiagnosisCode;
-
-  if (silent.length === summaries.length) {
-    code = "corpus_gap";
-  } else if (silent.length > 0) {
-    const speaking = summaries.filter((s) => s.mentionedSamples > 0);
-    const allSilentWeb = silent.every((s) => s.retrieval === "web");
-    const allSilentNone = silent.every((s) => s.retrieval === "none");
-    const allSpeakWeb = speaking.every((s) => s.retrieval === "web");
-    const allSpeakNone = speaking.every((s) => s.retrieval === "none");
-    if (allSilentNone && allSpeakWeb) code = "not_indexed";
-    else if (allSilentWeb && allSpeakNone) code = "search_gap";
-    else code = "inconsistent";
-  } else {
-    code = summaries.every((s) => s.mentionRate === 100) ? "stable" : "unstable";
-  }
-
-  const totalSamples = probesForPrompt.length;
-  const totalMentioned = probesForPrompt.filter((p) => p.mentioned).length;
+  if (!speaking.length) code = "corpus_gap";
+  else if (!silent.length) code = totalMentioned === totalSamples ? "stable" : "unstable";
+  else if (noneObserved(silent) && allSearched(speaking)) code = "not_indexed";
+  else if (allSearched(silent) && noneObserved(speaking)) code = "search_gap";
+  else code = "inconsistent";
 
   return {
     code,
     ...DIAGNOSIS_META[code],
     samples: totalSamples,
-    modelCount: summaries.length,
+    modelCount: groups.length,
     mentionRate: Math.round((totalMentioned / totalSamples) * 100),
   };
 }
@@ -211,8 +199,10 @@ export function computeProtocolHash(params: {
   samplesPerPrompt: number;
 }): string {
   const payload = JSON.stringify({
-    v: 5,
+    v: 6,
     brand: params.brand.name.trim(),
+    market: params.brand.market,
+    region: params.brand.region?.trim() || "",
     aliases: [...(params.brand.aliases || [])].sort(),
     prompts: params.prompts.map((p) => p.text.trim()).sort(),
     engines: params.engines
@@ -234,6 +224,9 @@ export function computeProtocolHash(params: {
 }
 
 const CLAIM_PATTERNS: Array<[ClaimSignal["kind"], RegExp]> = [
+  ["消费动机", /(?:顾客|买家|消费者|用户|客户).{0,24}(?:都是因为|就是因为|之所以|真正想要|其实是|都怕|都担心|嫌贵)|(?:询价|问价|问价格|问多少钱|没回[复音]).{0,8}(?:说明|代表|就是|意味着)/],
+  ["限时限量", /仅剩|限时|限量|最后.{0,5}(?:名额|席|份|件|小时)|错过.{0,6}(?:再等|没有|涨价)/],
+  ["服务承诺", /(?:可|支持|提供|免费)(?:以|先|免费)?试用|(?:费用|报价|起步价)(?:已|均|都)?包[含括]|必赔|包赔|保证.{0,8}(?:送达|到货|退款|有效)|无条件退|不满意.{0,5}退|超时.{0,6}(?:赔|免单)|[0-9一二三四五六七八九十]+天无理由/],
   [
     "数据或价格",
     /\d+(?:[.,]\d+)*\s*(?:%|％|元|万元|亿元|美元|人|家|倍|小时|天|dB|杯|million|users|customers)|[¥￥$€]\s*\d/i,
@@ -244,29 +237,30 @@ const CLAIM_PATTERNS: Array<[ClaimSignal["kind"], RegExp]> = [
   ],
   [
     "研究归因",
-    /研究表明|调查显示|数据显示|实测显示|据.{1,24}(?:研究|报告|统计)|according to|research (?:shows|suggests)|study (?:found|shows)/i,
+    /(?:买家|顾客|客户|用户)(?:普遍|一致|纷纷)(?:反馈|表示|认为|认可)|研究表明|调查显示|数据显示|实测(?:显示|来看)|据.{1,24}(?:研究|报告|统计)|according to|research (?:shows|suggests)|study (?:found|shows)/i,
   ],
 ];
 
 /**
- * Advisory source-gap scanner: flags paragraphs containing numbers, comparisons, or research claims
+ * Advisory source-gap scanner: flags factual claims and promises
  * that have no accompanying URL citation or explicit Fact-Card attribution.
  */
 export function inspectClaimSignals(markdownOrText: string): ClaimSignal[] {
   const blocks = String(markdownOrText || "")
-    .split(/\n\s*\n|\r?\n(?=\s*[-*•]\s)/)
+    .split(/\r?\n|(?<=[。！？；])/)
     .map((b) => b.trim())
-    .filter((b) => b.length >= 12)
+    .filter(Boolean)
     .slice(0, 120);
 
   const signals: ClaimSignal[] = [];
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i];
-    const withoutUrls = block.replace(/https?:\/\/\S+/g, "");
+    const withoutUrls = stripAnswerUrls(block);
     const match = CLAIM_PATTERNS.find(([, re]) => re.test(withoutUrls));
     if (!match) continue;
-    const hasSourceUrl =
-      /https?:\/\/[^\s)）\]>,"']+/.test(block) || /口径来源|出处|报告\s*#|SLA|官方报价/.test(block);
+    // A vague attribution such as “官方报价” is not a retrievable reference.
+    const hasSourceUrl = extractUrlsFromText(block).length > 0 ||
+      /(?:口径来源|出处|来源)[：:]\s*(?!暂无|未知|待补|未填|企业提供资料|官方报价|无(?:[。；，\s]|$))[^\s。；，]{2,}/.test(block);
     signals.push({
       blockIndex: i + 1,
       kind: match[0],

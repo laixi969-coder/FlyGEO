@@ -83,7 +83,7 @@ export default function CreatorsPage() {
               达人合作与口碑种草寻访
             </h1>
             <p className="mt-1 text-sm text-[var(--ink-3)]">
-              筛选高 AI 引用结构的抖音、小红书、B站与知乎垂直达人，发起建联需求并追踪排期与发布链接
+              以下为内置示例。粉丝量、互动和报价未经实时核验，请先确认账号、合作范围与报价，再发起建联。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

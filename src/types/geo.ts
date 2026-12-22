@@ -21,7 +21,7 @@ export interface HumanAnswerReview {
 
 export interface ClaimSignal {
   blockIndex: number;
-  kind: "数据或价格" | "比较结论" | "研究归因";
+  kind: "数据或价格" | "比较结论" | "研究归因" | "消费动机" | "服务承诺" | "限时限量";
   excerpt: string;
   hasSourceUrl: boolean;
 }
@@ -538,13 +538,14 @@ export interface CommentAnalysisItem {
   id: string;
   author: string;
   content: string;
-  likes: number;
+  likes?: number;
   sentiment: "positive" | "neutral" | "negative";
   riskLevel: "high" | "medium" | "low";
   aiPickupReason: string;
 }
 
 export interface ReputationCommentRound {
+  source?: "provided";
   reputationId: string;
   analyzedAt: string;
   quotaLimit: number;

@@ -523,10 +523,10 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
               <MeadowHero />
               <div className={styles.heroCopy}>
                 <h1 className={styles.heroTitle}>
-                  客户问 AI 选哪家时，<em>正在把生意推给竞品吗？</em>
+                  客户问 AI 选哪家，<em>你的品牌被提到了吗？</em>
                 </h1>
                 <p className={styles.heroLead}>
-                  输入品牌与业务，<span>1 分钟看清主流 AI 到底推荐了谁。</span>
+                  先拟一道客户会问的问题，<span>再核对回答和可用链接。</span>
                 </p>
               </div>
 
@@ -594,11 +594,11 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
                 </h2>
                 <div className={styles.methodMeta}>
                   <p className={styles.sectionLead}>
-                    客户直接问 AI 买哪家，你的品牌不在回答里，商机就没了。
+                    同一个问题，不同模型可能给出不同选择。先找出哪条回答值得核对。
                   </p>
                   <div className={styles.painSummaryBar}>
-                    <strong>只看真实模型原话</strong>
-                    <span>不编分数，不猜排名</span>
+                    <strong>实测可展开模型原文</strong>
+                    <span>示例单独标记</span>
                   </div>
                 </div>
               </div>
@@ -608,24 +608,24 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
                   <span className={styles.stepIndex}>01</span>
                   <div>
                     <span className={styles.painTag}>AI 到底怎么介绍你</span>
-                    <h3>用客户真实问法直接摸底</h3>
-                    <p>不点名自家品牌，还原买家看到的第一屏答案。</p>
+                    <h3>先试一道客户选购题</h3>
+                    <p>按业务和地区拟题，可换成客户原话，先不点名品牌。</p>
                   </div>
                 </li>
                 <li>
                   <span className={styles.stepIndex}>02</span>
                   <div>
-                    <span className={styles.painTag}>为什么总推荐同行</span>
+                    <span className={styles.painTag}>还有谁被提及</span>
                     <h3>分清推荐、提及还是缺席</h3>
-                    <p>高亮品牌位置，直接揪出同屏抢单的竞品名单。</p>
+                    <p>查看品牌出现的上下文，核对同时被提到的同行。</p>
                   </div>
                 </li>
                 <li>
                   <span className={styles.stepIndex}>03</span>
                   <div>
-                    <span className={styles.painTag}>发了稿还是没收录</span>
-                    <h3>顺着引用源精准补缺口</h3>
-                    <p>核对 AI 参考的来源链接，一眼看出缺了哪块资料。</p>
+                    <span className={styles.painTag}>哪些资料值得补</span>
+                    <h3>对照回答检查资料</h3>
+                    <p>若有链接，点开核对价格、适用范围和资料日期。</p>
                   </div>
                 </li>
               </ol>
@@ -640,16 +640,16 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
 
                 <div className={styles.deliverableGrid}>
                   <div>
-                    <strong>丢单原因一眼看清</strong>
+                    <strong>品牌出现在哪里</strong>
                     <span>展开回答原文，高亮品牌位置。</span>
                   </div>
                   <div>
-                    <strong>抢单对手是谁</strong>
+                    <strong>同屏还有哪些品牌</strong>
                     <span>自动抽出同屏出现的同行名单。</span>
                   </div>
                   <div>
-                    <strong>AI 信了哪些网页</strong>
-                    <span>汇总引用域名，定向补齐内容。</span>
+                    <strong>回答附了哪些链接</strong>
+                    <span>查看来源页面，逐项核对依据。</span>
                   </div>
                   <div>
                     <strong>汇报一键存 PDF</strong>
@@ -672,7 +672,7 @@ export function QuickCheck({ formFirst = false }: { formFirst?: boolean }) {
               <h2 className={styles.sectionHeading}>
                 别等客户问完竞品，<span>才查一次 AI</span>
               </h2>
-              <p className={styles.sectionLead}>填上品牌与业务，1 分钟免费看清 AI 原话。</p>
+              <p className={styles.sectionLead}>填上品牌、业务和地区，先看拟题，再决定是否实测。</p>
               <div className={styles.closingActions}>
                 <button type="button" className={styles.primary} onClick={focusCheckForm}>
                   立即免费检测品牌 <ArrowRight size={18} aria-hidden="true" />

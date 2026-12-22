@@ -39,8 +39,10 @@ function Evidence({ id, revision, question, platform, allowOriginals }: { id: st
   if (error) return <button onClick={() => setAttempt(a => a + 1)}>原文载入失败，重试</button>;
   if (!rows) return <p role="status">正在读取原文…</p>;
   const visible = rows.map((sample, position) => ({sample, position})).filter(row => !platform || row.sample.platform === platform);
-  if (!visible.length) return <p>所选范围尚无实测原文。</p>;
-  return <div className={styles.evidence}>{visible.map(({sample,position}) => <SampleAnswer key={position} s={sample}
+  const missing = reportPlatforms.filter(p => (!platform || platform === p.id) && !rows.some(s => s.platform === p.id));
+  return <div className={styles.evidence}>
+    {!!missing.length && <p className={styles.matchCount}>{missing.map(p => p.name).join("、")} · 暂无回答，未计入提及统计</p>}
+    {visible.map(({sample,position}) => <SampleAnswer key={position} s={sample}
     snapshot={allowOriginals ? `/client-report/${id}/snapshot/${revision}/${question}/${position}` : undefined}/>)}</div>;
 }
 
@@ -133,15 +135,15 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
       {filtered.slice((page - 1) * pageSize, page * pageSize).map(q => {
         const bucket = q.platforms.filter(p => !platform || p.id === platform), measured = bucket.filter(p => p.samples);
         const latest = measured.reduce((d, p) => p.last > d ? p.last : d, "");
-        return <div className={styles.row} key={q.text}><button className={styles.question} aria-expanded={detail === q.text} onClick={() => setDetail(detail === q.text ? null : q.text)}><span><b>{q.core || "待补核心词"}</b><small>{q.longTail || "待补长尾词"}</small></span><span>{q.text}<small>{q.intent}{!q.enabled && " · 候选"}{Boolean(q.originalCount) && " · 有原话记录 " + q.originalCount + " 条"}{Boolean(q.seedCount) && " · 依据原话拓展"}</small></span>
+        return <div className={styles.row} key={q.text}><button className={styles.question} aria-expanded={detail === q.text} onClick={() => setDetail(detail === q.text ? null : q.text)}><span><b>{q.core || "待补核心词"}</b><small>{q.longTail || "待补长尾词"}</small></span><span>{q.text}<small>{q.intent}{!q.enabled && " · 候选"}{Boolean(q.originalCount) && " · 有原话记录 " + q.originalCount + " 条"}{Boolean(q.seedCount) && " · 依据原话拓展，待验证"}</small></span>
           <span><b>{platform ? measured.length ? bucket[0].mentions + "/" + bucket[0].samples + " 份提及" : "待测" : measured.length + "/7 家有回答"}</b><small>{latest ? dateLabel(latest) : "尚无取样时间"}</small></span></button>
-          {detail === q.text && <Evidence id={id} revision={last.revision} question={q.index} platform={platform} allowOriginals={data.delivery?.originals !== false}/>}</div>;
+          {detail === q.text && <Evidence key={last.revision} id={id} revision={last.revision} question={q.index} platform={platform} allowOriginals={data.delivery?.originals !== false}/>}</div>;
       })}{!filtered.length && <p className={styles.empty}>没有匹配的问法，可更换关键词或筛选条件。</p>}</div>
       <ReportPagination count={filtered.length} size={pageSize} page={page} pageKey="page" section="questions" label="问法"/>
     </section>
     <ReportActivity data={data} platform={platform} asOf={pinned ? last.date : undefined} />
     <ObservationDetails data={data} id={id} revision={last.revision} platform={platform} core={core} />
     <section className={styles.section}><h2>更新记录</h2><ol className={styles.history}>{history.slice(-12).reverse().map(h => <li key={h.revision}><span>{dateLabel(h.date)}</span><b>已测 {h.answered} / {h.target} 组</b><a className="underline" href={"?version="+h.revision}>查看第 {h.revision} 版</a></li>)}</ol></section>
-    <footer>覆盖按启用问法逐平台去重。{data.delivery?.originals===false?"此版未授权公开原文与来源。":"点击问法可核对取样入口、原文、来源和时间。"} <a href="/check?utm_source=客户报表" className="underline">预约品牌解读 ↗</a></footer>
+    <footer>覆盖按启用问法逐平台去重。问法记录不代表搜索量或购买结果。{data.delivery?.originals===false?"此版未授权公开原文与来源。":"点击问法可核对取样入口、原文、来源和时间。"} <a href="/check?utm_source=客户报表" className="underline">预约品牌解读 ↗</a></footer>
   </main>;
 }

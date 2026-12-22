@@ -1,3 +1,4 @@
+import { hasNumberReference } from "@/lib/geo/factNumbers";
 import { BusinessError } from "@/lib/business/database";
 import { consumeSiteAuditQuota } from "@/lib/business/entitlements";
 import { scriptSafeJson } from "@/lib/geo/exportText";
@@ -196,7 +197,7 @@ function parseJsonLdBlocks(html: string): {
 
 function generateLlmsTxt(brand: BrandProfile, targetUrl: string): string {
   const fc = brand.factCard;
-  const nums = (fc?.keyNumbers || [])
+  const nums = (fc?.keyNumbers || []).filter(hasNumberReference)
     .map((n) => `- ${n.label}: ${n.value} (Source: ${n.source}, As of ${n.asOf})`)
     .join("\n");
 
@@ -209,12 +210,12 @@ function generateLlmsTxt(brand: BrandProfile, targetUrl: string): string {
 - Core Categories: ${brand.categories.join(", ")}
 - Official Website: ${targetUrl || brand.website || "N/A"}
 
-## Key Verified Metrics
-${nums || "- Add 3 verifiable brand numbers with source & date in FlyGEO Fact Card"}
+## Metrics with Sources
+${nums || "- No dated metrics provided"}
 
 ## Best Fit & Boundaries
-- Suitable For: ${fc?.suitableFor || "Target customers matching core category needs"}
-- Not Suitable For: ${fc?.notSuitableFor || "Specify honest boundaries to increase AI citation trust"}
+- Suitable For: ${fc?.suitableFor || "Not specified"}
+- Not Suitable For: ${fc?.notSuitableFor || "Not specified"}
 `;
 }
 

@@ -1,3 +1,4 @@
+import { inquiryFor } from "@/lib/geo/userQuestions";
 import { InvalidOfficeFile, maxUploadBytes, officeTextArchive, readOfficeSheets } from "@/lib/server/officeUpload";
 import { BusinessError } from "@/lib/business/database";
 import { assertServerKeyBudget } from "@/lib/business/entitlements";
@@ -236,12 +237,12 @@ ${UNTRUSTED_DATA_POLICY}
 2. 输出每一项必须包含：
    - rawTerm: 原始词或提炼出的核心搜索词
    - coreKeyword: 归纳后的核心母词（2-14字，同类词尽量归到同一 coreKeyword 下便于聚合）
-   - longTailKeyword: 具体的长尾词（包含人群、场景、预算、痛点或比较条件）
-   - suggestedPrompt: 转化为真实用户会在豆包/DeepSeek/Kimi/ChatGPT 里自然提问的口语化 GEO 场景问法（禁止僵硬关键词堆砌，禁止无中生有虚构品牌名）
+   - longTailKeyword: 具体的长尾词（包含使用者、场景、想获得的体验、预算或替代方案）
+   - suggestedPrompt: 拟一条待验证的口语问题，聚焦一次实际选择，区分喜爱理由、顾虑与决定（禁止僵硬关键词堆砌，禁止无中生有虚构品牌名）
    - intent: 只能取 "品类推荐" | "场景痛点" | "对比评测" | "口碑避坑"
    - tier: 只能取 "头部" | "中部" | "长尾" | "品牌词"
    - pool: 只能取 "neutral" | "negative" | "event"（负向/避坑/投诉归 negative，竞品对比/榜单/节点归 event，其余归 neutral）
-   - heatScore: 20-98 整数，评估该词在 AI 问答中的决策价值与热度
+   - heatScore: 20-98 整数，仅评估选题优先级，不推测搜索量
 3. 严禁输出 Markdown 代码块或额外解释，严格只输出纯 JSON：
 {"items":[{"rawTerm":"...","coreKeyword":"...","longTailKeyword":"...","suggestedPrompt":"...","intent":"...","tier":"...","pool":"...","heatScore":78}]}`;
 
@@ -256,7 +257,7 @@ ${UNTRUSTED_DATA_POLICY}
   };
 
   const userPrompt = isDocHeavy
-    ? `品牌与归属区上下文：${JSON.stringify(brandContext)}\n\n请从以下原始文档中提炼并拆解出 12 到 35 条高价值、去重、覆盖不同意图（品类推荐/场景痛点/对比评测/口碑避坑）的 FlyGEO 关键词与场景问法：\n\n${wrapUntrusted("上传的原始文档", plainDocumentText, 6000)}`
+    ? `品牌与归属区上下文：${JSON.stringify(brandContext)}\n\n请从以下原始文档中提炼并拆解出 至多 35 条有材料依据的高价值、去重、覆盖不同意图（品类推荐/场景痛点/对比评测/口碑避坑）的 FlyGEO 关键词与场景问法：\n\n${wrapUntrusted("上传的原始文档", plainDocumentText, 6000)}`
     : `品牌与归属区上下文：${JSON.stringify(brandContext)}\n\n以下是初步解析出的 ${sampleForAi.length} 条关键词（含已有搜索量），请对它们进行深度核心词聚类、长尾梳理，并将生硬搜索词改写为自然的 AI 场景问法（保留全部高价值词条，去除明显垃圾词）：\n${wrapUntrusted("导入词表样本", JSON.stringify(
         sampleForAi.map((it) => ({
           rawTerm: it.rawTerm,
@@ -304,13 +305,14 @@ ${UNTRUSTED_DATA_POLICY}
     seen.add(key);
 
     const orig = volumeByRaw.get(key);
-    const intent = VALID_INTENTS.includes(obj.intent as PromptIntent)
+    const direct = inquiryFor(rawTerm);
+    const intent = direct ? "场景痛点" : VALID_INTENTS.includes(obj.intent as PromptIntent)
       ? (obj.intent as PromptIntent)
       : "品类推荐";
     const tier = VALID_TIERS.includes(obj.tier as PromptTier)
       ? (obj.tier as PromptTier)
       : "中部";
-    const pool = (VALID_POOLS as readonly string[]).includes(String(obj.pool))
+    const pool = direct ? "neutral" : (VALID_POOLS as readonly string[]).includes(String(obj.pool))
       ? (obj.pool as "neutral" | "negative" | "event")
       : intent === "口碑避坑"
         ? "negative"
@@ -328,7 +330,7 @@ ${UNTRUSTED_DATA_POLICY}
       rawTerm: rawTerm.slice(0, 140),
       coreKeyword: String(obj.coreKeyword || scopeName || rawTerm).trim().slice(0, 40),
       longTailKeyword: String(obj.longTailKeyword || rawTerm).trim().slice(0, 120),
-      suggestedPrompt: suggestedPrompt.slice(0, 260),
+      suggestedPrompt: direct ? rawTerm.slice(0, 260) : suggestedPrompt.slice(0, 260),
       intent,
       tier,
       pool,

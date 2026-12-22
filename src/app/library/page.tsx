@@ -1,5 +1,7 @@
 "use client";
 
+import { hasNumberReference } from "@/lib/geo/factNumbers";
+import { savedLocally } from "@/store/workspaceStorage";
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import { scriptSafeJson } from "@/lib/geo/exportText";
 import React, { useEffect, useMemo, useState } from "react";
@@ -75,7 +77,7 @@ export default function LibraryPage() {
     label: "",
     value: "",
     source: "",
-    asOf: new Date().toISOString().slice(0, 7),
+    asOf: "",
   });
   const [newForbidden, setNewForbidden] = useState("");
   const [drafting, setDrafting] = useState(false);
@@ -186,7 +188,7 @@ export default function LibraryPage() {
         description: card.definition || brand.summary,
         areaServed: brand.region || undefined,
         knowsAbout: brand.categories,
-        additionalProperty: card.keyNumbers.map((n) => ({
+        additionalProperty: card.keyNumbers.filter(hasNumberReference).map((n) => ({
           "@type": "PropertyValue",
           name: n.label,
           value: n.value,
@@ -200,17 +202,23 @@ export default function LibraryPage() {
 
   const aiDataUnitLlms = useMemo(() => {
     if (!brand) return "";
-    const nums = card.keyNumbers
+    const nums = card.keyNumbers.filter(hasNumberReference)
       .map((n) => `- ${n.label}: ${n.value} (${n.source}, ${n.asOf})`)
       .join("\n");
-    return `# ${brand.name}\n> ${card.definition || brand.summary}\n\n## Verified Numbers\n${nums || "- 待补充"}\n\n## Suitable For\n${card.suitableFor || "待补充"}\n\n## Not Suitable For\n${card.notSuitableFor || "待补充"}`;
+    return `# ${brand.name}\n> ${card.definition || brand.summary}\n\n## Numbers with Sources\n${nums || "- 待补充"}\n\n## Suitable For\n${card.suitableFor || "待补充"}\n\n## Not Suitable For\n${card.notSuitableFor || "待补充"}`;
   }, [brand, card]);
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!brand) return;
     updateFactCard(brand.id, card);
     const asList = (text: string) => [...new Set(text.split(/[、，,\n]/).map((v) => v.trim()).filter(Boolean))];
     updateBrand(brand.id, { archive, aliases: asList(aliasText), categories: asList(categoryText) });
+    try {
+      await savedLocally();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "保存失败");
+      return;
+    }
     setSavedFlash(true);
     setTimeout(() => setSavedFlash(false), 1500);
   };
@@ -248,7 +256,7 @@ export default function LibraryPage() {
   };
 
   const handleAddNumber = () => {
-    if (!newNum.label.trim() || !newNum.value.trim() || !newNum.source.trim() || !newNum.asOf) {
+    if (!hasNumberReference({ ...newNum, id: "" })) {
       setErrorMsg("请填写指标、数值、出处和口径时间。");
       return;
     }
@@ -266,7 +274,7 @@ export default function LibraryPage() {
       label: "",
       value: "",
       source: "",
-      asOf: new Date().toISOString().slice(0, 7),
+      asOf: "",
     });
   };
 
@@ -281,7 +289,7 @@ export default function LibraryPage() {
               品牌知识库与权威事实卡
             </h1>
             <p className="mt-1 text-sm text-[var(--ink-3)]">
-              品牌口径的唯一来源——所有 GEO 稿件均从此事实卡派生，核对台自动校验口径命中与禁用词拦截
+              记录品牌资料与适用边界。核对台会提示数字差异和禁用词，发布前请核实原始依据。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -323,7 +331,7 @@ export default function LibraryPage() {
               className="flex h-9 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
             >
               {savedFlash ? <Check className="h-3.5 w-3.5" strokeWidth={1.75} /> : null}
-              <span>{savedFlash ? "已保存权威口径" : "保存事实卡"}</span>
+              <span>{savedFlash ? "事实卡已保存" : "保存事实卡"}</span>
             </button>
           </div>
         </div>
@@ -836,7 +844,7 @@ export default function LibraryPage() {
               <div>
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-medium text-[var(--ink-1)]">1. 品牌定义句</h2>
-                  <span className="text-[11px] text-[var(--ink-3)]">AI 介绍品牌时直接引用的一句</span>
+                  <span className="text-[11px] text-[var(--ink-3)]">用一句话说清为谁提供什么</span>
                 </div>
                 <textarea
                   rows={2}
@@ -867,7 +875,7 @@ export default function LibraryPage() {
               <div>
                 <h2 className="text-sm font-medium text-[var(--ink-1)]">2 & 3. 适合与不适合</h2>
                 <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-                  边界描述越客观具体，AI 搜索引擎越信任并倾向于在匹配场景中主动推荐
+                  写清服务对象和限制条件，帮助读者判断是否适合自己的场景。
                 </p>
               </div>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -901,7 +909,7 @@ export default function LibraryPage() {
                   4. 关键数字（{card.keyNumbers.length} 条 · 附出处与口径时间）
                 </h2>
                 <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-                  价格、门店数、交付时效、实测参数等会被 AI 直接复述的数字，附时间便于 AI 判定新旧
+                  仅将附有具体出处和月份的数字带入草稿和导出。公开前请核实适用范围与授权。
                 </p>
               </div>
 
@@ -916,7 +924,7 @@ export default function LibraryPage() {
                         {num.label}：<span className="font-mono text-[var(--accent)]">{num.value}</span>
                       </div>
                       <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">
-                        出处：{num.source} · 口径时间 {num.asOf}
+                        {hasNumberReference(num) ? `出处：${num.source} · 口径时间 ${num.asOf}` : "待核对出处与月份，暂不引用"}
                       </div>
                     </div>
                     <button
@@ -976,10 +984,10 @@ export default function LibraryPage() {
             <section className="space-y-3 fg-card p-5">
               <div>
                 <h2 className="text-sm font-medium text-[var(--ink-1)]">
-                  5. 禁用表达（{card.forbiddenWords.length} 个 · 稿件核对台自动拦截）
+                  5. 禁用表达（{card.forbiddenWords.length} 个 · 稿件核对台提示）
                 </h2>
                 <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-                  列入此处的不实承诺、历史过期口径或极限词将在 GEO 撰稿与核对台自动标红拦截
+                  列入此处的不实承诺、历史过期口径或极限词将在 GEO 撰稿与核对台自动标红提示
                 </p>
               </div>
 

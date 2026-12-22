@@ -22,7 +22,7 @@ import { GeoShell } from "@/components/shell/GeoShell";
 import { KeywordZoneImporter } from "@/components/keywords/KeywordZoneImporter";
 import { DomesticCoveragePanel } from "@/components/probes/DomesticCoveragePanel";
 import { UserQuestionLibrary } from "@/components/probes/UserQuestionLibrary";
-import { questionKey } from "@/lib/geo/userQuestions";
+import { decisionFor, questionKey } from "@/lib/geo/userQuestions";
 import { ScopeDot } from "@/components/ui/ScopeMark";
 import {
   diagnoseCrossModel,
@@ -489,7 +489,7 @@ export default function ProbesPage() {
                       {(p.coreKeyword || p.longTailKeyword) && <p className="mt-1 text-[var(--ink-3)]">{[p.coreKeyword, p.longTailKeyword].filter(Boolean).join(" · ")}</p>}
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         {!!p.originalSources?.length && <span>有用户原话记录 · {p.originalSources.length} 条</span>}
-                        {!!p.expansionSources?.length && <span>依据原话拓展</span>}
+                        {!!p.expansionSources?.length && <span>依据原话拓展 · 待验证</span>}
                         {p.tier && (
                           <span
                             className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
@@ -504,7 +504,7 @@ export default function ProbesPage() {
                           </span>
                         )}
                         <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] text-[var(--accent)]">
-                          {p.intent}
+                          {decisionFor(p.text)?.label ?? p.intent}
                         </span>
                         {typeof p.heatScore === "number" && (
                           <span className="font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
@@ -661,10 +661,10 @@ export default function ProbesPage() {
           <section className="fg-card p-5">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-medium text-[var(--ink-1)]">
-                跨模型 6 档归因诊断（区分联网侧 vs 不联网侧）
+                跨模型提及情况
               </h2>
               <span className="text-[11px] text-[var(--ink-3)]">
-                仅描述本轮观测结果，建议点开下方原话完成人工核验
+                每题取最近一轮有效接口回答，未返回的样本不计入分母
               </span>
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -688,7 +688,7 @@ export default function ProbesPage() {
                       </span>
                     </div>
                     <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--ink-2)]">
-                      {diagnosis.detail}
+                      {diagnosis.detail} {diagnosis.nextStep}
                     </p>
                     <div className="mt-2 flex items-center justify-between text-[11px] text-[var(--ink-3)]">
                       <span className="font-mono tabular-nums">

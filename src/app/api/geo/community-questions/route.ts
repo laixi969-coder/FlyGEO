@@ -45,14 +45,18 @@ async function handleGet(request: Request) {
     const segments = new Intl.Segmenter("zh", { granularity: "word" }).segment(keyword.toLowerCase());
     const terms = Array.from(segments).filter(segment => segment.isWordLike).map(segment => segment.segment);
     const topics = [];
+    const seen = new Set<number>();
     for (const { _source: topic } of data.hits) {
-      if (!topic || !Number.isSafeInteger(topic.id) || typeof topic.title !== "string" || typeof topic.created !== "string") continue;
+      if (!topic?.id || !/^[1-9]\d{0,9}$/.test(String(topic.id)) || !Number.isInteger(topic.id) || seen.has(topic.id) ||
+          typeof topic.title !== "string" || typeof topic.created !== "string") continue;
       const title = topic.title.trim();
       const searchable = (title + " " + (topic.content || "")).toLowerCase();
       if (!terms.length || !terms.every(term => searchable.includes(term))) continue;
-      if (!/[?？]|求助|请教|求推荐|怎么|有没有|如何|哪[个里些家]|能否|能不能|是不是|[吗么][啊呀呢\s]*$/.test(title)) continue;
+      if (!/[?？]|求助|请教|求推荐|多少钱|怎么|有没有|如何|哪[个里些家]|能否|能不能|是不是|[吗么][啊呀呢\s]*$/.test(title)) continue;
       const observedOn = topic.created.slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(observedOn)) continue;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(observedOn) || !Number.isFinite(Date.parse(observedOn)) ||
+          new Date(observedOn).toISOString().slice(0, 10) !== observedOn) continue;
+      seen.add(topic.id);
       topics.push({ id: topic.id, title, observedOn, reference: "https://cn.v2ex.com/t/" + topic.id });
     }
     return NextResponse.json({ topics });

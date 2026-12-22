@@ -85,7 +85,6 @@ function ContentStudioInner() {
     setErrorMsg(null);
     try {
       const skill = allSkills.find((s) => s.id === skillId) || null;
-      if (skill) incrementSkillUsage(skill.id);
 
       const { response: res, data } = await fetchBrandUsage(brand.id, "/api/geo/content", {
         method: "POST",
@@ -101,6 +100,7 @@ function ContentStudioInner() {
       });
       if (!res.ok) throw new Error(data.error || "生成失败");
 
+      if (skill) incrementSkillUsage(skill.id);
       const created = addArticle({
         actionId: action?.promptText === targetPrompt.trim() ? action.id : undefined,
         brandId: brand.id,
@@ -144,7 +144,7 @@ function ContentStudioInner() {
             GEO 稿件工坊与发布回填闭环
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-3)]">
-            按目标信源平台规则生成高引用结构化稿件，自动扫描广告法极限词，发布后回填链接闭环追踪
+            围绕选购问题写稿，核对主张与来源，发布后按同一问句复测
           </p>
         </div>
 
@@ -230,7 +230,7 @@ function ContentStudioInner() {
                 rows={3}
                 value={extraNotes}
                 onChange={(e) => setExtraNotes(e.target.value)}
-                placeholder="例如：质检报告编号、具体实测参数、价格区间或真实案例数据"
+                placeholder="填写获准公开的条款、样张说明或测量条件，注明出处与日期"
                 className="w-full resize-none rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] p-2.5 text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-white"
               />
             </label>
@@ -362,7 +362,7 @@ function ContentStudioInner() {
                     <div className="rounded-lg border border-[var(--down)]/25 bg-[var(--down-soft)] p-3 text-xs text-[var(--down)]">
                       <div className="flex items-center gap-1.5 font-medium">
                         <AlertTriangle className="h-4 w-4" strokeWidth={1.5} />
-                        <span>核对台拦截：命中「品牌事实卡」禁用表达</span>
+                        <span>核对台提示 · 命中「品牌事实卡」禁用表达</span>
                       </div>
                       <p className="mt-1">
                         请修改后再发布：{activeArticle.forbiddenHits?.join("、")}
@@ -372,7 +372,7 @@ function ContentStudioInner() {
 
                   {(activeArticle.factCardHits?.length || 0) > 0 && (
                     <div className="rounded-lg border border-[var(--accent)]/25 bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--accent)]">
-                      <span className="font-medium">事实卡口径已派生：</span>
+                      <span className="font-medium">与事实卡文字匹配，适用条件仍需核对　</span>
                       <span>{activeArticle.factCardHits?.join(" · ")}</span>
                     </div>
                   )}
@@ -381,7 +381,7 @@ function ContentStudioInner() {
                     <div className="rounded-lg border border-[var(--warn)]/25 bg-[var(--warn-soft)] p-3 text-xs text-[var(--warn)]">
                       <div className="flex items-center gap-1.5 font-medium">
                         <AlertTriangle className="h-4 w-4" strokeWidth={1.5} />
-                        <span>核对台合规提示（建议发布前替换）</span>
+                        <span>发布前请核对以下表述</span>
                       </div>
                       <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
                         {activeArticle.complianceIssues.map((iss, i) => (
@@ -391,22 +391,19 @@ function ContentStudioInner() {
                     </div>
                   ) : (
                     <div className="rounded-lg bg-[var(--up-soft)] px-3 py-2 text-xs text-[var(--up)]">
-                      核对台通过：未检测到品牌禁用表达与广告法极限词
+                        未命中当前禁用词和极限词规则
                     </div>
                   )}
 
                   {/* Claim Source-Gap Scanner (inspired by echogeo claim-signals) */}
                   {(() => {
-                    const claims =
-                      activeArticle.claimSignals && activeArticle.claimSignals.length > 0
-                        ? activeArticle.claimSignals
-                        : inspectClaimSignals(activeArticle.content);
+                    const claims = inspectClaimSignals(activeArticle.title + "\n" + activeArticle.content);
                     const unsourced = claims.filter((c) => !c.hasSourceUrl);
                     if (unsourced.length === 0) return null;
                     return (
                       <div className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 text-xs">
                         <div className="font-medium text-[var(--ink-1)]">
-                          主张缺来源巡检：发现 {unsourced.length} 处数据/比较表述未附出处链接或口径标注
+                          {unsourced.length} 处表述缺少可查出处，请核对原始材料，无法确认时收窄或删除该说法
                         </div>
                         <ul className="mt-1.5 space-y-1 text-[11px] text-[var(--ink-2)]">
                           {unsourced.slice(0, 4).map((c, idx) => (

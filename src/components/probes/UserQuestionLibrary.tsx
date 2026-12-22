@@ -4,7 +4,8 @@ import { useMemo, useRef, useState } from "react";
 import { CommunityQuestions } from "./CommunityQuestions";
 import { journey, unansweredVoices } from "@/lib/geo/opportunities";
 import { domesticCoverage } from "@/lib/geo/domesticCoverage";
-import { groupSources, parseSourceFile, questionKey, voiceChannels } from "@/lib/geo/userQuestions";
+import { groupSources, decisionFor, parseSourceFile, questionKey, voiceChannels } from "@/lib/geo/userQuestions";
+import { savedLocally } from "@/store/workspaceStorage";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { UserQuestionSource, VoiceChannel } from "@/types/geo";
 
@@ -62,33 +63,39 @@ export function UserQuestionLibrary({brandId,busy,onExpand}: Props) {
     }
     return counts;
   }, [byText, probes, brandId]);
-  const save = () => {
+  const save = async () => {
     try {
       const input = text.split(/\r?\n/).map(q=>q.trim()).filter(Boolean).map(q=>({text:q, core, longTail, reference, observedOn:day, channel}));
       if (!input.length) return;
       const added = captureQuestionSources(brandId,input);
-      setFeedback("已收录 " + added + " 条原话，跳过 " + (input.length-added) + " 条已有记录。");
       setText("");
+      await savedLocally();
+      setFeedback("已收录 " + added + " 条原话，跳过 " + (input.length-added) + " 条已有记录。");
     } catch(e) { setFeedback(e instanceof Error ? e.message : "保存失败"); }
   };
-  const useOriginal = (source: UserQuestionSource) => {
+  const useOriginal = async (source: UserQuestionSource) => {
     const match = byText.get(questionKey(source.text));
     const ids = sources.filter(s => questionKey(s.text) === questionKey(source.text)).map(s => s.id);
     addPromptsBatch(brandId,[{ text:source.text, coreKeyword:match?.coreKeyword || source.core, longTailKeyword:match?.longTailKeyword || source.longTail,
       intent:match?.intent || "场景痛点",tier:match?.tier || "长尾",enabled:false,origin:"voice",originalSources:ids }]);
-    setFeedback(match ? "已为题库中的同一句问法关联来源。" : "已将这句原话加入候选题，可在客户报表中查看。");
+    try {
+      await savedLocally();
+      setFeedback(match ? "已为题库中的同一句问法关联来源。" : "已将这句原话加入候选题，可在客户报表中查看。");
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "保存失败");
+    }
   };
   return <section id="user-questions" className="fg-card space-y-3 p-5">
     <h2 className="font-semibold text-[var(--ink-1)]">用户原话库</h2>
     <p className="text-sm text-[var(--ink-2)]">记录客户当时怎么问、在哪里问。按核心词查看反复出现的需求，再决定哪些原题或追问进入监测。</p>
     {candidates.length>0 && <details className="text-xs">
       <summary className="cursor-pointer font-medium text-[var(--accent)]">未启用的真实问句 · {candidates.length} 题，查看来源数最多的 10 题</summary>
-      <p className="my-2 text-[var(--ink-3)]">按不同渠道和来源编号去重。加入候选后可在客户报表中显示，先确认原话已脱敏。</p>
+      <p className="my-2 text-[var(--ink-3)]">按渠道和来源去重，来源数不代表人数或搜索量。询价、顾虑和后续选择需分开核对。加入候选前请确认原话已脱敏并获准展示。</p>
       {candidates.slice(0,10).map(({source,references})=>{
         const existing = byText.get(questionKey(source.text));
         return <div key={source.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] py-3">
           <div className="min-w-0 flex-1 break-words"><b>{source.text}</b>
-            <p className="mt-1 text-[var(--ink-3)]">{journey(source.text)} · {references.size} 个来源 · 最近 {source.observedOn}</p>
+            <p className="mt-1 text-[var(--ink-3)]">{decisionFor(source.text)?.label ?? journey(source.text)} · {references.size} 个来源 · 最近 {source.observedOn}</p>
           </div>
           <button type="button" className="text-[var(--accent)]" disabled={existing?.originalSources?.includes(source.id)} onClick={()=>useOriginal(source)}>
             {existing?.originalSources?.includes(source.id)?"已关联候选题":existing?"关联已有问句":"加入候选"}
@@ -124,6 +131,7 @@ export function UserQuestionLibrary({brandId,busy,onExpand}: Props) {
         try {
           const rows=parseSourceFile(await file.text());
           const count=captureQuestionSources(brandId,rows);
+          await savedLocally();
           setFeedback("本次新增 " + count + " 条原话，跳过 " + (rows.length-count) + " 条重复记录。");
         } catch(err) {setFeedback(err instanceof Error ? err.message : "读取文件失败");}
       }}/>

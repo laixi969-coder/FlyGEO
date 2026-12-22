@@ -67,7 +67,7 @@ export default function MediaDistributionPage() {
   const [dispatchMsg, setDispatchMsg] = useState<string | null>(null);
   const [urlInputs, setUrlInputs] = useState<Record<string, string>>({});
 
-  // Auto-detect weak engines for the active brand (mention rate < 60%)
+  // Auto-detect weak engines for the active brand (mention rate < 65%)
   const weakEngines = useMemo(() => {
     const map = new Map<string, { short: string; total: number; hits: number }>();
     for (const p of brandProbes) {
@@ -92,8 +92,7 @@ export default function MediaDistributionPage() {
     }).sort((a, b) => {
       const aWeakHits = a.coveredEngines.filter((e) => weakEngines.includes(e)).length;
       const bWeakHits = b.coveredEngines.filter((e) => weakEngines.includes(e)).length;
-      if (bWeakHits !== aWeakHits) return bWeakHits - aWeakHits;
-      return b.indexRate - a.indexRate;
+      return bWeakHits - aWeakHits;
     });
   }, [mediaChannels, typeFilter, engineFilter, backlinkOnly, maxPrice, weakEngines]);
 
@@ -235,7 +234,7 @@ export default function MediaDistributionPage() {
               媒体发稿与弱势引擎精准补位
             </h1>
             <p className="mt-1 text-sm text-[var(--ink-3)]">
-              按「弱势 AI 引擎」自动匹配高收录新闻媒体、自媒体与海外付费媒体网络，出稿链接自动回填至效果验证
+              目录中的报价和排期供参考。先核对渠道与受众，发稿后凭链接复测引用情况。
             </p>
           </div>
 
@@ -260,7 +259,7 @@ export default function MediaDistributionPage() {
                   {eng}
                 </button>
               ))}
-              <span className="text-[var(--ink-2)]">已自动将优先喂养这些引擎的高收录渠道置顶</span>
+              <span className="text-[var(--ink-2)]">按目录中匹配的引擎标签排序，实际引用待复测</span>
             </div>
           </div>
         )}
@@ -326,7 +325,7 @@ export default function MediaDistributionPage() {
             </label>
           </div>
           <span className="font-mono text-[var(--ink-3)] tabular-nums">
-            共 {filteredChannels.length} 个精选白名单渠道
+            共 {filteredChannels.length} 个候选渠道
           </span>
         </section>
 
@@ -381,7 +380,6 @@ export default function MediaDistributionPage() {
                 <div className="mt-auto flex items-center justify-between border-t border-[var(--border)] pt-3.5 text-xs">
                   <div className="flex items-center gap-3 font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
                     <span>出稿率 {ch.publishRate}%</span>
-                    <span>AI 收录 {ch.indexRate}%</span>
                     <span>约 {ch.turnaroundHours}h</span>
                   </div>
                   <button

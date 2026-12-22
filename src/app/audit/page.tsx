@@ -1,5 +1,6 @@
 "use client";
 
+import { hasNumberReference } from "@/lib/geo/factNumbers";
 import { productFetch } from "@/lib/business/client";
 import { scriptSafeJson } from "@/lib/geo/exportText";
 import React, { useEffect, useState } from "react";
@@ -16,12 +17,12 @@ const DOUYIN_CHECKS = [
   {
     id: "dy-bio",
     title: "主页简介首行写明「品牌事实卡定义句 + 服务地域」",
-    desc: "豆包/头条 AI 抓取主页简介作为官方摘要来源，前 60 字必须包含主营品类、客群与地域。",
+    desc: "先说明服务对象、主营品类和实际覆盖地区，让访客判断是否适用。",
   },
   {
     id: "dy-pin",
-    title: "3 条置顶视频分别对应「品牌介绍 / 实测对比 / 常见问答」",
-    desc: "带清晰字幕与口播关键词，让语音转写（ASR）直接沉淀为豆包可引用的事实语料。",
+    title: "置顶内容能回答「适合我吗、怎样核对、下一步做什么」",
+    desc: "用字幕标注拍摄条件和对比对象。没有实际体验记录时，演示如何自行核对。",
   },
   {
     id: "dy-tag",
@@ -31,7 +32,7 @@ const DOUYIN_CHECKS = [
   {
     id: "dy-verify",
     title: "已完成蓝 V 企业认证并挂载官网/门店 POI",
-    desc: "官方认证主体与地理 POI 坐标可显著提升本地地域问句在豆包中的置信度权重。",
+    desc: "核对经营主体和门店地址，帮助到店用户区分同名商户。",
   },
 ];
 
@@ -94,9 +95,10 @@ export default function AuditPage() {
 
   if (!brand) return null;
 
-  const dyBioTemplate = `${brand.name}官方账号｜${brand.region}${brand.categories[0] || "核心品类"}
+  const number = brand.factCard?.keyNumbers?.find(hasNumberReference);
+  const dyBioTemplate = `${brand.name}｜${brand.region}${brand.categories[0] || ""}
 ${brand.factCard?.definition || brand.summary}
-${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[0].label} ${brand.factCard.keyNumbers[0].value}` : ""}`.trim();
+${number ? `${number.label} ${number.value}（${number.source}，${number.asOf}）` : ""}`.trim();
 
   const dyDoneCount = DOUYIN_CHECKS.filter((c) => dyChecked[c.id]).length;
 
@@ -306,7 +308,7 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
                   {report.claimSignals && report.claimSignals.length > 0 && (
                     <div className="rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs">
                       <div className="font-medium text-[var(--ink-1)]">
-                        官网正文主张来源巡检（发现 {report.claimSignals.length} 处数据/比较表述）
+                        官网正文主张来源巡检（发现 {report.claimSignals.length} 处待核表述）
                       </div>
                       <div className="mt-2 space-y-1.5 text-[11px] text-[var(--ink-2)]">
                         {report.claimSignals.slice(0, 5).map((cs, i) => (
@@ -391,10 +393,10 @@ ${brand.factCard?.keyNumbers?.[0] ? `核心口径：${brand.factCard.keyNumbers[
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="text-sm font-medium text-[var(--ink-1)]">
-                    抖音主页 AI 可读性清零清单（影响豆包 & 头条 AI 推荐）
+                    抖音主页信息核对
                   </h2>
                   <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-                    逐项核对官方抖音号，将待改项清零后可显著提升豆包对品牌的实体识别与地域推荐准确度
+                    按实际页面逐项核对。完成清单后可同题复测，观察回答是否准确。
                   </p>
                 </div>
                 <span className="rounded-md bg-[var(--accent-soft)] px-2.5 py-1 font-mono text-xs text-[var(--accent)]">

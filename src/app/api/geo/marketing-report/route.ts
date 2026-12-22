@@ -3,6 +3,7 @@ import { BusinessError } from "@/lib/business/database";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
+import { decisionFor } from "@/lib/geo/userQuestions";
 import type { keywordReport } from "@/lib/geo/keywordReport";
 import type { PlatformCoverage } from "@/lib/geo/domesticCoverage";
 import type { summarizeProbeEvidence } from "@/lib/geo/measurements";
@@ -71,8 +72,10 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
   const coverage = body.coverage;
   const complete = coverage?.filter((r) => r.full).length ?? 0;
   const coverageLabel = coverage?.length ? `国内七家中有 ${complete}/7 家答齐当前启用的 ${coverage[0].requiredQuestions} 道题。` : "";
-  const executiveSummary = coverageLabel + `${models.length} 个取样入口共返回 ${total} 条真实回答，覆盖 ${questions.length} 道题。自然问句品牌提及为 ${fraction(discovery.hits, discovery.total)}，其中出现明确推荐位次的为 ${fraction(discovery.ranked, discovery.total)}。点名问句品牌提及为 ${fraction(branded.hits, branded.total)}。仅给产品名时回答提及母品牌为 ${fraction(product.hits, product.total)}。共有 ${linked} 条回答带来源网址，${cited} 条带服务商标注的引用网址。`;
+  const executiveSummary = coverageLabel + `${models.length} 个取样入口共返回 ${total} 条真实回答，覆盖 ${questions.length} 道题。自然问句品牌提及为 ${fraction(discovery.hits, discovery.total)}，其中出现列表位次的为 ${fraction(discovery.ranked, discovery.total)}。点名问句品牌提及为 ${fraction(branded.hits, branded.total)}。仅给产品名时回答提及母品牌为 ${fraction(product.hits, product.total)}。共有 ${linked} 条回答带来源网址，${cited} 条带服务商标注的引用网址。`;
   const products = brand.archive?.products ?? [];
+  const inquiry = body.keywords?.find(q => q.enabled && q.originalCount > 0 && decisionFor(q.text));
+  const check = inquiry && decisionFor(inquiry.text)?.check;
   const actions = body.openActions ?? [];
   const peers = body.competitorLeaderboard.filter((c) => !c.isSelf);
   const publicSources = brand.sources.filter((s) => s.verified && /^https?:\/\//i.test(s.url || ""));
@@ -90,9 +93,9 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
     ...(products.length ? ["", ...products.map((p) => `- ${p.name}｜${p.description}`)] : []),
     "", `档案中有 ${publicSources.length} 个同时具备网址和已核验标记的来源。已登记 ${brand.archive?.faqs.length ?? 0} 条品牌问答，${brand.archive?.cases.length ?? 0} 个客户案例。`, "",
     ...(body.keywords?.length ? ["## 核心词、长尾词与场景问法", "",
-      "词项按品牌业务拟定。平台数字为该题提及母品牌的回答数 / 该题实际回答数。待测题单列，搜索量尚未接入。",
-      "", "| 核心词 | 长尾词 | 场景问法 | 意图 | 平台提及 / 回答 |", "| --- | --- | --- | --- | --- |",
-      ...body.keywords.map((q) => "| " + [q.core || "待补", q.longTail || "待补", q.text, q.intent,
+      "平台数字为提及母品牌的回答数 / 实际回答数。候选问法不代表搜索量。询价只说明问过价格，顾虑是否改变选择要另查后续行为。",
+      "", "| 核心词 | 长尾词 | 场景问法 | 问法依据 | 意图 | 平台提及 / 回答 |", "| --- | --- | --- | --- | --- | --- |",
+      ...body.keywords.map((q) => "| " + [q.core || "待补", q.longTail || "待补", q.text, q.basis || "未记录", q.intent,
         q.platforms.map((p) => p.name + " " + p.mentions + "/" + p.total).join("、") || (q.enabled ? "待测" : "候选 · 待测")].map(tableCell).join(" | ") + " |"),
       ""] : []),
     "## 取样入口明细", "", "| 模型或官网入口 | 自然提及 | 自然有位次 | 点名提及 | 产品题提及母品牌 | 有网址的回答 | 有服务商引用网址 | 有检索回执 |",
@@ -100,8 +103,8 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
     ...models.map((m) => {
       const n = m.discovery.total + m.branded.total + m.product.total;
       return `| ${tableCell(m.model)} | ${fraction(m.discovery.hits, m.discovery.total)} | ${fraction(m.discovery.ranked, m.discovery.total)} | ${fraction(m.branded.hits, m.branded.total)} | ${fraction(m.product.hits, m.product.total)} | ${fraction(m.linkedAnswers, n)} | ${fraction(m.citedAnswers, n)} | ${fraction(m.confirmedSearches, n)} |`;
-    }), "", `服务商返回检索证据的回答为 ${searched}/${total}。回答中的网址可能指向其他机构或工具，具体页面与品牌的关系需逐一核对。`, "",
-    "## 问句明细", "", "| 实测问句 | 类型 | 品牌提及 | 有推荐位次 |", "| --- | --- | --- | --- |",
+    }), "", `服务商返回检索证据的回答为 ${searched}/${total}。列表位次仅指出现顺序。回答中的网址和平台引用需逐条核对品牌、适用条件与有效期。`, "",
+    "## 问句明细", "", "| 实测问句 | 类型 | 品牌提及 | 有列表位次 |", "| --- | --- | --- | --- |",
     ...questions.map((q) => `| ${tableCell(q.question)} | ${q.branded ? "点名" : q.product ? "产品归属" : "自然"} | ${fraction(q.hits, q.total)} | ${fraction(q.ranked, q.total)} |`), "",
     ...(evidence.reviews.length ? ["## 原文核验记录", "", ...evidence.reviews.map((r) => `- ${r.model}｜${r.question}｜${r.note}`), ""] : []),
     "## 信源与参照品牌", "",
@@ -114,11 +117,13 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
       const q = body.keywords?.find((row) => row.text === a.question);
       return "- " + (q?.longTail || a.question) + "｜" + a.status + "｜" + a.reason;
     }) : actions.map((prompt) => `- 已加入行动清单｜${prompt}`)), "",
-    `1. 为「${products[0]?.name || brand.categories[0] || brand.name}」整理一份可核对的产品说明，包含展示名称、适用对象、示例输入输出与版本日期。`,
-    "2. 从其他业务方向选一项真实作品或客户允许展示的案例，记录来源、原始材料与使用范围，并在品牌问答中关联核验材料。",
-    "3. 在有可对外核验的材料后，沿用相同题目、模型和抽样次数复测，对比自然提及、明确推荐位次和指向本品牌的可验证引用。", "",
+    inquiry && check
+      ? `1. 针对原话「${tableCell(inquiry.text)}」，${check}。`
+      : "1. 先找一条可回查的咨询，核对当时的场景、具体要求与后续选择。缺记录的部分保留为未知。",
+    "2. 对照该题的回答和商家资料。若缺少依据，先查原始记录。只有现行条件可核验、获准公开且回答确有遗漏时，再补充说明。",
+    "3. 保持问句、地区、模型版本和抽样条件一致复测，分别记录提及和引用。提及变化无法单独证明发稿效果或成交变化。", "",
     ...(articleSummary.published === 0 && reportType === "instant" ? ["本轮记录为优化前基线，发布后复测和可见度变化待记录。", ""] : []),
-    body.referralSummary.totalVisits ? `已记录 ${body.referralSummary.totalVisits} 条 AI 引流事件。`
+    body.referralSummary.totalVisits ? `已记录 ${body.referralSummary.totalVisits} 条 AI 引流事件，独立访客数和成交结果未知。`
       : brand.website ? "工作台尚无可用于判断官网引流量的事件记录。" : "尚未登记经确认的官网，官网可抓取性、访客和转化均未测量。",
     "", ...(body.keywords?.length ? ["## 逐题回答与来源", "",
       "工作台原文链接可在保存本报告的 FlyGEO 工作区打开。官网会话可能要求登录。回答里的网址需要核对能否证明产品归属。",
@@ -128,7 +133,8 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
             ...r.providerLinks.map((href) => reportLink("服务商引用", href)),
             ...r.links.filter((href) => !r.providerLinks.includes(href)).map((href) => reportLink("回答中的网址", href))].filter(Boolean);
           const recordLink = body.workspaceOrigin ? reportLink("工作台原文", body.workspaceOrigin + "/probes#answer-" + encodeURIComponent(r.id)) : "";
-          return "- " + r.model + " · " + (recordLink || r.id) + (refs.length ? " · " + refs.join(" · ") : " · 无来源网址");
+          const observed = [r.model, r.date, r.mentioned === undefined ? "" : r.mentioned ? "提及母品牌" : "未提及母品牌"];
+          return "- " + observed.filter(Boolean).join(" · ") + " · " + (recordLink || r.id) + (refs.length ? " · " + refs.join(" · ") : " · 无来源网址");
         }), ""]), ""] : []),
   ];
   return { executiveSummary, markdownContent: lines.join("\n"), providerMode: "live", modelUsed: "FlyGEO 实测统计" };
@@ -164,17 +170,17 @@ function buildMarkdownReport(
     "## 一、管理层执行摘要",
     executiveSummary,
     "",
-    "## 二、核心曝光与转化 KPI",
+    "## 二、曝光与引流记录",
     `| 指标 | 本期数值 | 说明 |`,
     `| :--- | :--- | :--- |`,
     `| 累计多引擎实测次数 | ${totalProbes} 次 | 覆盖 ${engineRankings.length} 个主流 AI 引擎 |`,
     `| 品牌综合 AI 提及率 | ${mentionRate}% | 按全部问句汇总，未按题型分组 |`,
-    `| 已生成 / 已发布 / 已引用稿件 | ${articleSummary.total} / ${articleSummary.published} / ${articleSummary.indexed} 篇 | 闭环验证收录情况 |`,
-    `| AI 引流官网访客 | ${referralSummary.totalVisits || "尚无事件记录"} | 主力来源：${referralSummary.topEngine || "待接入"}（Top 落地页：${referralSummary.topLandingPath || "/"}） |`,
-    `| 高风险负面口碑 | ${negativeReputationCount} 条 | 需优先在口碑雷达与评论区拦截 |`,
+    `| 已生成 / 已发布 / 已引用稿件 | ${articleSummary.total} / ${articleSummary.published} / ${articleSummary.indexed} 篇 | 按稿件记录汇总 |`,
+    `| AI 引流事件 | ${referralSummary.totalVisits || "尚无事件记录"} | 主力来源：${referralSummary.topEngine || "待接入"}（Top 落地页：${referralSummary.topLandingPath || "/"}） |`,
+    `| 标记为负面的口碑 | ${negativeReputationCount} 条 | 逐条核实原文和处理情况 |`,
     "",
     "## 三、各 AI 引擎完整排名表",
-    `| AI 引擎 | 探测样本 | 品牌提及率 | 平均推荐位次 | 最高频引用信源域名 |`,
+    `| AI 引擎 | 探测样本 | 品牌提及率 | 平均出现位次 | 最高频来源域名 |`,
     `| :--- | ---: | ---: | ---: | :--- |`,
     ...(engineRankings.length > 0
       ? engineRankings.map(
@@ -184,7 +190,7 @@ function buildMarkdownReport(
       : ["| 暂无引擎探测数据 | 0 | 0% | — | — |"]),
     "",
     "## 四、完整竞对名单与声量格局",
-    `| 排名 | 品牌名称 | 类型 | 提及次数 | 声量占比 | 平均推荐位次 |`,
+    `| 排名 | 品牌名称 | 类型 | 提及次数 | 声量占比 | 平均出现位次 |`,
     `| ---: | :--- | :--- | ---: | ---: | ---: |`,
     ...(hasPeers
       ? competitorLeaderboard.map(
@@ -193,9 +199,9 @@ function buildMarkdownReport(
         )
       : ["| — | 可比较的品牌名单待确认 | — | — | — | — |"]),
     "",
-    "## 五、AI 高频引用信源域名 Top 榜",
+    "## 五、回答中的来源域名",
     ...(topSourceDomains.length > 0
-      ? topSourceDomains.slice(0, 12).map((d, i) => `${i + 1}. \`${d.domain}\`（被引用 ${d.hits} 次）`)
+      ? topSourceDomains.slice(0, 12).map((d, i) => `${i + 1}. \`${d.domain}\`（页面出现 ${d.hits} 次）`)
       : ["- 暂未采集到外部引用信源域名，建议开启联网探测引擎重新扫描"]),
     "",
     "## 六、已产出的 GEO 稿件与收录复测明细",
@@ -244,7 +250,7 @@ async function generateReport(body: MarketingReportRequest) {
 - 竞对榜单：${competitorLeaderboard.some((c) => !c.isSelf) ? competitorLeaderboard.map((c) => `${c.name}${c.isSelf ? "[本品]" : ""}(提及${c.mentions}次, 占比${c.sharePct}%)`).join("；") : "可比较的名单待确认"}
 - 高频引用信源：${body.topSourceDomains.slice(0, 6).map((d) => `${d.domain}(${d.hits}次)`).join("、") || "暂无"}
 - 已产出/发布/引用稿件：${body.articleSummary.total}/${body.articleSummary.published}/${body.articleSummary.indexed} 篇
-- AI 引流访客：${body.referralSummary.totalVisits} 次（主力：${body.referralSummary.topEngine || "待接入"}）
+- AI 引流事件：${body.referralSummary.totalVisits} 次（主力：${body.referralSummary.topEngine || "待接入"}）
 - 负面口碑风险数：${body.negativeReputationCount} 条
 
 请严格返回如下 JSON（不要输出多余解释）：
@@ -255,7 +261,7 @@ async function generateReport(body: MarketingReportRequest) {
 
       const res = await callTextEngine({
         engine,
-        systemPrompt: "你是严谨的数据驱动型 GEO 营销分析专家，只输出合法 JSON。",
+        systemPrompt: "只输出合法 JSON。按实际回答数说明提及和列表位次，不推断推荐、顾客动机、人数、成交或因果。无从核实时说明未知，建议先核实相关原话、商家资料和公开权限。",
         userPrompt: prompt,
         temperature: 0.4,
         maxTokens: 1000,

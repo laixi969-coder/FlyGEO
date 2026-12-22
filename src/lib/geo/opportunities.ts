@@ -1,3 +1,4 @@
+import { hasNumberReference } from "@/lib/geo/factNumbers";
 import type {
   ActionItem,
   BrandProfile,
@@ -8,7 +9,7 @@ import type {
 } from "@/types/geo";
 import { buildEntityMatcher, visibleAnswerText } from "./diagnostics";
 import { latestModelBatches } from "./measurements";
-import { questionKey } from "./userQuestions";
+import { decisionFor, questionKey, referenceKey } from "./userQuestions";
 import { answerLinks } from "./verification";
 
 export const stages = ["需求发现", "品类认知", "品牌推荐", "品牌比较", "购买决策"] as const;
@@ -53,13 +54,13 @@ export function tracePages(rows: ProbeResult[]) {
 const topics = [
   [
     "价格与费用",
-    /价[格位钱]|费用|收费|成本|预算|报价|租金|付费|按杯|price|cost/i,
-    "补充计价单位、费用边界、适用时间和出处",
+    /价[格位钱]|多少钱|起步价|单价|费用|收费|计费|成本|预算|报价|租金|付费|按杯|price|cost/i,
+    "核对计价单位、费用边界、适用时间和出处",
   ],
   [
     "服务与保障",
-    /服务|售后|维保|上门|配送|质保|保修|保障|support|warranty/i,
-    "列明服务地区、响应时限、例外条款和服务依据",
+    /服务|售后|维保|上门|配送|送到|到货|退货|退款|退换|质保|保修|保障|support|warranty/i,
+    "核对服务地区、响应时限、例外条款和服务依据",
   ],
   [
     "产品参数",
@@ -80,9 +81,9 @@ function factLines(brand: BrandProfile) {
     f?.suitableFor,
     f?.notSuitableFor,
     ...(f?.keyNumbers ?? [])
-      .filter((n) => n.source && n.asOf)
+      .filter(hasNumberReference)
       .map((n) => [n.label, n.value, n.source, n.asOf].join(" ")),
-    ...(a?.faqs ?? []).filter((x) => x.answer.trim()).map((x) => x.question + " " + x.answer),
+    ...(a?.faqs ?? []).map((x) => x.answer),
     ...(a?.products ?? []).map((x) => x.name + " " + x.description),
     ...(a?.cases ?? []).map((x) => "案例 " + x.client + " " + x.outcome),
     ...(a?.credentials ?? []).map((x) => "资质 " + x.title + " " + x.validUntil),
@@ -97,8 +98,9 @@ function numericConflicts(brand: BrandProfile, row: ProbeResult) {
     .split(/[。！？\n]/)
     .filter((s) => self?.test(s) && !rivals?.test(s));
   return (brand.factCard?.keyNumbers ?? []).flatMap((n) => {
+    if (!hasNumberReference(n)) return [];
     const parsed = n.value.trim().match(/^(\d+(?:\.\d+)?)\s*(元|天|小时|个月|年|%|人|台|杯|分钟|万|公里)$/);
-    if (!parsed || !n.label.trim() || !n.source || !n.asOf) return [];
+    if (!parsed) return [];
     const pattern = new RegExp("(\\d+(?:\\.\\d+)?)\\s*" + parsed[2], "g");
     const conflict = sentences.find(
       (s) => s.includes(n.label) && [...s.matchAll(pattern)].some((m) => Number(m[1]) !== Number(parsed[1])),
@@ -167,9 +169,10 @@ export function diagnoseQuestions(brand: BrandProfile, prompts: MonitorPrompt[],
         ? "P0"
         : "P1";
       const hits = samples.filter((s) => s.mentioned).length;
+      const inquiry = decisionFor(prompt.text);
       const next = labels.some((l) => l === "人工核验有误" || l === "数字待核")
-        ? "先对照事实卡核实错误，更新权威口径并复测"
-        : ((gaps.find((g) => !g.fact) ?? gaps[0])?.advice ?? "围绕原题补充品牌定义、选择条件与有出处的对比依据");
+        ? "先对照原始资料核实差异，确认适用范围后再纠正并复测"
+        : inquiry?.check ?? (gaps.find((g) => !g.fact) ?? gaps[0])?.advice ?? "核对原题、回答和适用的品牌资料，确认缺什么再决定是否补写";
       const action: Omit<ActionItem, "id" | "createdAt"> = {
         brandId: brand.id,
         promptId:prompt.id,
@@ -178,7 +181,7 @@ export function diagnoseQuestions(brand: BrandProfile, prompts: MonitorPrompt[],
         recommendedChannel: channel,
         priority,
         status: "todo",
-        reason: labels.join("、") + "。" + next + "。",
+        reason: [labels.join("、"), next].filter(Boolean).join("。") + "。",
       };
       return {
         prompt,
@@ -191,6 +194,7 @@ export function diagnoseQuestions(brand: BrandProfile, prompts: MonitorPrompt[],
         reference,
         action,
         stage: journey(prompt.text),
+        decision: inquiry?.label,
       };
     })
     .sort(
@@ -214,7 +218,7 @@ export function unansweredVoices(sources: UserQuestionSource[], prompts: Monitor
     if (source.brandId !== brandId || active.has(key)) continue;
     const group = questions.get(key) ?? { source, references: new Set<string>() };
     if (source.observedOn > group.source.observedOn) group.source = source;
-    group.references.add(JSON.stringify([source.channel, source.reference]));
+    group.references.add(referenceKey(source));
     questions.set(key, group);
   }
   return [...questions.values()].sort(

@@ -1,3 +1,4 @@
+import { decisionFor, inquiryFor } from "./userQuestions";
 import { splitCsvLine } from "./diagnostics";
 import type {
   BrandProfile,
@@ -453,6 +454,7 @@ export function extractEntriesFromText(
 
 function inferIntent(term: string, hint?: PromptIntent): PromptIntent {
   if (hint && VALID_INTENTS.includes(hint)) return hint;
+  if (inquiryFor(term)) return "场景痛点";
   if (NEGATIVE_RE.test(term)) return "口碑避坑";
   if (COMPARE_RE.test(term)) return "对比评测";
   if (PAIN_RE.test(term)) return "场景痛点";
@@ -486,6 +488,7 @@ function inferPool(
   competitorTerms: string[]
 ): "neutral" | "negative" | "event" {
   const lower = normalizeTermKey(term);
+  if (inquiryFor(term) && intent !== "口碑避坑") return "neutral";
   if (intent === "口碑避坑" || NEGATIVE_RE.test(term)) return "negative";
   if (
     intent === "对比评测" ||
@@ -565,7 +568,7 @@ function buildNaturalGeoPrompt(params: {
   }
 
   // Already a natural question sentence
-  if (QUESTION_LIKE_RE.test(rawTerm) && rawTerm.length >= 8) {
+  if (inquiryFor(rawTerm) || /[?？]$/.test(rawTerm) || (QUESTION_LIKE_RE.test(rawTerm) && rawTerm.length >= 8)) {
     return /[?？]$/.test(rawTerm) ? rawTerm : `${rawTerm}？`;
   }
 
@@ -575,6 +578,12 @@ function buildNaturalGeoPrompt(params: {
     if (intent === "对比评测") return `How should buyers compare ${rawTerm}? What are the key differences and pros/cons?`;
     if (intent === "场景痛点") return `What is the practical buying guide and typical pricing for ${rawTerm}?`;
     return `What are the most recommended brands or solutions for ${rawTerm} in 2026?`;
+  }
+
+  switch (decisionFor(rawTerm)?.label) {
+    case "送礼场景": return `挑选「${rawTerm}」时，怎么根据对方的喜好选款，在哪里看实物样张和交付时间？`;
+    case "租买比较": return `${rawTerm}？按同一用量和周期比较，维护和退出费用分别怎么算？`;
+    case "外观与体验": return `想了解「${rawTerm}」，选购前怎么对照实物、材质和使用效果？`;
   }
 
   const regionPrefix =

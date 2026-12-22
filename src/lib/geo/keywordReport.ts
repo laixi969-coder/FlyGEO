@@ -1,9 +1,12 @@
+import { liveAnswers } from "./measurements";
 import type { MonitorPrompt, ProbeResult } from "@/types/geo";
 import { DOMESTIC_PLATFORMS, platformOfAnswer } from "./domesticCoverage";
+import { decisionFor } from "./userQuestions";
+import { answerSources } from "./verification";
 
 export function keywordReport(brandId: string, prompts: MonitorPrompt[], results: ProbeResult[]) {
   const byQuestion = new Map<string, ProbeResult[]>();
-  const valid = results.filter((r) => r.brandId === brandId && r.providerMode === "live" && r.answerText.trim());
+  const valid = liveAnswers(results, brandId);
   for (const row of valid) {
     const text = row.promptText.trim();
     const list = byQuestion.get(text) ?? [];
@@ -24,8 +27,11 @@ export function keywordReport(brandId: string, prompts: MonitorPrompt[], results
       byPlatform.set(key, stats);
     }
     return { id: prompt.id, text: prompt.text, core: prompt.coreKeyword || "", longTail: prompt.longTailKeyword || "",
-      intent: prompt.intent, tier: prompt.tier || "", enabled: prompt.enabled, platforms: [...byPlatform.values()],
+      intent: decisionFor(prompt.text)?.label ?? prompt.intent,
+      originalCount: prompt.originalSources?.length ?? 0,
+      basis: prompt.originalSources?.length ? "有原话记录" : prompt.expansionSources?.length ? "原话拓展 · 待验证" : "未关联原话",
+      tier: prompt.tier || "", enabled: prompt.enabled, platforms: [...byPlatform.values()],
       samples: rows.map((r) => ({ id: r.id, model: r.model, channel: r.observationChannel || "api",
-        conversation: r.observationUrl, links: r.citations, providerLinks: r.providerCitations || [] })) };
+        date: r.createdAt, mentioned: r.mentioned, conversation: r.observationUrl, ...answerSources(r) })) };
   });
 }

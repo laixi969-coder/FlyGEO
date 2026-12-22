@@ -1,3 +1,4 @@
+import { extractFactNumbers } from "@/lib/geo/factNumbers";
 import { InvalidOfficeFile, maxUploadBytes, officeTextArchive, readOfficeSheets } from "@/lib/server/officeUpload";
 import { BusinessError } from "@/lib/business/database";
 import { assertServerKeyBudget } from "@/lib/business/entitlements";
@@ -124,7 +125,7 @@ async function extractWithAi(params: {
   const systemPrompt = `你是 FlyGEO 企业资料结构化抽取引擎。请从用户提供的企业/品牌资料文档中，严谨抽取品牌档案、权威事实卡、产品/FAQ/团队/资质/案例及首批监测问法。
 ${UNTRUSTED_DATA_POLICY}
 规则：
-1. 只抽取文档中明确出现或有依据的事实，没有依据的字段必须留空字符串或空数组，绝不编造数字、案例、官网或竞品。
+1. 只抽取文档中明确出现或有依据的事实，没有依据的字段必须留空字符串或空数组，绝不编造数字、案例、官网或竞品。数字仅逐字摘录同行的指标、紧邻数值、具体出处和月份。问法是候选假设，结合使用者想达到的结果和购买者在意的取舍。
 2. 严格输出纯 JSON（不要 markdown 代码块），结构如下：
 {
   "profile": {
@@ -175,7 +176,6 @@ ${UNTRUSTED_DATA_POLICY}
   const fc = (obj.factCard || {}) as Record<string, unknown>;
   const ar = (obj.archive || {}) as Record<string, unknown>;
   const now = new Date().toISOString();
-  const ym = now.slice(0, 7);
 
   const strArr = (v: unknown) =>
     Array.isArray(v) ? v.map((x) => String(x || "").trim()).filter(Boolean) : [];
@@ -235,18 +235,7 @@ ${UNTRUSTED_DATA_POLICY}
       keyNumbers:
         base.factCard.keyNumbers.length > 0
           ? base.factCard.keyNumbers
-          : Array.isArray(fc.keyNumbers)
-            ? fc.keyNumbers
-                .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === "object"))
-                .map((x, idx) => ({
-                  id: `num-ai-${idx}-${Date.now()}`,
-                  label: String(x.label || "").trim(),
-                  value: String(x.value || "").trim(),
-                  source: String(x.source || "企业提供资料").trim(),
-                  asOf: String(x.asOf || ym).trim().slice(0, 7),
-                }))
-                .filter((x) => x.label && x.value)
-            : [],
+          : extractFactNumbers(fc.keyNumbers, plainText.slice(0, 7500)),
       forbiddenWords:
         base.factCard.forbiddenWords.length > 0
           ? base.factCard.forbiddenWords
