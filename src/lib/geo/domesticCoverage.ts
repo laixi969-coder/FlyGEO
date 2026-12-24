@@ -79,7 +79,7 @@ export function domesticCoverage(brandId: string, prompts: Pick<MonitorPrompt, "
   const required = [...new Set(prompts.filter((p) => p.enabled).map((p) => p.text.trim()).filter(Boolean))];
   const allowed = new Set(required);
   const valid = answers.filter((p) => p.providerMode === "live" && p.brandId === brandId && p.answerText?.trim() && allowed.has(p.promptText.trim()));
-  const latest = latestModelBatches(valid.filter((p) => p.observationChannel !== "official_web"));
+  const latest = latestModelBatches(valid.filter((p) => p.observationChannel === "api"));
   return DOMESTIC_PLATFORMS.map(({ id, name }) => {
     const api = new Map<string, Map<string, Set<number>>>();
     for (const p of latest.filter((p) => platformOfAnswer(p) === id)) {

@@ -18,3 +18,5 @@
 .directory span { display: block; color: #526661; font-size: 12px; margin-top: 3px; }
 .pager a { display: inline-block; min-width: 32px; padding: 6px 8px; border: 1px solid #b9cbc6; border-radius: 6px; text-align: center; }
 .pager a[aria-current="page"] { background: #185849; border-color: #185849; color: white; }
+
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:12px}.pair>div{min-width:0;padding:12px;background:white;border:1px solid #d8e1dc;border-radius:9px}

@@ -1,4 +1,5 @@
 import { buildEntityMatcher, visibleAnswerText } from "./diagnostics";
+import type { MonitorPrompt } from "@/types/geo";
 
 export type CheckInput = { brand: string; service: string; region: string; question: string };
 export type CheckAnswer = {
@@ -20,6 +21,23 @@ export type CheckSlot = {
   failed?: boolean;
 };
 export type CheckReport = CheckInput & { slots: CheckSlot[] };
+
+// Quick-check originals stay in this browser. Never send them with a normal probe or a portable backup.
+export function portablePrompt({ quickCheck: _local, ...prompt }: MonitorPrompt) {
+  return prompt;
+}
+
+export function checkSnapshot(draft: CheckInput, report?: CheckReport): MonitorPrompt["quickCheck"] {
+  if (!report || report.brand !== draft.brand || report.region !== draft.region ||
+    report.service !== draft.service || report.question !== draft.question || !Array.isArray(report.slots)) return;
+  const valid = report.slots.flatMap(slot => {
+    const a = slot?.answer;
+    if (!a || ![a.engine, a.model, a.text].every(s => typeof s === "string" && s.trim()) ||
+      a.text.length > 12000 || !Number.isFinite(a.at) || !Number.isFinite(new Date(a.at).getTime())) return [];
+    return [{ engine: a.engine, model: a.model, at: a.at, text: a.text, verdict: inspectQuickAnswer(a.text, report.brand).verdict }];
+  });
+  return valid.length ? valid : undefined;
+}
 export const stages = ["新咨询", "已联系", "已报价", "已成交", "暂不跟进"] as const;
 export type Lead = {
   id: string;
@@ -124,62 +142,48 @@ export function inspectQuickAnswer(text: string, brand: string): Pick<CheckAnswe
       for (const part of m[1].split(/、|和|与|及|或/)) add(part);
     }
   }
-  const clauses = prose
-    .replace(/\*\*/g, "")
-    .split(/[。！？!?\n,，;；]/)
-    .filter((s) => match.test(s));
-  const conditional = prose
-    .split(/[。！？!?\n]/)
-    .some(
-      (line) =>
-        /(?:如果|除非|假如|只有|倘若).+[,，]/.test(line) && match.test(line) && /推荐|首选|建议/.test(line),
-    );
-  let yes = false,
-    no = false,
-    unclear = conditional;
-  for (const clause of clauses) {
-    const hit = match.exec(clause)!;
-    const prefix = clause.slice(0, hit.index).trim();
-    const tail = clause.slice(hit.index + hit[0].length).trim();
-    const uncertain =
-      /如果|除非|可能|未必|无法|难以|不确定|不一定|不能|是否|没法|并非|不太|不宜|没有|不会|暂不|不作|不做|不是|能否|不敢/.test(
-        clause,
-      );
-    if (uncertain) {
-      unclear = true;
+  return { verdict: recommendationVerdict(prose, match), others: [...names] };
+}
+
+// Judge the named subject, not a number, a question being repeated, or somebody else's endorsement.
+export function recommendationVerdict(prose: string, match: RegExp): CheckAnswer["verdict"] {
+  let seen = false, yes = false, no = false, uncertain = false;
+  const lines = prose.replace(/\*\*/g, "").split(/[。！!\n]+|(?<=[?？])|(?<!\d)\.\s+/u);
+  for (const raw of lines) {
+    const line = raw.replace(/^\s*(?:#{1,4}\s*)?(?:\d{1,2}[.、)）\]]|[-•*])?\s*/, "");
+    if (!match.test(line)) continue;
+    seen = true;
+    if (/[?？]|(?:如果|除非|假如|只有|倘若).+[,，]|[,，](?:但|不过)?(?:如果|除非|只有)/.test(line) && /推荐|首选|建议|选择|recommend/i.test(line)) {
+      uncertain = true;
       continue;
     }
-    if (/^(?:不推荐|不值得推荐|不建议选择|不适合这个项目)$/.test(tail) && !prefix) {
-      no = true;
-      continue;
+    for (const clause of line.split(/[,，;；]/)) {
+      const hit = match.exec(clause);
+      if (!hit) continue;
+      const prefix = clause.slice(0, hit.index).trim();
+      const tail = clause.slice(hit.index + hit[0].length).trim().replace(/^[:：]\s*/, "");
+      if (/如果|除非|可能|未必|无法|难以|不确定|不一定|不能|是否|没法|并非|不太|不宜|没有|不会|暂不|不作|不做|不是|能否|不敢|吗$|么$|哪怕|别以为|不代表/.test(clause) ||
+          /^(?:的)?(?:替代|平替|竞品|对手|竞对|同类|竞争|类似|代替|之外|以外|而非|而不是|还是|吗|么)/.test(tail) ||
+          /alternative(?:s)? to\s*$/i.test(prefix)) {
+        uncertain = true;
+        continue;
+      }
+      if ((!prefix && /^(?:明确|并)?(?:不推荐|不值得推荐|不建议选择|不适合这个项目|is not recommended\b)/i.test(tail)) ||
+          /(?:不推荐(?:选择)?|不建议(?:选择)?|避免选择|\b(?:never|do not|don't) recommend|\bavoid)[:：]?\s*$/i.test(prefix)) {
+        no = true;
+      } else if (/不推荐|不建议|不适合|不值得|不考虑|不看好|\bnot recommended\b/i.test(clause)) {
+        uncertain = true;
+      } else if ((!prefix && /^(?:是(?:我|我们)?的?首选|值得推荐|是第一选择|推荐|优先推荐|is (?:highly )?recommended)$/i.test(tail)) ||
+          /(?:^|我|我们|优先|特别|值得|可以|首先|明确)(?:推荐|首选|建议优先考虑|第一选择是)[:：]?\s*$|^(?:(?:i|we) (?:strongly )?)?recommend[:：]?$/i.test(prefix)) {
+        yes = true;
+      }
     }
-    if (/^(?:是(?:我|我们)?的?首选|值得推荐|是第一选择)$/.test(tail) && !prefix) {
-      yes = true;
-      continue;
-    }
-    if (
-      /不推荐|不建议|避免选择/.test(prefix.slice(-10)) &&
-      /(?:不推荐(?:选择)?|不建议(?:选择)?|避免选择)[:：]?\s*$/.test(prefix)
-    )
-      no = true;
-    else if (/不推荐|不建议|不适合/.test(clause)) unclear = true;
-    else if (
-      /(?:^|我|我们|优先|特别|值得|可以|首先)(?:推荐|首选|建议优先考虑|第一选择是)[:：]?\s*$/.test(prefix)
-    )
-      yes = true;
   }
-  return {
-    verdict: !clauses.length
-      ? "未提及"
-      : (yes && no) || unclear
-        ? "待判断"
-        : yes
-          ? "明确推荐"
-          : no
-            ? "明确不推荐"
-            : "提及",
-    others: [...names],
-  };
+  if (!seen) return "未提及";
+  if (yes && /[。！!，,;；\n]\s*(?:但(?:是)?|不过|然而|其实)?(?:我|我们)?(?:并|明确)?(?:不推荐|不建议(?:选择|购买)?)(?:了|它)?(?:[。！!，,;；\n]|$)/.test(prose))
+    return "待判断";
+  if (uncertain || (yes && no)) return "待判断";
+  return yes ? "明确推荐" : no ? "明确不推荐" : "提及";
 }
 
 export function decisionQuotes(text: string, brand: string) {

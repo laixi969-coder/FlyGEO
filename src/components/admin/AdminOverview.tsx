@@ -6,6 +6,8 @@ import { ArrowUpRight, CalendarDays, ChartNoAxesColumn, Coins, FileText, Network
 import { useShallow } from "zustand/react/shallow";
 import { useGeoStore } from "@/store/useGeoStore";
 import { buildAdminOverview, type ChartRow, type DailySamples, type OverviewPeriod } from "@/lib/geo/adminOverview";
+import { api } from "@/lib/business/client";
+import type { Portfolio } from "@/lib/business/portfolio";
 import { ApiCostPanel } from "./ApiCostPanel";
 import styles from "./AdminOverview.module.css";
 
@@ -95,6 +97,46 @@ function BarList({ rows, unit }: { rows: ChartRow[]; unit: string }) {
   </li>)}</ul>;
 }
 
+function PortfolioPanel() {
+  const [stats, setStats] = useState<Portfolio>();
+  const [error, setError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setError(false);
+    api<Portfolio>("/api/office/portfolio")
+      .then(value => { if (active) setStats(value); })
+      .catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [refresh]);
+  const ratio = (n: number, total: number) =>
+    total ? Math.round(n / total * 100) + "% · " + n + " / " + total : "暂无样本";
+  return <Panel title="客户品牌交付进度" note="按客户主动同步的最新快照汇总，排除演示和内部测试。以下统计不受上方日期筛选影响。"
+    action={<button className={styles.manage} onClick={() => setRefresh(n => n + 1)}>刷新</button>}>
+    {error ? <p role="alert">暂时无法读取品牌汇总。</p> : !stats ? <p>正在读取同步快照…</p> : <>
+      <p className="mb-4 text-xs text-[var(--ink-2)]">已同步 {stats.brands} 个品牌 · {stats.pending} 个建档未满 7 天 · {stats.waiting} 个有基线但未满 30 天
+        {stats.skipped > 0 && " · " + stats.skipped + " 份快照格式异常，未计入"}</p>
+      <dl className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[
+          ["建档 7 天内取得首答", ratio(stats.activated, stats.eligible)],
+          ["当前缺口已关联行动", ratio(stats.scheduled, stats.gaps)],
+          ["已登记稿件完成可比复测", ratio(stats.retested, stats.published)],
+          ["人工与系统推荐判定一致", ratio(stats.agreed, stats.reviewed)],
+        ].map(([label, value]) => <div key={label}><dt className="text-xs text-[var(--ink-2)]">{label}</dt>
+          <dd className="mt-1 font-medium tabular-nums">{value}</dd></div>)}
+      </dl>
+      <p className="text-xs leading-5 text-[var(--ink-2)]">按首轮完整基线所在周分组，周一按北京时间起算。30 天内有行动、发布链接和完整可比原文即计完成。推荐抽检只比对是否明确推荐。</p>
+      {stats.weeks.length ? <div className={styles.engineTable}><table>
+        <thead><tr><th>基线周</th><th>已满 30 天</th><th>按时完成</th><th>完成率</th></tr></thead>
+        <tbody>{stats.weeks.map(([week, value]) => <tr key={week}>
+          <td>{week}</td><td>{value.eligible}</td><td>{value.completed}</td>
+          <td>{Math.round(value.completed / value.eligible * 100)}%</td>
+        </tr>)}</tbody>
+      </table></div> : <p className={styles.empty}>暂无已满 30 天的基线品牌。</p>}
+    </>}
+  </Panel>;
+}
+
 export function AdminOverview() {
   const [period, setPeriod] = useState<OverviewPeriod>(7);
   const [today, setToday] = useState(() => new Date().toDateString());
@@ -132,6 +174,7 @@ export function AdminOverview() {
         <p>{text}</p>
       </article>)}
     </div>
+    <PortfolioPanel />
     <ApiCostPanel days={data.days} />
     <div className={styles.charts}>
       <Panel title="探测样本趋势" note={`近 ${period} 天 · 按记录日期统计`}>

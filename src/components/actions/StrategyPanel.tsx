@@ -58,7 +58,7 @@ export function StrategyPanel({
       <details>
         <summary className="cursor-pointer text-[var(--accent)]">查看学习依据与渠道得分</summary>
         <p className="my-2 text-[var(--ink-2)]">
-          汇总本机手动和服务器复测，每页只取最近一次有效结果。服务商同页引用计 1 分，伴随下降时计 0.25
+          汇总本机手动和服务器复测，每页只取最近一次有效结果。旧版未区分推荐和列表序号的反馈不参与学习。出现负面回答或人工否决时，该轮不加分。服务商同页引用计 1 分，伴随下降时计 0.25
           分。未获引用时按同条件提及率变化、再按位次变化计 ±0.65 分，持平计 0 分。得分 = 总分 ÷（页数 + 2），得分至少 0.2
           且领先原渠道至少 0.2 才更换。仅供选题和渠道试验，不代表因果关系，不自动发布。
         </p>
@@ -72,7 +72,7 @@ export function StrategyPanel({
               <p key={r.page} className="mt-1 break-all text-[var(--ink-2)]">
                 {new Date(r.at).toLocaleDateString()} · {r.cited ? "同页引用" : "无同页引用"} ·{" "}
                 {r.delta === null ? "基线不可比" : "提及率变化 " + r.delta + " 个百分点"}
-                {r.rankDelta !== null && " · 位次提升 " + r.rankDelta} · {r.value} 分 · {r.page}
+                {r.rankDelta !== null && " · 推荐位次变化 " + r.rankDelta}{r.adverse && " · 有样本缺少有效推荐，不加分"} · {r.value} 分 · {r.page}
               </p>
             ))}
           </details>

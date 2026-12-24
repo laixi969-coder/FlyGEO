@@ -37,7 +37,7 @@ export default function SourcesPage() {
   const router = useRouter();
   const { brands, activeBrandId, probes, prompts } = useGeoStore();
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
-  const brandProbes = getBrandMeasurements(probes, brand?.id);
+  const brandProbes = useMemo(() => getBrandMeasurements(probes, brand?.id, brand), [probes, brand]);
 
   const domainStats = useMemo(() => {
     const map = new Map<

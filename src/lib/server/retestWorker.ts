@@ -5,7 +5,7 @@ import { verifyArticle, type BaselineSample } from "@/lib/geo/verification";
 import { signalFrom } from "@/lib/geo/strategy";
 import type { RetestSnapshot, RetestResult } from "@/lib/geo/retests";
 import type { ProbeResult } from "@/types/geo";
-import { workspaceUsageOwner, withUsageReceipt } from "./usageReceipt";
+import { beginCredits, workspaceUsageOwner, withUsageReceipt } from "./usageReceipt";
 import { handleProbe } from "./probe";
 import { logEvent } from "./logger";
 import { pruneExpiredReports } from "@/lib/business/reportRetention";
@@ -96,18 +96,22 @@ export async function runNext(now = Date.now()) {
   try {
     const req = new Request("http://localhost/api/geo/probe", {
       method: "POST",
+      headers: { "x-flygeo-operation": `retest:${id}:${day}` },
       signal: AbortSignal.timeout(10 * 60_000),
       body: JSON.stringify({
         brand,
         mode: "live",
         engines,
         samplesPerPrompt: spec.samples,
-        prompts: [{ id: "verify-" + article.id, brandId: brand.id, text: article.targetPrompt, tier: spec.tier }],
+        prompts: [{ id: "verify-" + article.id, brandId: brand.id, text: article.targetPrompt, tier: spec.tier, questionKind: spec.questionKind }],
       }),
     });
     const response = await withUsageReceipt(
       req,
-      handleProbe,
+      request => {
+        if (owner !== "workspace") beginCredits(owner.slice(9), "auto-retest", count, 0);
+        return handleProbe(request);
+      },
       owner === "workspace" ? workspaceUsageOwner(brand.id) : owner.slice(9),
     );
     const body = await response.json();

@@ -63,6 +63,12 @@ function describe(row: LinkRow, last: { revision: number; date: string }) {
     expires: row.expires,
     options: JSON.parse(row.options),
     ...counts,
+    receipt:
+      row.mode === "fixed"
+        ? db()
+            .prepare("SELECT delivered, accepted, reference FROM report_receipts WHERE link=? AND revision=?")
+            .get(row.id, last.revision)
+        : undefined,
   };
 }
 async function legacy(manager: string) {
@@ -103,13 +109,15 @@ export async function POST(req: NextRequest) {
     id: string | undefined,
     mode: "live" | "fixed" = "live",
     days = 30;
-  let action: "sync" | "revoke" | "create" = "sync";
+  let action: "sync" | "revoke" | "create" | "deliver" | "accept" = "sync";
+  let reference = "";
   let options: DeliveryOptions = { issuer: "", originals: true, notes: true, conversations: true };
   try {
     const b = JSON.parse((await readBodyBytes(req, 32 * 1024 * 1024)).toString("utf8"));
     if (!brandOk(b?.brand)) throw Error("品牌编号无效");
     brand = b.brand;
-    if (b.action !== undefined && !["sync", "revoke", "create"].includes(b.action)) throw Error("未知操作");
+    if (b.action !== undefined && !["sync", "revoke", "create", "deliver", "accept"].includes(b.action))
+      throw Error("未知操作");
     action = b.action ?? "sync";
     expected = b.revision ?? 0;
     id = b.id;
@@ -128,12 +136,18 @@ export async function POST(req: NextRequest) {
         issuer: typeof b.issuer === "string" ? b.issuer.trim().slice(0, 60) : "",
         originals: b.originals === true,
         notes: b.notes === true,
+        retests: b.retests === true,
         conversations: b.originals === true && b.conversations === true,
       };
     }
-    if (action !== "revoke") {
-      if (!Number.isSafeInteger(expected) || expected < 0) throw Error("版本号无效");
-      data = publicData(b.data);
+    if (!Number.isSafeInteger(expected) || expected < 0) throw Error("版本号无效");
+    if (action === "create" || action === "sync") data = publicData(b.data);
+    if (action === "deliver" || action === "accept") {
+      if (!id || !expected) throw Error("请选择固定版本");
+      if (action === "accept") {
+        reference = typeof b.reference === "string" ? b.reference.trim() : "";
+        if (!/^[\p{L}\p{N}._/-]{1,64}$/u.test(reference)) throw Error("请填写验收凭据编号，限 64 字以内。");
+      }
     }
   } catch (e) {
     if (e instanceof BodyTooLarge) return json({ error: "本次报表超过 32 MB" }, 413);
@@ -165,6 +179,35 @@ export async function POST(req: NextRequest) {
       if (getLink(id)?.manager !== manager) return json({ error: "无权管理此链接" }, 403);
       db().prepare("UPDATE report_links SET revoked=1 WHERE id=? AND manager=?").run(id, manager);
       return json({ ok: true });
+    }
+    if (id && (action === "deliver" || action === "accept")) {
+      const link = getLink(id);
+      if (link?.manager !== manager) return json({ error: "无权管理此链接" }, 403);
+      if (link.mode !== "fixed" || (await readEdition(id))?.history.at(-1)?.revision !== expected)
+        throw new RevisionConflict();
+      const expiredSession = recheckSession(req, session);
+      if (expiredSession) return expiredSession;
+      return atomic(() => {
+        const row = getLink(id);
+        if (!row || row.revoked || row.expires <= Date.now()) throw new RevisionConflict();
+        const sql = db();
+        if (action === "deliver") {
+          sql
+            .prepare("INSERT OR IGNORE INTO report_receipts(link, revision, delivered) VALUES(?,?,?)")
+            .run(id, expected, Date.now());
+        } else {
+          const receipt = sql
+            .prepare("SELECT reference FROM report_receipts WHERE link=? AND revision=?")
+            .get(id, expected);
+          if (!receipt) return json({ error: "请先登记交付。" }, 409);
+          if (receipt.reference && receipt.reference !== reference)
+            return json({ error: "已有验收凭据，请刷新核对。" }, 409);
+          sql
+            .prepare("UPDATE report_receipts SET accepted=?, reference=? WHERE link=? AND accepted IS NULL")
+            .run(Date.now(), reference, id);
+        }
+        return json({ ok: true });
+      });
     }
     if (!data) throw Error();
     const old = mode === "live" ? await legacy(manager) : null;

@@ -8,6 +8,7 @@ const actions = new Set([
   "state",
   "billing",
   "usage",
+  "portfolio",
   "changes",
   "migration",
   "password",

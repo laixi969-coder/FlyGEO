@@ -1,4 +1,4 @@
-import type { ArticleVerification, CitationMatch, GeoArticle, ProbeResult } from "@/types/geo";
+import type { ActionItem, ArticleVerification, CitationMatch, GeoArticle, ProbeResult } from "@/types/geo";
 import { safeLink } from "./sourceLinks";
 
 export const matchLabel: Record<CitationMatch, string> = {
@@ -69,12 +69,19 @@ export type BaselineSample = Pick<
   | "sampleIndex"
   | "mentioned"
   | "rank"
-> &
+  | "recommendation"
+  | "humanReview"
+> & Partial<Pick<ProbeResult, "sentiment">> &
   ({ answerText: string } | { metadataOnly: true });
 const hasAnswer = (p: BaselineSample) => ("metadataOnly" in p ? p.metadataOnly : !!p.answerText.trim());
 const rate = (rows: BaselineSample[]) => Math.round((100 * rows.filter((p) => p.mentioned).length) / rows.length);
+function adverse(row: BaselineSample) {
+  const review = row.humanReview?.verdict;
+  if (review) return review !== "correct_recommend";
+  return !row.mentioned || row.sentiment === "negative" || row.recommendation !== "明确推荐";
+}
 function best(rows: BaselineSample[]) {
-  const ranks = rows.flatMap((p) => (p.mentioned && p.rank !== null ? [p.rank] : []));
+  const ranks = rows.flatMap((p) => (!adverse(p) && p.mentioned && p.rank !== null ? [p.rank] : []));
   return ranks.length ? Math.min(...ranks) : null;
 }
 
@@ -135,10 +142,14 @@ export function comparisonIssue(before: BaselineSample[], after: ProbeResult[], 
   const changes = fields
     .filter(
       ([, key]) =>
-        JSON.stringify(before.map((p) => p[key]).sort()) !== JSON.stringify(after.map((p) => p[key]).sort()),
+        JSON.stringify([...new Set(before.map((p) => p[key]))].sort()) !== JSON.stringify([...new Set(after.map((p) => p[key]))].sort()),
     )
     .map(([label]) => String(label));
-  if (before.length !== after.length) changes.unshift("抽样数 " + before.length + " → " + after.length);
+  if (before.length !== after.length) {
+    const sample = changes.indexOf("抽样序号");
+    if (sample >= 0) changes.splice(sample, 1);
+    changes.unshift("抽样数 " + before.length + " → " + after.length);
+  }
   if (changes.length) return changes.join("、") + " 已变，仅作本轮观察";
   if (before[0][hash] !== after[0][hash]) return "品牌、地域、问句或模型配置指纹已变，仅作本轮观察";
   if (JSON.stringify(before.map(signature).sort()) !== JSON.stringify(after.map(signature).sort()))
@@ -146,8 +157,21 @@ export function comparisonIssue(before: BaselineSample[], after: ProbeResult[], 
   return "";
 }
 
+type MeasuredArticle = Pick<GeoArticle, "brandId" | "publishedUrl" | "linkRecordedAt" | "targetPrompt" | "baselineRoundId" | "revision">;
+
+export function baselineFor<T extends BaselineSample>(article: MeasuredArticle, history: T[]) {
+  const cutoff = Date.parse(article.linkRecordedAt || "");
+  if (!Number.isFinite(cutoff)) return;
+  const prior = history.filter(p =>
+    p.brandId === article.brandId && p.promptText === article.targetPrompt &&
+    p.providerMode === "live" && p.observationChannel === "api" && hasAnswer(p) &&
+    (article.baselineRoundId === undefined || p.roundId === article.baselineRoundId)
+  );
+  return roundsByTime(prior).find(r => r.latestAt < cutoff);
+}
+
 export function verifyArticle(
-  article: Pick<GeoArticle, "brandId" | "publishedUrl" | "linkRecordedAt" | "targetPrompt">,
+  article: MeasuredArticle,
   history: BaselineSample[],
   results: ProbeResult[],
   failed = 0,
@@ -164,7 +188,7 @@ export function verifyArticle(
   const target = pageKey(targetUrl);
   if (targetUrl && !target) throw new Error("请先修正发布链接");
   const cutoff = Date.parse(article.linkRecordedAt || "");
-  const baseline = roundsByTime(history.filter(matches)).find((r) => r.latestAt < cutoff);
+  const baseline = baselineFor(article, history);
   const before = baseline?.list ?? [];
   const reason = !target
     ? "未登记发布页"
@@ -178,14 +202,15 @@ export function verifyArticle(
     model: p.model,
     engine: p.engineName,
     mentioned: p.mentioned,
-    rank: p.rank,
+    rank: adverse(p) ? null : p.rank,
+    adverse: adverse(p),
     ...matchPage(target, p),
   }));
   const order: CitationMatch[] = ["provider", "link", "domain", "none", "preview"];
   const kind = order.find((k) => samples.some((s) => s.kind === k))!;
   const beforeRank = reason ? null : best(before);
   const afterRank = best(rows);
-  const improved = beforeRank !== null && afterRank !== null && afterRank < beforeRank;
+  const improved = !rows.some(adverse) && beforeRank !== null && afterRank !== null && afterRank < beforeRank;
   return {
     verifiedAt: new Date().toISOString(),
     engineName: [...new Set(rows.map((p) => p.engineName))].join(" / "),
@@ -196,6 +221,9 @@ export function verifyArticle(
     note: reason || "与链接登记前最近一轮同题实测可比，变化不能单独归因于发稿。",
     evidence: {
       version: 2,
+      strategyVersion: 2,
+      recordedAt: article.linkRecordedAt,
+      revision: article.revision ?? 1,
       targetUrl,
       kind,
       samples,
@@ -222,6 +250,33 @@ export function confirmedCitation<T extends Pick<GeoArticle, "verification" | "p
   );
 }
 
+export function comparableVerification(v?: ArticleVerification) {
+  const e = v?.evidence;
+  return !!(e?.targetUrl && e.beforeRound && e.afterRound && e.beforeRound !== e.afterRound &&
+    e.samples.length && !e.reason && !e.failed && e.beforeRate !== undefined);
+}
+
+// An accepted measurement need not show a gain or a citation. Current URL versions only.
+export function actionProgress(action: ActionItem, articles: GeoArticle[]): ActionItem["status"] {
+  const matching = articles.filter(a => a.brandId === action.brandId && (a.actionId === action.id || a.id === action.articleId));
+  const published = matching.filter(a => a.publishedUrl && a.linkRecordedAt);
+  if (published.some(a => {
+    const v = a.verification;
+    return comparableVerification(v) && v?.evidence?.targetUrl === a.publishedUrl &&
+      (!v?.evidence?.recordedAt || v.evidence.recordedAt === a.linkRecordedAt) &&
+      Date.parse(v!.verifiedAt) >= Date.parse(a.linkRecordedAt!);
+  })) return "verified";
+  return published.length ? "published" : matching.length ? "writing" : "todo";
+}
+
+export function reconcileAction(items: ActionItem[], articles: GeoArticle[], changed: GeoArticle) {
+  return items.map(item => {
+    if (item.brandId !== changed.brandId || (item.id !== changed.actionId && item.articleId !== changed.id)) return item;
+    const status = actionProgress(item, articles);
+    return item.status === status ? item : { ...item, status };
+  });
+}
+
 export const RETEST_DAYS = [3, 7, 14, 30];
 
 export function checkpoints(a: GeoArticle, now: number) {
@@ -232,14 +287,15 @@ export function checkpoints(a: GeoArticle, now: number) {
   return days.map((day, index) => {
     const at = start + day * 86400000;
     const end = start + (days[index + 1] ?? Infinity) * 86400000;
-    const done = history.some(
+    const attempts = history.filter(
       (v) =>
         v?.evidence &&
         v.evidence.targetUrl === a.publishedUrl &&
-        !v.evidence.failed &&
+        (!v.evidence.recordedAt || v.evidence.recordedAt === a.linkRecordedAt) &&
         Date.parse(v.verifiedAt) >= at &&
         Date.parse(v.verifiedAt) < end,
     );
-    return { day, at, done, due: !done && at <= now && now < end, missed: !done && now >= end };
+    const done = attempts.some(comparableVerification);
+    return { day, at, done, attempted: attempts.length > 0, due: !done && at <= now && now < end, missed: !done && now >= end };
   });
 }

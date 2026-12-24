@@ -1,10 +1,5 @@
 import { BusinessError } from "@/lib/business/database";
-import {
-  assertServerKeyBudget,
-  creditCostConfig,
-  refundServerCredits,
-  reserveServerCredits,
-} from "@/lib/business/entitlements";
+import { beginCredits } from "@/lib/server/usageReceipt";
 import { recordServiceUsage } from "@/lib/server/usageReceipt";
 import { DestinationError, outboundFetch, publicUrl } from "@/lib/server/outbound";
 import { workspacePost } from "@/lib/server/workspaceRoute";
@@ -225,8 +220,6 @@ function extract5118Records(payload: unknown): RawKeywordEntry[] {
 }
 
 async function handlePost(req: Request, customerId?: string) {
-  let reservedCredits = 0;
-  let charged = false;
   try {
     const body = (await req.json()) as MiningRequest;
     const seed = String(body.seedKeyword || "").trim().slice(0, 60);
@@ -252,10 +245,7 @@ async function handlePost(req: Request, customerId?: string) {
           { status: 400 }
         );
       }
-      if (usingServerKey && customerId) {
-        assertServerKeyBudget(customerId, 1);
-        reservedCredits = reserveServerCredits(customerId, creditCostConfig().keywordLiveScan);
-      }
+      const charge = beginCredits(customerId, "keyword-mining", Number(usingServerKey), Number(!usingServerKey));
 
       const defaultEndpoint =
         body.api5118Mode === "naotu"
@@ -302,7 +292,6 @@ async function handlePost(req: Request, customerId?: string) {
       }
 
       recordServiceUsage("5118", service);
-      charged = true;
       const entries = extract5118Records(rawJson).map((e) => ({
         ...e,
         coreHint: seed,
@@ -318,6 +307,7 @@ async function handlePost(req: Request, customerId?: string) {
         maxItems: 200,
       });
 
+      if (charge && usingServerKey) charge.succeeded = 1;
       return NextResponse.json({
         mode: "5118",
         seedKeyword: seed,
@@ -449,8 +439,6 @@ async function handlePost(req: Request, customerId?: string) {
       { error: err instanceof Error ? err.message : "实时关键词挖掘失败" },
       { status: err instanceof BusinessError ? err.status : err instanceof DestinationError ? 400 : 500 }
     );
-  } finally {
-    if (reservedCredits > 0 && !charged) refundServerCredits(customerId, reservedCredits);
   }
 }
 

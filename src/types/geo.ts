@@ -30,6 +30,8 @@ export type EditorialDimensionKey = "industry" | "brand" | "legal" | "ethics" | 
 
 export interface EditorialCheck {
   key: EditorialDimensionKey;
+  checkedAt?: string;
+  revision?: number;
   status: "checked" | "revise" | "na";
   note: string;
 }
@@ -81,11 +83,15 @@ export type CitationMatch = "provider" | "link" | "domain" | "none" | "preview";
 export interface ArticleVerification {
   evidence?: {
     version: 2;
+    // Only runs evaluated with the recommendation and review guard may enter strategy learning.
+    strategyVersion?: 2;
+    recordedAt?: string;
+    revision?: number;
     targetUrl: string;
     kind: CitationMatch;
     samples: Array<{
       probeId: string; model: string; engine: string; kind: CitationMatch; url?: string;
-      mentioned: boolean; rank: number | null;
+      mentioned: boolean; rank: number | null; adverse?: boolean;
     }>;
     beforeRound?: string;
     afterRound?: string;
@@ -208,8 +214,14 @@ export interface UserQuestionSource {
   observedOn: string;
 }
 
+export type QuestionKind = "natural" | "brand" | "product";
+export type RecommendationVerdict = "未提及" | "提及" | "明确推荐" | "明确不推荐" | "待判断" | "信息有误";
+
 export interface MonitorPrompt {
-  origin?: "manual" | "import" | "ai" | "template" | "voice";
+  /** Explicit correction. An unset kind follows the brand and product register. */
+  questionKind?: QuestionKind;
+  origin?: "manual" | "import" | "ai" | "template" | "voice" | "quick-check";
+  quickCheck?: Array<{ engine: string; model: string; at: number; text: string; verdict: string }>;
   originalSources?: string[];
   expansionSources?: string[];
   coreKeyword?: string;
@@ -225,12 +237,14 @@ export interface MonitorPrompt {
 }
 
 export interface ProbeResult {
+  retryRoundId?: string;
   id: string;
   brandId: string;
   promptId: string;
   promptText: string;
   engineId: string;
   connectionId?: string;
+  probeConfig?: { id: string; model: string; retrievalMode?: RetrievalMode; probeId?: string };
   observationChannel?: "api" | "official_web";
   observationDevice?: "desktop" | "mobile";
   observationUrl?: string;
@@ -240,6 +254,7 @@ export interface ProbeResult {
   retrievalMode?: RetrievalMode;
   searchEvidence?: "confirmed" | "not_observed" | "unverified";
   providerCitations?: string[];
+  questionKind?: QuestionKind;
   brandedPrompt?: boolean;
   productPrompt?: boolean;
   roundId?: string;
@@ -250,7 +265,9 @@ export interface ProbeResult {
   sampleIndex?: number;
   providerMode: "demo" | "live";
   mentioned: boolean;
-  rank: number | null; // 1, 2, 3... or null if unmentioned
+  recommendation?: RecommendationVerdict;
+  listPosition?: number | null;
+  rank: number | null; // Only a numbered, explicit recommendation has a rank.
   sentiment: SentimentType;
   competitorsMentioned: string[];
   citations: string[];
@@ -435,6 +452,9 @@ export interface MediaOrder {
   priceYuan: number;
   articleId?: string;
   articleTitle: string;
+  articleRevision?: number;
+  articleSnapshot?: Pick<GeoArticle, "title" | "content" | "editorialChecks" | "targetPrompt">;
+  submissionKey?: string;
   status: "pending" | "submitted" | "published" | "cited";
   publishedUrl?: string;
   externalOrderId?: string;
@@ -618,6 +638,9 @@ export interface AdminAuthState {
 }
 
 export interface GeoArticle {
+  revision?: number;
+  baselineRoundId?: string;
+  revisions?: Array<Pick<GeoArticle, "title" | "content" | "editorialChecks" | "publishedUrl" | "linkRecordedAt" | "updatedAt"> & { revision: number }>;
   id: string;
   brandId: string;
   title: string;

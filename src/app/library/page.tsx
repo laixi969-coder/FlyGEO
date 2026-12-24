@@ -13,6 +13,7 @@ import { KeywordZoneImporter, SCOPE_TYPE_META } from "@/components/keywords/Keyw
 import type { ParsedBrandIntake } from "@/lib/geo/brandIntakeTemplate";
 import { decomposeKeywordsRuleBased } from "@/lib/geo/keywordDecomposer";
 import { getBrandMeasurements } from "@/lib/geo/measurements";
+import { competitorCandidates } from "@/lib/geo/analyzeAnswer";
 import { questionKey } from "@/lib/geo/userQuestions";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { BrandArchive, BrandFactCard, FactCardNumber, KeywordScopeType } from "@/types/geo";
@@ -57,7 +58,7 @@ export default function LibraryPage() {
   } = useGeoStore();
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
-  const brandProbes = getBrandMeasurements(probes, brand?.id);
+  const brandProbes = useMemo(() => getBrandMeasurements(probes, brand?.id, brand), [probes, brand]);
   const brandArticles = articles.filter((a) => a.brandId === brand?.id);
   const primaryEngine = engines.find((e) => e.id === primaryEngineId) || engines[0];
 
@@ -126,16 +127,10 @@ export default function LibraryPage() {
     setSourceText("");
   }, [brand?.id]);
 
-  const discoveredCompetitors = useMemo(() => {
-    const existing = new Set((brand?.competitors || []).map((c) => c.toLowerCase()));
-    const found = new Set<string>();
-    for (const p of brandProbes) {
-      for (const c of p.competitorsMentioned) {
-        if (c && !existing.has(c.toLowerCase())) found.add(c);
-      }
-    }
-    return [...found];
-  }, [brand?.competitors, brandProbes]);
+  const discoveredCompetitors = useMemo(
+    () => brand ? competitorCandidates(brand, brandProbes).map(c => c.name) : [],
+    [brand, brandProbes],
+  );
 
   const archiveBlockCount = useMemo(() => {
     if (!brand) return 0;

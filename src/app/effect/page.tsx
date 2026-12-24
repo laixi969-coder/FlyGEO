@@ -10,6 +10,8 @@ import { RetentionPanel } from "@/components/effect/RetentionPanel";
 import { ClientReportLink } from "@/components/effect/ClientReportLink";
 import { AiReferralAnalyticsCard } from "@/components/effect/AiReferralAnalyticsCard";
 import { ServerRetests, PlanToggle } from "@/components/effect/ServerRetests";
+import { hostedSamples } from "@/lib/geo/creditQuote";
+import { retestSetup } from "@/lib/geo/retests";
 import { useRetests, matchesPlan } from "@/lib/geo/retestClient";
 import { VerificationEvidence } from "@/components/effect/VerificationEvidence";
 import { checkpoints, comparisonIssue, confirmedCitation, pageKey, roundsByTime, verifyArticle } from "@/lib/geo/verification";
@@ -39,13 +41,14 @@ export default function EffectPage() {
     articles,
     mediaOrders,
     engines,
+    creditCosts,
     envConfiguredIds,
     addProbeResults,
     recordArticleVerification,
   } = useGeoStore();
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
-  const brandProbes = getBrandMeasurements(probes, brand?.id);
+  const brandProbes = useMemo(() => getBrandMeasurements(probes, brand?.id, brand), [brand, probes]);
   const brandArticles = articles.filter((a) => a.brandId === brand?.id);
   React.useEffect(() => {
     const row = brandArticles.find((a) => location.hash === "#article-" + encodeURIComponent(a.id));
@@ -58,6 +61,7 @@ export default function EffectPage() {
   const manager = useRetests(brand?.id ?? "workspace");
   const running = React.useRef(false);
   const [now,setNow] = useState(Date.now);
+  const [custom, setCustom] = useState(false);
   const [samples,setSamples] = useState(1);
   const [allTargets,setAllTargets] = useState(false);
   const configured = selectedProbeTargets(engines).filter(e => isEngineConfigured(e, envConfiguredIds));
@@ -104,8 +108,10 @@ export default function EffectPage() {
     };
   }, [brandArticles]);
 
-  const handleVerifyArticle = async (art: GeoArticle) => {
+  const handleVerifyArticle = async (art: GeoArticle, setup: ReturnType<typeof retestSetup>) => {
+    const { targets: targetEngines, samples, issue } = setup;
     if (!brand || verifyingId || running.current) return;
+    if (issue && !confirm(issue + "。仅作本轮观察，预计调用 " + targetEngines.length * samples + " 次，仍要继续吗？")) return;
     const scheduled = manager.data?.plans.find(p => p.state === "active" && matchesPlan(art, p));
     if (scheduled?.runs.some(r => r.state === "pending" && r.due <= Date.now()) &&
         !confirm("本篇有已到期的服务器任务。手动复测会额外调用模型，不会取消自动复测。继续吗？")) return;
@@ -130,6 +136,7 @@ export default function EffectPage() {
               text: art.targetPrompt,
               intent: "品类推荐",
               tier: prompts.find(p=>p.brandId===brand.id && p.text===art.targetPrompt)?.tier,
+              questionKind: prompts.find(p=>p.brandId===brand.id && p.text===art.targetPrompt)?.questionKind,
               enabled: true,
               createdAt: new Date().toISOString(),
             },
@@ -318,11 +325,13 @@ export default function EffectPage() {
           </div>
 
           <div className="mt-4 flex flex-wrap items-center gap-3 text-xs">
-            <label>每题抽样 <select className="rounded border border-[var(--border)] p-1" value={samples} onChange={e=>setSamples(Number(e.target.value))}>
+            <label><input type="checkbox" checked={custom} onChange={e => setCustom(e.target.checked)} /> 手动调整复测配置</label>
+            {!custom && <span>默认逐稿沿用登记前的模型、检索设置与抽样次数。实际模型和联网状态在回答返回后复核。</span>}
+            {custom && <><label>每题抽样 <select className="rounded border border-[var(--border)] p-1" value={samples} onChange={e=>setSamples(Number(e.target.value))}>
               {[1,3,5].map(n=><option key={n} value={n}>{n} 次</option>)}
             </select></label>
             {configured.length>3 && <label><input type="checkbox" checked={allTargets} onChange={e=>setAllTargets(e.target.checked)} /> 使用全部目标（默认前 3 个）</label>}
-            <span>每篇 {targetEngines.length*samples} 个样本 · 可能产生 API 费用</span>
+            <span>每篇 {targetEngines.length*samples} 个样本 · 请核对每篇的可比性</span></>}
             <span className="text-[var(--warn)]">{brandArticles.filter(a=>checkpoints(a,now).some(c=>c.due)).length} 篇到期</span>
           </div>
           <div className="mt-4 space-y-3">
@@ -333,6 +342,10 @@ export default function EffectPage() {
             ) : (
               brandArticles.map((art) => {
 
+                const setup = retestSetup(brand, art, brandProbes, configured, custom ? {targets: targetEngines, samples} : undefined);
+                const count = setup.targets.length * setup.samples;
+                const units = hostedSamples(setup.targets, 1, setup.samples);
+                const supplemental = checkpoints(art,now).some(c => c.attempted && c.due);
                 const orders = mediaOrders.filter(o=>o.articleId===art.id && o.brandId===brand.id && o.status!=="pending");
                 return (
                   <div
@@ -362,8 +375,8 @@ export default function EffectPage() {
                       </div>
 
                       <button
-                        onClick={() => handleVerifyArticle(art)}
-                        disabled={Boolean(verifyingId) || manager.data?.plans.some(p => matchesPlan(art, p) && p.runs.some(r => r.state === "running"))}
+                        onClick={() => handleVerifyArticle(art, setup)}
+                        disabled={!count || Boolean(verifyingId) || manager.data?.plans.some(p => matchesPlan(art, p) && p.runs.some(r => r.state === "running"))}
                         className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-40"
                       >
                         {verifyingId === art.id ? (
@@ -371,16 +384,21 @@ export default function EffectPage() {
                         ) : (
                           <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.5} />
                         )}
-                        <span>{verifyingId === art.id ? "定向复测中" : "一键复测验证"}</span>
+                        <span>{verifyingId === art.id ? "定向复测中" : setup.issue ? "仅观察本轮" : supplemental ? "补做可比复测" : "按当前条件复测"}</span>
                       </button>
                     </div>
 
+                    <div className="mt-2 space-y-1 leading-5 text-[var(--ink-2)]">
+                      <p>{setup.roundId && "基线 " + setup.roundId + " · "}{setup.targets.map(t => t.model + (t.retrievalMode === "web" ? "（联网）" : "")).join("、")} · 每题 {setup.samples} 次 · 共 {count} 个样本</p>
+                      {count > 0 && <p>手动复测预扣 {units * creditCosts.probePerCall} 点，按平台密钥成功样本结算，失败退回。自有密钥按服务商规则结算。</p>}
+                      {setup.issue && <p className="text-[var(--warn)]">{setup.issue}。本次无法按原条件验收，可先调整配置。</p>}
+                    </div>
                     <VerificationEvidence brand={brand} article={art} probes={brandProbes} now={now} />
-                    <PlanToggle brand={brand} article={art} targets={targetEngines}
-                      samples={samples} manager={manager} now={now} busyManual={Boolean(verifyingId)}
+                    <PlanToggle brand={brand} article={art} targets={setup.targets}
+                      samples={setup.samples} manager={manager} now={now} busyManual={Boolean(verifyingId)}
                       onManual={() => {
                         if (running.current) return false;
-                        void handleVerifyArticle(art);
+                        void handleVerifyArticle(art, setup);
                         return true;
                       }} />
                   </div>

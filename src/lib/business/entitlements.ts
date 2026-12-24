@@ -4,7 +4,7 @@ import { calendarDate } from "@/lib/geo/customerBilling";
 import { logEvent } from "@/lib/server/logger";
 import { outboundFetch } from "@/lib/server/outbound";
 import type { CreditCostConfig, PricingPlan } from "@/types/geo";
-import { atomic, BusinessError, customer, db, readSetting, storeCustomer, usageSince } from "./database";
+import { atomic, BusinessError, customer, db, readSetting, recordReceipt, storeCustomer, usageSince } from "./database";
 
 const DAY_MS = 86_400_000;
 const sentAlerts = new Set<string>();
@@ -177,32 +177,59 @@ export function assertServerKeyBudget(customerId: string | undefined, plannedCal
   }
 }
 
-/**
- * Atomically reserves customer credits before a server-key operation,
- * refunding unused credits if the call fails or partially completes.
- */
-export function reserveServerCredits(customerId: string | undefined, creditsRequired: number): number {
-  if (!customerId || customerId === ADMIN_WORKSPACE_ID || creditsRequired <= 0) return 0;
-  return atomic(() => {
+export type CreditOrder = {
+  id: string;
+  customerId: string;
+  operation: string;
+  feature: "probe" | "content" | "keyword-mining" | "auto-retest";
+  price: number;
+  hosted: number;
+  personal: number;
+};
+
+// The reservation and the balance change must survive (or fail) together.
+export function reserveServerCredits(order: CreditOrder) {
+  const { id, customerId, operation, feature, price, hosted, personal } = order;
+  const amount = hosted * price;
+  if (![price, hosted, personal, amount].every(n => Number.isSafeInteger(n) && n >= 0))
+    throw new BusinessError("调用数量或计费单价无效。");
+  if (!/^[a-zA-Z0-9_.:-]{1,180}$/.test(operation)) throw new BusinessError("调用编号无效。");
+  atomic(() => {
+    const duplicate = db().prepare("SELECT id FROM credit_receipts WHERE customer=? AND operation=?")
+      .get(customerId, operation);
+    if (duplicate) throw new BusinessError(`此操作已受理，请在账户页核对回执 ${duplicate.id}。`, 409);
     const account = customer(customerId);
     if (!account || account.status !== "active") throw new BusinessError("请登录客户账户。", 401);
-    if (account.credits < creditsRequired) {
-      throw new BusinessError(
-        `算力点数余额不足（需要 ${creditsRequired} 点，当前剩余 ${account.credits} 点），请充值或配置自有 API Key。`,
-        402,
-      );
-    }
-    storeCustomer({ ...account, credits: account.credits - creditsRequired });
-    return creditsRequired;
+    if (account.credits < amount)
+      throw new BusinessError(`算力点数余额不足（需要 ${amount} 点，当前剩余 ${account.credits} 点），请充值或配置自有 API Key。`, 402);
+    db().prepare(`INSERT INTO credit_receipts (id, customer, operation, feature, at, price, hosted, personal, reserved)
+      VALUES(?,?,?,?,?,?,?,?,?)`).run(id, customerId, operation, feature, Date.now(), price, hosted, personal, amount);
+    if (amount) storeCustomer({ ...account, credits: account.credits - amount });
   });
 }
 
-export function refundServerCredits(customerId: string | undefined, amount: number) {
-  if (!customerId || customerId === ADMIN_WORKSPACE_ID || amount <= 0) return;
-  atomic(() => {
-    const account = customer(customerId);
-    if (!account) return;
-    storeCustomer({ ...account, credits: account.credits + Math.floor(amount) });
+export function settleServerCredits(id: string, customerId: string, succeeded: number, receipt?: UsageReceipt) {
+  return atomic(() => {
+    const row = db().prepare("SELECT * FROM credit_receipts WHERE id=? AND customer=?").get(id, customerId);
+    if (!row || !Number.isSafeInteger(succeeded) || succeeded < 0 || succeeded > Number(row.hosted))
+      throw new BusinessError("点数结算与预扣记录不一致。", 409);
+    const net = succeeded * Number(row.price);
+    const refunded = Number(row.reserved) - net;
+    if (row.settled !== null) {
+      if (Number(row.refunded) !== refunded) throw new BusinessError("此回执已按不同金额结算。", 409);
+    } else {
+      if (receipt) {
+        if (receipt.id !== id || receipt.tenantId !== customerId) throw new BusinessError("调用与结算回执不匹配。", 409);
+        recordReceipt(receipt);
+      }
+      if (refunded) {
+        const account = customer(customerId);
+        if (!account) throw new BusinessError("退款账户不存在。", 409);
+        storeCustomer({ ...account, credits: account.credits + refunded });
+      }
+      db().prepare("UPDATE credit_receipts SET refunded=?, settled=? WHERE id=?").run(refunded, Date.now(), id);
+    }
+    return { id, reserved: Number(row.reserved), refunded, net };
   });
 }
 

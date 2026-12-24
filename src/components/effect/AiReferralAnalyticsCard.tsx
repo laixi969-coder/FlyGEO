@@ -1,131 +1,74 @@
 "use client";
 
 import { productFetch } from "@/lib/business/client";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, Check, Copy, RefreshCw, Send } from "lucide-react";
 import { useGeoStore } from "@/store/useGeoStore";
 import { referralSnippet } from "@/lib/geo/referrals";
-import type { AiReferralEvent } from "@/types/geo";
+import type { referralStats } from "@/lib/business/referrals";
 
 export function AiReferralAnalyticsCard() {
-  const {
-    brands,
-    activeBrandId,
-    aiReferralEvents,
-    addAiReferralEvent,
-    mergeAiReferralEvents,
-  } = useGeoStore();
-
-  const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
-  const [origin, setOrigin] = useState("https://your-flygeo-domain.com");
+  const { brands, activeBrandId } = useGeoStore();
+  const brand = brands.find(b => b.id === activeBrandId) || brands[0];
+  const brandId = brand?.id;
+  const [month, setMonth] = useState("");
+  const [data, setData] = useState<ReturnType<typeof referralStats> & {brandId: string}>();
+  const [failure, setFailure] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [simulating, setSimulating] = useState(false);
-  const [tracking,setTracking]=useState<{brand:string;id:string}>();
   const [copied, setCopied] = useState(false);
-  const [statusNote, setStatusNote] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      setOrigin(window.location.origin);
-    }
-  }, []);
-
+  const [statusNote, setStatusNote] = useState("");
+  const generation = useRef(0);
   const syncFromServer = useCallback(async () => {
-    if (!brand) return;
+    if (!brandId) return;
+    const ticket = ++generation.current;
     setSyncing(true);
+    setFailure(false);
+    setStatusNote("");
     try {
-      const res = await productFetch(`/api/geo/referral?brandId=${encodeURIComponent(brand.id)}`);
-      const data = await res.json();
-      if (data.ok && Array.isArray(data.events)) {
-        setTracking({brand:brand.id,id:data.trackingId || brand.id});
-        mergeAiReferralEvents(data.events as AiReferralEvent[]);
-      }
+      const query = new URLSearchParams({brandId, month});
+      const res = await productFetch("/api/geo/referral?" + query, { cache: "no-store" });
+      const response = await res.json();
+      if (!res.ok || !response.ok) throw new Error();
+      if (ticket === generation.current) setData({ ...response, brandId });
     } catch {
-      // ignore offline
+      if (ticket === generation.current) setFailure(true);
     } finally {
-      setSyncing(false);
+      if (ticket === generation.current) setSyncing(false);
     }
-  }, [brand, mergeAiReferralEvents]);
+  }, [brandId, month]);
 
   useEffect(() => {
-    syncFromServer();
+    void syncFromServer();
+    return () => { generation.current++; };
   }, [syncFromServer]);
 
-  const brandEvents = useMemo(
-    () => aiReferralEvents.filter((e) => e.brandId === brand?.id),
-    [aiReferralEvents, brand?.id]
-  );
-
-  const stats = useMemo(() => {
-    const now = Date.now();
-    const last7d = brandEvents.filter(
-      (e) => now - new Date(e.createdAt).getTime() <= 7 * 86400000
-    ).length;
-
-    const byEngine = new Map<string, number>();
-    const byLanding = new Map<string, number>();
-    for (const e of brandEvents) {
-      byEngine.set(e.sourceEngine, (byEngine.get(e.sourceEngine) || 0) + 1);
-      byLanding.set(e.landingPath, (byLanding.get(e.landingPath) || 0) + 1);
-    }
-
-    const engineRows = [...byEngine.entries()]
-      .map(([engine, count]) => ({ engine, count }))
-      .sort((a, b) => b.count - a.count);
-    const landingRows = [...byLanding.entries()]
-      .map(([path, count]) => ({ path, count }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 6);
-
-    return {
-      total: brandEvents.length,
-      last7d,
-      topEngine: engineRows[0]?.engine || "—",
-      topLanding: landingRows[0]?.path || "—",
-      engineRows,
-      landingRows,
-    };
-  }, [brandEvents]);
-
   if (!brand) return null;
-
-  const trackingId = tracking?.brand===brand.id ? tracking.id : "";
-  const snippet = trackingId ? referralSnippet(trackingId, origin) : "";
-
+  const current = data?.brandId === brandId && data?.month === month && !failure ? data : undefined;
+  const trackingId = current?.trackingId;
+  const snippet = trackingId ? referralSnippet(trackingId, window.location.origin) : "";
+  const stats = {
+    engineRows: current?.byEngine ?? [],
+    landingRows: current?.byLanding.slice(0, 6) ?? [],
+    total: current?.total ?? 0, last7d: current?.last7d ?? 0,
+    topEngine: current?.byEngine[0]?.engine || "—",
+    topLanding: current?.byLanding[0]?.path || "—",
+  };
   const handleTestBeacon = async () => {
+    const ticket = generation.current;
     setSimulating(true);
-    setStatusNote(null);
-    const sampleReferrers = [
-      { referrer: "https://chat.deepseek.com/", landingPath: "/products/flagship" },
-      { referrer: "https://www.doubao.com/", landingPath: "/pricing" },
-      { referrer: "https://kimi.moonshot.cn/", landingPath: "/cases" },
-      { referrer: "https://yuanbao.tencent.com/", landingPath: "/faq" },
-      { referrer: "https://www.perplexity.ai/", landingPath: "/compare" },
-    ];
-    const pick = sampleReferrers[Math.floor(Math.random() * sampleReferrers.length)];
+    setStatusNote("");
     try {
       const res = await productFetch("/api/geo/referral", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          brandId: trackingId,
-          referrer: pick.referrer,
-          landingPath: pick.landingPath,
-        }),
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ brandId: trackingId, test: true, referrer: "https://chat.deepseek.com/", landingPath: "/test" }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || "引流记录未保存");
-      if (data.event) {
-        addAiReferralEvent({ ...data.event, brandId: brand.id });
-        setStatusNote(
-          `上报测试成功：已接收来自「${data.event.sourceEngine}」→ ${data.event.landingPath} 的真实 Beacon 访问事件`
-        );
-      }
+      const response = await res.json();
+      if (!res.ok || !response.test) throw new Error();
+      if (ticket === generation.current) setStatusNote("上报接口已识别测试数据。本次不保存、不计入报表。");
     } catch {
-      setStatusNote("测试上报失败，请确认服务端运行正常");
-    } finally {
-      setSimulating(false);
-    }
+      if (ticket === generation.current) setStatusNote("测试上报失败，请检查网络或稍后重试。");
+    } finally { setSimulating(false); }
   };
 
   const maxEngineCount = Math.max(1, stats.engineRows[0]?.count || 1);
@@ -137,15 +80,17 @@ export function AiReferralAnalyticsCard() {
           <div className="flex items-center gap-2">
             <Activity className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.7} />
             <h2 className="text-sm font-semibold text-[var(--ink-1)]">
-              AI 引流访客统计与归因看板（已接真实 Beacon 上报接口）
+              AI 引流事件与落地页
             </h2>
           </div>
           <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-            部署下方 1 行归因代码至官网后，自动上报来自 DeepSeek、豆包、Kimi、腾讯元宝、通义千问、ChatGPT、Perplexity 等 AI 引擎的真实点击访客与落地页
+            按北京时间汇总已识别来源的访问事件，同一访客多次访问会重复计数。独立访客、询盘和成交需要另外核对。
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <label className="text-xs">月份 <input type="month" className="fg-input" value={month} onChange={e => setMonth(e.target.value)} /></label>
+          {month && <button className="text-xs underline" onClick={() => setMonth("")}>查看累计</button>}
           <button
             type="button"
             disabled={simulating || !trackingId}
@@ -153,7 +98,7 @@ export function AiReferralAnalyticsCard() {
             className="fg-btn-secondary inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium disabled:opacity-50"
           >
             <Send className="h-3 w-3 text-[var(--accent)]" />
-            <span>发送 1 次真实上报测试</span>
+            <span>测试上报（不计数）</span>
           </button>
           <button
             type="button"
@@ -173,18 +118,21 @@ export function AiReferralAnalyticsCard() {
         </div>
       )}
 
-      {/* KPI Strip */}
+      {failure && <p role="alert">统计读取失败，请刷新重试。上报数据以服务端记录为准。</p>}
+      {!current && !failure && <p role="status">正在读取事件统计…</p>}
+      {current && <>
+      {current.legacy > 0 && <p className="text-xs">另有 {current.legacy} 条历史记录无法区分测试与访问，未计入统计。</p>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-xl border border-[var(--border)] bg-[var(--panel-2)]/50 p-3.5">
-          <div className="text-[11px] text-[var(--ink-3)]">累计 AI 引流访客</div>
+          <div className="text-[11px] text-[var(--ink-3)]">{month ? "当月" : "累计"} AI 引流事件</div>
           <div className="mt-1 font-mono text-xl font-semibold text-[var(--ink-1)] tabular-nums">
             {stats.total}
           </div>
         </div>
         <div className="rounded-xl border border-[var(--border)] bg-[var(--panel-2)]/50 p-3.5">
-          <div className="text-[11px] text-[var(--ink-3)]">近 7 日 AI 访客</div>
+          <div className="text-[11px] text-[var(--ink-3)]">{month ? "当月来源数" : "近 7 日事件"}</div>
           <div className="mt-1 font-mono text-xl font-semibold text-[var(--accent)] tabular-nums">
-            {stats.last7d}
+            {month ? stats.engineRows.length : stats.last7d}
           </div>
         </div>
         <div className="rounded-xl border border-[var(--border)] bg-[var(--panel-2)]/50 p-3.5">
@@ -194,7 +142,7 @@ export function AiReferralAnalyticsCard() {
           </div>
         </div>
         <div className="rounded-xl border border-[var(--border)] bg-[var(--panel-2)]/50 p-3.5">
-          <div className="text-[11px] text-[var(--ink-3)]">最高转化落地页</div>
+          <div className="text-[11px] text-[var(--ink-3)]">访问事件最多的落地页</div>
           <div className="mt-1 truncate font-mono text-xs font-semibold text-[var(--ink-1)]">
             {stats.topLanding}
           </div>
@@ -230,7 +178,7 @@ export function AiReferralAnalyticsCard() {
         </div>
 
         <div className="space-y-2.5 rounded-xl border border-[var(--border)] p-4 text-xs">
-          <div className="font-semibold text-[var(--ink-1)]">官网落地页 Top 榜与最近访问</div>
+          <div className="font-semibold text-[var(--ink-1)]">落地页访问事件</div>
           {stats.landingRows.length === 0 ? (
             <div className="py-4 text-center text-[var(--ink-3)]">暂无落地页记录</div>
           ) : (
@@ -241,7 +189,7 @@ export function AiReferralAnalyticsCard() {
                     {l.path}
                   </span>
                   <span className="shrink-0 font-mono text-[11px] font-medium text-[var(--accent)] tabular-nums">
-                    {l.count} 访客
+                    {l.count} 次
                   </span>
                 </div>
               ))}
@@ -273,6 +221,7 @@ export function AiReferralAnalyticsCard() {
           {snippet}
         </pre>
       </div>
+      </>}
     </section>
   );
 }

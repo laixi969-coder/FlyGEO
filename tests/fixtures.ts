@@ -16,3 +16,11 @@ export function jsonPost(path: string, data: unknown, headers?: Record<string, s
     host, origin: local, "content-type": "application/json", ...headers,
   }, body: JSON.stringify(data) });
 }
+
+export const reviewedArticle = {
+  articleId: "draft-test",
+  articleRevision: 1,
+  editorialChecks: ["industry", "brand", "legal", "ethics", "channel"].map(key => ({
+    key, status: "checked", revision: 1, checkedAt: "2026-01-01T00:00:00Z",
+  })),
+};

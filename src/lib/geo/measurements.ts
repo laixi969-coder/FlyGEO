@@ -1,23 +1,27 @@
 import type { BrandProfile, ProbeResult } from "@/types/geo";
 import { answerSources } from "./verification";
-import { buildEntityMatcher } from "./diagnostics";
+import { effectiveProbe } from "./analyzeAnswer";
 
 export const DEMO_BRAND_ID = "brand-demo-starcrest";
 
-export function liveAnswers(probes: ProbeResult[], brandId?: string) {
+type Subject = Parameters<typeof effectiveProbe>[1];
+
+export function liveAnswers(probes: ProbeResult[], brandId?: string, brand?: Subject) {
   const seen = new Set<string>();
-  return probes.filter(p => {
+  const live = probes.filter(p => {
     if (p.brandId !== brandId || p.providerMode !== "live" || !p.answerText?.trim() || seen.has(p.id)) return false;
     seen.add(p.id);
     return true;
   });
+  return brand ? live.map(row => effectiveProbe(row, brand)) : live;
 }
 
 /** Keep preview answers in history without treating them as observations of a real brand. */
-export function getBrandMeasurements(probes: ProbeResult[], brandId?: string): ProbeResult[] {
-  const measured = liveAnswers(probes, brandId);
+export function getBrandMeasurements(probes: ProbeResult[], brandId?: string, brand?: Subject): ProbeResult[] {
+  const measured = liveAnswers(probes, brandId, brand);
   if (brandId === DEMO_BRAND_ID && measured.length === 0) {
-    return probes.filter((probe) => probe.brandId === brandId && probe.providerMode === "demo");
+    const demo = probes.filter((probe) => probe.brandId === brandId && probe.providerMode === "demo");
+    return brand ? demo.map(row => effectiveProbe(row, brand)) : demo;
   }
   return measured;
 }
@@ -32,7 +36,7 @@ export function searchLabel(probe: ProbeResult) {
 /** Use the last run per model and question so a targeted retry can complete a shared baseline. */
 export function latestModelBatches(results: ProbeResult[]) {
   const latest = new Map<string, { round: string; at: string }>();
-  const key = (p: ProbeResult) => JSON.stringify([p.engineId, p.model, p.promptText]);
+  const key = (p: ProbeResult) => JSON.stringify([p.observationChannel ?? "unknown", p.engineId, p.model, p.promptText]);
   for (const p of results) {
     const prior = latest.get(key(p));
     if (!prior || p.createdAt > prior.at) {
@@ -43,21 +47,22 @@ export function latestModelBatches(results: ProbeResult[]) {
 }
 
 export function summarizeProbeEvidence(brand: BrandProfile, results: ProbeResult[]) {
-  const matcher = buildEntityMatcher([brand.name, ...(brand.aliases || [])]);
-  const measured = liveAnswers(results, brand.id);
+  const measured = liveAnswers(results, brand.id, brand);
   const rows = measured.map((p) => ({
     model: p.model,
     question: p.promptText,
-    branded: p.brandedPrompt ?? Boolean(matcher?.test(p.promptText)),
+    branded: Boolean(p.brandedPrompt),
     product: Boolean(p.productPrompt),
     mentioned: p.mentioned,
     rank: p.rank,
+    recommended: p.recommendation === "明确推荐",
     ...answerSources(p),
     search: p.searchEvidence,
   }));
   const count = (items: typeof rows) => ({
     total: items.length,
     hits: items.filter((i) => i.mentioned).length,
+    recommended: items.filter(i => i.recommended).length,
     ranked: items.filter((i) => i.rank !== null).length,
   });
   const stats = (items: typeof rows) => ({
@@ -78,8 +83,8 @@ export function summarizeProbeEvidence(brand: BrandProfile, results: ProbeResult
       confirmedSearches: items.filter((i) => i.search === "confirmed").length,
     };
   });
-  const reviews = measured.filter((p) => p.humanReview?.note?.trim()).map((p) => ({
-    model: p.model, question: p.promptText, note: p.humanReview!.note,
+  const reviews = measured.filter((p) => p.humanReview).map((p) => ({
+    model: p.model, question: p.promptText, verdict: p.humanReview!.verdict, note: p.humanReview!.note,
   }));
   return { ...stats(rows), questions, models, reviews };
 }

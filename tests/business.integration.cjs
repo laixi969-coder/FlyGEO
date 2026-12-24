@@ -353,6 +353,7 @@ test("independent product and staff artifacts preserve tenant isolation, reconci
     samples: 1,
     days: [3, 7, 14, 30],
     baseline: [],
+    allowObservation: true,
   };
   assert.equal((await plans()).status, 401);
   const created = await plans(ca, { brand: "fixture", action: "create", input: spec });

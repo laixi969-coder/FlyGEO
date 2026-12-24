@@ -1,4 +1,5 @@
 import React from "react";
+import type { RecommendationVerdict } from "@/types/geo";
 
 /**
  * FlyGEO signature: the "scope ring".
@@ -33,13 +34,14 @@ export function ScopeDot({
 interface RankMarkProps {
   mentioned: boolean;
   rank: number | null;
+  recommendation?: RecommendationVerdict;
   className?: string;
 }
 
 /** Rank readout: filled ring + mono #rank, or hollow ring + 未提及 */
-export function RankMark({ mentioned, rank, className = "" }: RankMarkProps) {
+export function RankMark({ mentioned, rank, recommendation, className = "" }: RankMarkProps) {
   const weak = mentioned && rank !== null && rank >= 3;
-  const color = !mentioned ? "var(--down)" : weak ? "var(--warn)" : "var(--accent)";
+  const color = !mentioned || recommendation === "明确不推荐" || recommendation === "信息有误" ? "var(--down)" : weak ? "var(--warn)" : "var(--accent)";
   return (
     <span className={`inline-flex items-center gap-1.5 whitespace-nowrap ${className}`}>
       <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" className="shrink-0">
@@ -48,7 +50,7 @@ export function RankMark({ mentioned, rank, className = "" }: RankMarkProps) {
       </svg>
       {mentioned ? (
         <span className="font-mono text-xs font-medium tabular-nums" style={{ color }}>
-          #{rank ?? "—"}
+          {rank !== null ? "#" + rank : recommendation === "提及" ? "仅提及" : recommendation ?? "无位次"}
         </span>
       ) : (
         <span className="text-xs font-medium" style={{ color }}>

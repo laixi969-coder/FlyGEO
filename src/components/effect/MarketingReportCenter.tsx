@@ -1,6 +1,7 @@
 "use client";
 
-import { confirmedCitation } from "@/lib/geo/verification";
+import { publicationActivity } from "@/lib/geo/publicationActivity";
+import { beijingDay } from "@/lib/geo/clientReport";
 
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import { ADMIN_WORKSPACE_ID } from "@/data/pricing";
@@ -144,8 +145,7 @@ function collectSources(brandProbes: ProbeResult[]) {
 
 
 function localDate(date: Date) {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join("-");
+  return Number.isFinite(date.getTime()) ? beijingDay(date.getTime()) : "";
 }
 
 function reportDocument(rep: MarketingReportRecord) {
@@ -189,7 +189,6 @@ export function MarketingReportCenter() {
     prompts,
     articles,
     reputations,
-    aiReferralEvents,
     actionItems,
     pricingPlans,
     currentPlanId,
@@ -208,7 +207,7 @@ export function MarketingReportCenter() {
   const monthlyIncluded = currentPlan?.monthlyReportIncluded ?? true;
 
   const measured = useMemo(
-    () => liveAnswers(probes, brand?.id), [probes, brand?.id]
+    () => liveAnswers(probes, brand?.id,brand), [probes, brand]
   );
   const brandProbes = useMemo(() => latestModelBatches(measured), [measured]);
   const brandArticles = useMemo(
@@ -218,10 +217,6 @@ export function MarketingReportCenter() {
   const brandReputations = useMemo(
     () => reputations.filter((r) => r.brandId === brand?.id),
     [reputations, brand?.id]
-  );
-  const brandReferrals = useMemo(
-    () => aiReferralEvents.filter((e) => e.brandId === brand?.id),
-    [aiReferralEvents, brand?.id]
   );
   const brandReports = useMemo(
     () => marketingReports.filter((r) => r.brandId === brand?.id),
@@ -335,20 +330,10 @@ export function MarketingReportCenter() {
       const engineRankings = collectEngineRankings(scopedProbes);
       const competitorLeaderboard = collectCompetitors(brand, scopedProbes);
       const topSourceDomains = collectSources(scopedProbes);
-      const scopedArticles = brandArticles.filter((a) => inPeriod(a.createdAt));
-      const scopedReferrals = brandReferrals.filter((e) => inPeriod(e.createdAt));
+      const articleSummary = publicationActivity(brandArticles, reportType==="monthly" ? monthValue : undefined);
       const totalProbes = scopedProbes.length;
       const hits = scopedProbes.filter((p) => p.mentioned).length;
       const mentionRate = totalProbes > 0 ? Math.round((hits / totalProbes) * 100) : 0;
-
-      const byEngine = new Map<string, number>();
-      const byLanding = new Map<string, number>();
-      for (const r of scopedReferrals) {
-        byEngine.set(r.sourceEngine, (byEngine.get(r.sourceEngine) || 0) + 1);
-        byLanding.set(r.landingPath, (byLanding.get(r.landingPath) || 0) + 1);
-      }
-      const topRefEngine = [...byEngine.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "待接入";
-      const topLandingPath = [...byLanding.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || "/";
 
       const periodLabel =
         reportType === "monthly"
@@ -374,22 +359,8 @@ export function MarketingReportCenter() {
           engineRankings,
           competitorLeaderboard,
           topSourceDomains,
-          articleSummary: {
-            total: scopedArticles.length,
-            published: scopedArticles.filter((a) => Boolean(a.publishedUrl)).length,
-            indexed: scopedArticles.filter(a => confirmedCitation(a) && inPeriod(a.verification!.verifiedAt)).length,
-            items: scopedArticles.map((a) => ({
-              title: a.title,
-              platform: a.platform,
-              status: a.status === "indexed" && !confirmedCitation(a) ? "待核" : a.status,
-              publishedUrl: a.publishedUrl,
-            })),
-          },
-          referralSummary: {
-            totalVisits: scopedReferrals.length,
-            topEngine: topRefEngine,
-            topLandingPath,
-          },
+          articleSummary,
+          referralMonth: reportType === "monthly" ? monthValue : undefined,
           negativeReputationCount: brandReputations.filter((r) => r.sentiment === "negative" && inPeriod(r.publishedAt)).length,
         }),
       });
@@ -463,7 +434,7 @@ export function MarketingReportCenter() {
             完整排名与竞对名单 · 月度 / 即时营销报告中心
           </h2>
           <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-            即时报告按模型和问句选取最近一批实测，月报按所选月份汇总。分别统计自然发现、点名提及、来源链接及服务商检索回执。
+            即时报告按模型和问句选取最近一批实测，月报按北京时间所选月份汇总，分别统计建稿、登记发布和复测。分别统计自然发现、点名提及、来源链接及服务商检索回执。
           </p>
         </div>
 

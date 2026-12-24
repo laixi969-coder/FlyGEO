@@ -5,7 +5,7 @@ import { useGeoStore } from "@/store/useGeoStore";
 import type { GeoArticle } from "@/types/geo";
 import type { RetestData, RetestPlan, RetestResult, RetestSnapshot } from "./retests";
 import { mergeSamples, savedLocally } from "@/store/workspaceStorage";
-import { confirmedCitation } from "./verification";
+import { confirmedCitation, reconcileAction } from "./verification";
 
 const path = "/api/geo/retests";
 export const fetchResult = (id: string, day: number) =>
@@ -37,10 +37,13 @@ export function mergeRetest(result: RetestResult) {
       ...(article.verification ? [article.verification] : []),
       v,
     ].sort((a, b) => Date.parse(a.verifiedAt) - Date.parse(b.verifiedAt));
+    const current = history.filter(previous => previous.evidence?.targetUrl === article.publishedUrl &&
+      (!previous.evidence?.recordedAt || previous.evidence.recordedAt === article.linkRecordedAt) &&
+      Date.parse(previous.verifiedAt) >= Date.parse(article.linkRecordedAt!)).at(-1) ?? v;
     const updated = {
       ...article,
-      verification: history.pop(),
-      verificationHistory: history,
+      verification: current,
+      verificationHistory: history.filter(previous => previous !== current),
       updatedAt: new Date().toISOString(),
     };
     const cited = confirmedCitation(updated);
@@ -48,13 +51,10 @@ export function mergeRetest(result: RetestResult) {
     else if (updated.status === "indexed" && article.verification?.evidence && updated.verification === v)
       updated.status = "published";
     const fresh = result.results.filter(p => p.brandId === article.brandId);
+    const articles = s.articles.map(a => a === article ? updated : a);
     return {
-      articles: s.articles.map((a) => (a === article ? updated : a)),
-      actionItems: s.actionItems.map((a) =>
-        cited && a.brandId === article.brandId && a.id === article.actionId
-          ? { ...a, status: "verified" as const }
-          : a,
-      ),
+      articles,
+      actionItems: reconcileAction(s.actionItems, articles, updated),
       probes: mergeSamples(s.probes, fresh)
         .slice()
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),

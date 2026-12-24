@@ -31,11 +31,11 @@ test("learn comparable movement separately from exact provider citations, never 
   const check = (row: ProbeResult, prior = before) => signalFrom(article, verifyArticle(article, [prior], [row]));
   assert.equal(check(uncited)?.value, 0.65);
   assert.equal(
-    check({ ...uncited, mentioned: false, rank: null }, { ...before, mentioned: true, rank: 1 })?.value,
+    check({ ...uncited, mentioned: false, rank: null }, { ...before, mentioned: true, recommendation: "明确推荐", rank: 1 })?.value,
     -0.65,
   );
-  assert.equal(check({ ...uncited, rank: 5 }, { ...before, mentioned: true, rank: 2 })?.value, -0.65);
-  assert.equal(check({ ...after, rank: 5 }, { ...before, mentioned: true, rank: 2 })?.value, 0.25);
+  assert.equal(check({ ...uncited, rank: 5 }, { ...before, mentioned: true, recommendation: "明确推荐", rank: 2 })?.value, -0.65);
+  assert.equal(check({ ...after, rank: 5 }, { ...before, mentioned: true, recommendation: "明确推荐", rank: 2 })?.value, 0.25);
   assert.equal(check({ ...uncited, promptProtocol: "changed" }), undefined);
   assert.equal(signalFrom({ ...article, providerMode: "demo" }, verified), undefined);
   assert.equal(signalFrom({ ...article, publishedUrl: "https://news.example/new" }, verified), undefined);

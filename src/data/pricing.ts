@@ -62,7 +62,7 @@ export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
     features: [
       "3 个主流国内 AI 引擎同步实测 · 完整排名与竞对名单",
       "报告导出（Markdown / CSV / PDF）+ 月度营销报告",
-      "即时营销报告（赠 3 次～）+ AI 引流访客统计",
+      "即时营销报告（赠 3 次～）+ AI 引流事件统计",
       "评论区舆情分析（每轮 15 条～）+ 竞对同一性识别（每次 8 对～）",
       "解锁 GEO 稿件工坊、12 平台直跳与每月 10 页官网体检",
     ],
@@ -87,7 +87,7 @@ export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
     enabled: true,
     features: [
       "5 个主流国内引擎 + 完整排名与竞对名单 + 报告导出",
-      "月度营销报告 + 即时营销报告（赠 5 次～）+ AI 引流访客统计",
+      "月度营销报告 + 即时营销报告（赠 5 次～）+ AI 引流事件统计",
       "评论区舆情分析（每轮 15 条～）+ 竞对同一性识别（每次 8 对～）",
       "解锁关键词雷达三词池、媒体发稿多 API 网关与弱势引擎匹配",
       "企微 / 钉钉 / 飞书实时风险预警推送",
@@ -112,7 +112,7 @@ export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
     enabled: true,
     features: [
       "全部 8 个国内引擎 + 完整排名与竞对名单 + 全格式报告导出",
-      "月度营销报告 + 即时营销报告（赠 10 次～）+ AI 引流访客统计",
+      "月度营销报告 + 即时营销报告（赠 10 次～）+ AI 引流事件统计",
       "评论区舆情分析（每轮 30 条～）+ 竞对同一性识别（每次 16 对～）",
       "DeepSeek V4 Flash 原生联网建档 + 30 页官网/抖音体检",
       "国内 6 大发稿 API 网关 + WordPress/Ghost 直发 + 达人派单",
@@ -158,7 +158,7 @@ export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
     enabled: true,
     features: [
       "3 个海外主流引擎 + 完整排名与竞对名单 + 报告导出",
-      "月度双语营销报告 + 即时营销报告（赠 3 次～）+ AI 引流访客统计",
+      "月度双语营销报告 + 即时营销报告（赠 3 次～）+ AI 引流事件统计",
       "评论区舆情分析（每轮 15 条～）+ 竞对同一性识别（每次 8 对～）",
       "Reddit / Medium / LinkedIn 英文评测稿生成",
     ],
@@ -183,7 +183,7 @@ export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
     enabled: true,
     features: [
       "全部海外引擎 + 完整排名与竞对名单 + 全格式报告导出",
-      "月度营销报告 + 即时营销报告（赠 10 次～）+ AI 引流访客统计",
+      "月度营销报告 + 即时营销报告（赠 10 次～）+ AI 引流事件统计",
       "评论区舆情分析（每轮 30 条～）+ 竞对同一性识别（每次 16 对～）",
       "海外 PR 联发 API + WordPress/Ghost 独立站直发通道",
     ],

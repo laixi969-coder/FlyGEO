@@ -29,9 +29,9 @@ export function keywordReport(brandId: string, prompts: MonitorPrompt[], results
     return { id: prompt.id, text: prompt.text, core: prompt.coreKeyword || "", longTail: prompt.longTailKeyword || "",
       intent: decisionFor(prompt.text)?.label ?? prompt.intent,
       originalCount: prompt.originalSources?.length ?? 0,
-      basis: prompt.originalSources?.length ? "有原话记录" : prompt.expansionSources?.length ? "原话拓展 · 待验证" : "未关联原话",
+      basis: prompt.origin==="quick-check" ? "访客快检" : prompt.originalSources?.length ? "有原话记录" : prompt.expansionSources?.length ? "原话拓展 · 待验证" : "未关联原话",
       tier: prompt.tier || "", enabled: prompt.enabled, platforms: [...byPlatform.values()],
-      samples: rows.map((r) => ({ id: r.id, model: r.model, channel: r.observationChannel || "api",
+      samples: rows.map((r) => ({ id: r.id, model: r.model, channel: r.observationChannel || "unknown",
         date: r.createdAt, mentioned: r.mentioned, conversation: r.observationUrl, ...answerSources(r) })) };
   });
 }

@@ -14,6 +14,7 @@ import {
   clientIpHash,
   customer,
   customerUsageCounts,
+  creditStatement,
   db,
   loginAsync,
   logout,
@@ -129,7 +130,10 @@ async function handle(req: Request, ctx: Context) {
         planId: t.planId,
         credits: t.credits,
         instantReportUsedCount: instantReportsUsed(id),
-        ...(new URL(req.url).searchParams.get("includeUsage") === "1" && { usage: customerUsageCounts(id) }),
+        ...(new URL(req.url).searchParams.get("includeUsage") === "1" && {
+          usage: customerUsageCounts(id),
+          creditStatement: creditStatement(id, Number(new URL(req.url).searchParams.get("creditPage") ?? 1)),
+        }),
         settings: {
           pricingPlans: personal ? [...customerPlans(), adminPlan] : customerPlans(),
           creditPacks: readSetting("creditPacks"),

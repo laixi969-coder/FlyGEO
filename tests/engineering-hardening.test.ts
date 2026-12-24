@@ -34,11 +34,11 @@ import { configuredGateways } from "../src/lib/business/gateways";
 import { getLeads } from "../src/lib/business/leads";
 import { totpCodeAt } from "../src/lib/business/mfa";
 import { pruneExpiredReports } from "../src/lib/business/reportRetention";
-import { applyMigrations, migrationStatus, rollbackMigration } from "../src/lib/business/schemaMigrations";
+import { applyMigrations, migrationStatus, rollbackMigration, MIGRATIONS } from "../src/lib/business/schemaMigrations";
 import { isEncryptedSecret, MASKED_SECRET } from "../src/lib/business/secrets";
 import { calendarDate } from "../src/lib/geo/customerBilling";
 import { wrapUntrusted, UNTRUSTED_DATA_POLICY } from "../src/lib/llm/promptGuard";
-import { brand, jsonPost } from "./fixtures";
+import { brand, jsonPost, reviewedArticle } from "./fixtures";
 
 const dir = mkdtempSync(join(tmpdir(), "flygeo-hardening-"));
 process.env.FLYGEO_BUSINESS_DB = join(dir, "business.sqlite");
@@ -190,7 +190,7 @@ test("Fix #3: schema migrations run forward & roll back cleanly and foreign_keys
     applyMigrations(sql);
     assert.deepEqual(
       migrationStatus(sql).applied.map((m) => m.version),
-      [1, 2],
+      MIGRATIONS.map((m) => m.version),
     );
     rollbackMigration(sql, 1);
     assert.deepEqual(
@@ -200,7 +200,7 @@ test("Fix #3: schema migrations run forward & roll back cleanly and foreign_keys
     applyMigrations(sql);
     assert.deepEqual(
       migrationStatus(sql).applied.map((m) => m.version),
-      [1, 2],
+      MIGRATIONS.map((m) => m.version),
     );
   } finally {
     sql.close();
@@ -338,7 +338,7 @@ test("Fix #6: gateway dispatch supports idempotency keys, retries transient 5xx,
   const first = await publishMediaRoute(
     jsonPost(
       "/api/geo/publish-media",
-      { gateway, title: "稿件", content: "正文", idempotencyKey: key },
+      { ...reviewedArticle, gateway, title: "稿件", content: "正文", idempotencyKey: key },
       { cookie, "idempotency-key": key },
     ),
   );
@@ -351,7 +351,7 @@ test("Fix #6: gateway dispatch supports idempotency keys, retries transient 5xx,
   const replay = await publishMediaRoute(
     jsonPost(
       "/api/geo/publish-media",
-      { gateway, title: "稿件", content: "正文", idempotencyKey: key },
+      { ...reviewedArticle, gateway, title: "稿件", content: "正文", idempotencyKey: key },
       { cookie, "idempotency-key": key },
     ),
   );
@@ -377,7 +377,7 @@ test("Fix #7, #8, #10: immutable audit logs, health probe, Asia/Shanghai calenda
   assert.equal(health.status, 200);
   const hBody = await health.json();
   assert.equal(hBody.ok, true);
-  assert.equal(hBody.schemaVersion, 2);
+  assert.equal(hBody.schemaVersion, MIGRATIONS.at(-1)?.version);
 
   // Timezone consistency: 2026-05-15T18:30:00Z is 2026-05-16 02:30 in Beijing!
   assert.equal(calendarDate(Date.parse("2026-05-15T18:30:00Z"), "Asia/Shanghai"), "2026-05-16");

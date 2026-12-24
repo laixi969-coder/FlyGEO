@@ -44,9 +44,9 @@ export function ReportActivity({data,platform,asOf}: {data:ClientReportIndex;pla
 type Observation = ClientReportIndex["questions"][number]["observations"][number];
 type Detail = { key:string; core:string; longTail:string; text:string; platform:string; sample?:Observation; url:string };
 function exportDetails(rows:Detail[], brand:string) {
-  const cells = [["核心词","长尾词","场景问法","平台","实测状态","取样入口","模型","采样时间（北京时间）","母品牌提及","人工核验","回答内网址数","平台标注引用数","官方会话","回答快照"],
+  const cells = [["核心词","长尾词","场景问法","平台","实测状态","取样入口","模型","采样时间（北京时间）","母品牌提及","推荐判断","人工核验","回答内网址数","平台标注引用数","官方会话","回答快照"],
     ...rows.map(r => [r.core,r.longTail,r.text,platformName(r.platform),r.sample?"已测":"待测",r.sample?entryLabel(r.sample):"",r.sample?.model || "",
-      r.sample?dateLabel(r.sample.date):"",r.sample?(r.sample.mentioned?"提及":"未提及"):"",r.sample?.verdict?verdictLabels[r.sample.verdict]:"",
+      r.sample?dateLabel(r.sample.date):"",r.sample?(r.sample.mentioned?"提及":"未提及"):"",r.sample?.recommendation || "",r.sample?.verdict?verdictLabels[r.sample.verdict]:"",
       r.sample?String(r.sample.sources):"",r.sample?String(r.sample.citations):"",r.sample?.conversation || "",r.url?new URL(r.url,location.origin).href:""])];
   const url=URL.createObjectURL(new Blob(["\uFEFF"+cells.map(r => r.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
   const a=document.createElement("a");a.href=url;a.download=brand+"-实测与待办明细.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -74,6 +74,7 @@ export function ObservationDetails({data,id,revision,platform,core}: {data:Clien
   const rows=useMemo(()=>all.filter(r=>{
     if(mode==="pending" ? Boolean(r.sample) : !r.sample) return false;
     if(mode==="error" && r.sample?.verdict!=="incorrect_info") return false;
+    if(mode!=="pending" && source==="unrecorded" && r.sample?.channel!=="unknown") return false;
     if(mode!=="pending" && source==="web" && r.sample?.channel!=="official_web") return false;
     if(mode!=="pending" && source==="unknown" && (r.sample?.channel!=="official_web" || r.sample?.device)) return false;
     if(mode!=="pending" && ["desktop","mobile"].includes(source) && r.sample?.device!==source) return false;
@@ -88,7 +89,7 @@ export function ObservationDetails({data,id,revision,platform,core}: {data:Clien
     <div className={styles.tabs}>{tabs.map(t=><button key={t.id} aria-pressed={mode===t.id} onClick={()=>update({view:t.id==="all"?undefined:t.id,evidencePage:undefined})}>{t.name}（{t.count}）</button>)}</div>
     <div className={styles.filters}><input type="search" aria-label="搜索实测与待办明细" placeholder="搜索明细中的关键词、问法或平台" value={term} onChange={e=>update({find:e.target.value,evidencePage:undefined})}/>
       {mode!=="pending" && <select aria-label="筛选取样入口和来源" value={source} onChange={e=>update({entry:e.target.value,evidencePage:undefined})}>
-        <option value="">全部入口与来源</option><option value="api">模型 API</option><option value="web">官网 · 全部</option><option value="desktop">官网 · 电脑端</option><option value="mobile">官网 · 移动端</option><option value="unknown">官网 · 设备未记录</option><option value="link">含回答内网址</option><option value="cited">含平台标注引用</option></select>}
+        <option value="">全部入口与来源</option><option value="api">模型 API</option><option value="unrecorded">渠道未知</option><option value="web">官网 · 全部</option><option value="desktop">官网 · 电脑端</option><option value="mobile">官网 · 移动端</option><option value="unknown">官网 · 设备未记录</option><option value="link">含回答内网址</option><option value="cited">含平台标注引用</option></select>}
       <button className={styles.exportBtn} disabled={!rows.length} onClick={()=>exportDetails(rows,data.brand)}>导出当前明细 CSV</button></div>
     <p className={styles.matchCount} aria-live="polite">匹配 {rows.length} 条{mode==="pending"?"待补任务":mode==="error"?"待纠错记录":"实测回答"}{rows.length > 0 && " · 第 " + page + " / " + Math.ceil(rows.length/limit) + " 页"}</p>
     {rows.slice((page-1)*limit,page*limit).map((r)=><div className={styles.detailRow} key={r.key}>

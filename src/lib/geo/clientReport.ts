@@ -1,8 +1,8 @@
 import { DOMESTIC_PLATFORMS, platformOfAnswer } from "./domesticCoverage";
 import { latestModelBatches, liveAnswers } from "./measurements";
 import { decisionFor } from "./userQuestions";
-import { answerSources } from "./verification";
-import type { BrandProfile, DomesticPlatformId, HumanVerdict, MonitorPrompt, ProbeResult } from "@/types/geo";
+import { answerSources, comparisonIssue, confirmedCitation, pageKey } from "./verification";
+import type { ActionItem, GeoArticle, RecommendationVerdict, BrandProfile, DomesticPlatformId, HumanVerdict, MonitorPrompt, ProbeResult } from "@/types/geo";
 
 export const reportPlatforms = DOMESTIC_PLATFORMS.map(({ id, webName, name }) => ({ id, name: webName || name }));
 export const verdictLabels: Record<HumanVerdict, string> = {
@@ -12,7 +12,8 @@ export const verdictLabels: Record<HumanVerdict, string> = {
 export interface PublicSample {
   platform: DomesticPlatformId;
   model: string;
-  channel: "api" | "official_web";
+  channel: "api" | "official_web" | "unknown";
+  recommendation?: RecommendationVerdict;
   date: string;
   mentioned: boolean;
   rank: number | null;
@@ -23,7 +24,19 @@ export interface PublicSample {
   review?: { verdict: HumanVerdict; note: string };
   device?: "desktop" | "mobile";
 }
+export interface PublicRetest {
+  page: string;
+  title: string;
+  linked: boolean;
+  date: string;
+  citation: "同页引用" | "仅正文链接" | "同域线索" | "未命中" | "待核";
+  reason: string;
+  before: PublicSample[];
+  after: PublicSample[];
+}
 export interface PublicQuestion {
+  retests?: PublicRetest[];
+  kind?: "自然发现" | "品牌点名" | "产品归属";
   origin?: MonitorPrompt["origin"];
   originalCount?: number;
   seedCount?: number;
@@ -36,6 +49,7 @@ export interface PublicQuestion {
 }
 export interface DailyCount { day: string; platform: DomesticPlatformId; total: number; hits: number }
 export interface DeliveryOptions {
+  retests?: boolean;
   issuer: string;
   originals: boolean;
   notes: boolean;
@@ -56,6 +70,7 @@ export interface ReportHandle {
   expires?: number;
   opens?: number;
   evidence?: number;
+  receipt?: { delivered: number; accepted: number | null; reference: string | null };
   options?: DeliveryOptions;
   id: string;
   revision: number;
@@ -63,7 +78,16 @@ export interface ReportHandle {
   url?: string;
 }
 
-export function makeClientReport(brand: Pick<BrandProfile, "id" | "name">, prompts: MonitorPrompt[], probes: ProbeResult[]): ClientReportData {
+function publicSample(p: ProbeResult, platform: DomesticPlatformId): PublicSample {
+  return {platform, model:p.model, channel:p.observationChannel ?? "unknown", date:p.createdAt,
+    mentioned:p.mentioned, rank:p.rank ?? null, recommendation:p.recommendation, answer:p.answerText,
+    conversation:p.observationUrl || "", ...answerSources(p),
+    ...(p.observationChannel === "official_web" && p.observationDevice ? { device: p.observationDevice } : {}),
+    ...(p.humanReview ? { review: { verdict: p.humanReview.verdict, note: p.humanReview.note || "" } } : {})};
+}
+
+export function makeClientReport(brand: Pick<BrandProfile, "id" | "name"> & Partial<BrandProfile>, prompts: MonitorPrompt[], probes: ProbeResult[],
+  articles:GeoArticle[] = [], actions:ActionItem[] = []): ClientReportData {
   const questions = new Map<string, PublicQuestion>();
   for (const p of prompts.filter((p) => p.brandId === brand.id)) {
     const text = p.text.trim();
@@ -76,7 +100,7 @@ export function makeClientReport(brand: Pick<BrandProfile, "id" | "name">, promp
       core: p.coreKeyword || "", longTail: p.longTailKeyword || "",
       intent: decisionFor(text)?.label ?? p.intent ?? "", enabled: p.enabled, samples: [] });
   }
-  const measured = liveAnswers(probes, brand.id).filter(p => questions.has(p.promptText.trim()));
+  const measured = liveAnswers(probes, brand.id, brand).filter(p => questions.has(p.promptText.trim()));
   const daily = new Map<string, DailyCount>();
   for (const p of measured) {
     const platform = platformOfAnswer(p);
@@ -90,23 +114,65 @@ export function makeClientReport(brand: Pick<BrandProfile, "id" | "name">, promp
     const q = questions.get(p.promptText.trim());
     const platform = platformOfAnswer(p);
     if (!platform || !q) continue;
-    q.samples.push({ platform, model: p.model, channel: p.observationChannel === "official_web" ? "official_web" : "api",
-      date: p.createdAt, mentioned: p.mentioned, rank: p.rank ?? null, answer: p.answerText,
-      conversation: p.observationUrl || "", ...answerSources(p),
-      ...(p.observationChannel === "official_web" && p.observationDevice ? { device: p.observationDevice } : {}),
-      ...(p.humanReview ? { review: { verdict: p.humanReview.verdict, note: p.humanReview.note || "" } } : {}) });
+    q.kind = p.brandedPrompt ? "品牌点名" : p.productPrompt ? "产品归属" : "自然发现";
+    q.samples.push(publicSample(p,platform));
+  }
+  const byRound = new Map<string, ProbeResult[]>();
+  for (const p of measured) if (p.roundId && p.observationChannel==="api") {
+    if (!byRound.has(p.roundId)) byRound.set(p.roundId,[]);
+    byRound.get(p.roundId)!.push(p);
+  }
+  for (const a of articles) {
+    if (a.brandId!==brand.id || !a.publishedUrl || !a.linkRecordedAt) continue;
+    const q = questions.get(a.targetPrompt.trim());
+    if (!q) continue;
+    const v = a.verification, e = v?.evidence;
+    if (!v || !e || e.targetUrl !== a.publishedUrl || (e.recordedAt && e.recordedAt !== a.linkRecordedAt) ||
+      (e.revision !== undefined && e.revision !== (a.revision ?? 1)) ||
+      !(Date.parse(v.verifiedAt) >= Date.parse(a.linkRecordedAt))) continue;
+    const rows = (id?:string)=>(byRound.get(id || "")??[]).filter(p=>p.promptText===a.targetPrompt);
+    const before = rows(e.beforeRound), after = rows(e.afterRound);
+    const shown = (items:ProbeResult[])=>items.flatMap(p=>{
+      const platform = platformOfAnswer(p);
+      return platform ? [publicSample(p,platform)] : [];
+    });
+    const prior = shown(before), current = shown(after);
+    if (!current.length) continue;
+    const matched = new Map(after.map(p => [p.id, p]));
+    const complete = e.samples.length === after.length && new Set(e.samples.map(s => s.probeId)).size === after.length &&
+      e.samples.every(s => matched.get(s.probeId)?.model === s.model);
+    const reason = e.reason || (e.failed || !complete ? "本轮样本未齐" :
+      prior.length!==before.length || current.length!==after.length ? "报告仅含国内平台，原轮次展示不全" :
+      !e.beforeRound || e.beforeRound===e.afterRound || before.some(p=>Date.parse(p.createdAt)>=Date.parse(a.linkRecordedAt!)) ||
+        after.some(p=>Date.parse(p.createdAt)<Date.parse(a.linkRecordedAt!)) ? "缺少发布前后独立轮次" :
+      comparisonIssue(before,after,true));
+    const cited = confirmedCitation(a) && e.samples.some(s => {
+      const row = matched.get(s.probeId);
+      return row && platformOfAnswer(row) && s.kind === "provider" && s.url &&
+        pageKey(s.url) === pageKey(a.publishedUrl!) && answerSources(row).providerLinks.includes(s.url);
+    });
+    (q.retests ??= []).push({page:a.publishedUrl,title:a.title,
+      linked:actions.some(t=>t.brandId===brand.id && (t.id===a.actionId || (!a.actionId && t.articleId===a.id)) && t.promptText===a.targetPrompt),
+      date:v.verifiedAt, reason, citation:cited ? "同页引用" :
+        !complete || e.kind === "provider" ? "待核" :
+        e.kind==="link" ? "仅正文链接" : e.kind==="domain" ? "同域线索" : "未命中",
+      before:prior,after:current});
   }
   return { brand: brand.name, questions: [...questions.values()], activity: [...daily.values()].sort((a,b) => a.day.localeCompare(b.day) || a.platform.localeCompare(b.platform)) };
 }
 
 // Apply the same allow-list to preview, initial publication and each live update.
 export function forDelivery(data:ClientReportData,options:DeliveryOptions):ClientReportData{
-  return {...data,questions:data.questions.map(q=>({...q,samples:q.samples.map(s=>({
+  const redact = (s:PublicSample):PublicSample=>({
     ...s,answer:options.originals?s.answer:"",
     links:options.originals?s.links:[],providerLinks:options.originals?s.providerLinks:[],
     conversation:options.originals&&options.conversations?s.conversation:"",
     review:s.review&&{verdict:s.review.verdict,note:options.notes?s.review.note:""}
-  }))}))};
+  });
+  return {...data,questions:data.questions.map(({retests,...q})=>({...q,samples:q.samples.map(redact),
+    ...(options.retests && retests?.length ? {retests:retests.map(r=>({...r,
+      page:options.originals?r.page:"",before:r.before.map(redact),after:r.after.map(redact)}))} : {})
+  }))};
 }
 
 export function coverageTotals(questions: PublicQuestion[]) {
@@ -128,7 +194,8 @@ export function reportIndex(data: ClientReportData) {
     ...(data.delivery ? { delivery: data.delivery } : {}),
     brand: data.brand,
     activity: data.activity || [],
-    questions: data.questions.map(({ samples, ...q }, index) => ({
+    questions: data.questions.map(({ samples, retests, ...q }, index) => ({
+      retestCount: retests?.length ?? 0,
       ...q,
       index,
       observations: samples.map((s, position) => ({
@@ -138,6 +205,7 @@ export function reportIndex(data: ClientReportData) {
         device: s.device,
         date: s.date,
         mentioned: s.mentioned,
+        recommendation: s.recommendation,
         model: s.model,
         conversation: s.conversation,
         sources: s.links.length,

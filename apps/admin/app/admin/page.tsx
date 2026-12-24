@@ -403,14 +403,14 @@ function AdminWorkspace() {
             </section>
 
             <section className="fg-card p-5 lg:col-span-5">
-              <h2 className="text-sm font-semibold text-[var(--ink-1)]">单次功能扣费标准（点数）</h2>
+              <h2 className="text-sm font-semibold text-[var(--ink-1)]">平台密钥扣费标准（点数）</h2>
+              <p className="mt-2 text-xs">自带密钥、自动复测不扣平台点数。调整仅适用于后续调用。</p>
               <div className="mt-4 space-y-3 text-xs">
                 {(
                   [
-                    { key: "probePerCall", label: "单次 AI 引擎探测" },
+                    { key: "probePerCall", label: "单次探测或手动复测" },
                     { key: "articleGeneration", label: "AI 平台适配稿件生成" },
-                    { key: "articleVerification", label: "发稿收录复测验证" },
-                    { key: "keywordLiveScan", label: "关键词雷达联网扫描" },
+                    { key: "keywordLiveScan", label: "5118 官方拓词" },
                   ] as const
                 ).map((item) => (
                   <label key={item.key} className="flex items-center justify-between gap-3">
@@ -420,7 +420,7 @@ function AdminWorkspace() {
                       min={0}
                       value={creditCosts[item.key]}
                       onChange={(e) => {
-                        const v = Math.max(0, Number(e.target.value) || 0);
+                        const v = Math.max(0, Math.floor(Number(e.target.value) || 0));
                         updateCreditCosts({ [item.key]: v });
                         appendAdminAuditLog("扣费标准调整", `${item.label} 改为 ${v} 点/次`);
                       }}

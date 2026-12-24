@@ -1,3 +1,4 @@
+import { portfolio } from "@/lib/business/portfolio";
 import { issueHandoff } from "@/lib/business/workspaceView";
 import { isDeepStrictEqual } from "node:util";
 import { recheckSession } from "@/lib/business/access";
@@ -75,6 +76,7 @@ async function handle(req: Request, ctx: Context) {
         });
       }
       if (action === "billing") return json(bills());
+      if (action === "portfolio") return json(portfolio());
       if (action === "usage") {
         const since = Number(new URL(req.url).searchParams.get("since") || 0);
         if (!Number.isSafeInteger(since) || since < 0) throw new BusinessError("起始时间无效。");

@@ -97,7 +97,7 @@ export default function KeywordRadarPage() {
   } = useGeoStore();
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
-  const brandProbes = getBrandMeasurements(probes, brand?.id);
+  const brandProbes = useMemo(() => getBrandMeasurements(probes, brand?.id, brand), [probes, brand]);
   const brandReps = reputations.filter((r) => r.brandId === brand?.id);
   const brandPrompts = prompts.filter((p) => p.brandId === brand?.id);
   const brandAssets = useMemo(

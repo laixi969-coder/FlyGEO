@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { db, customerUsageCounts, storeCustomer } from "../src/lib/business/database";
+import { db, customer, creditStatement, customerUsageCounts, storeCustomer } from "../src/lib/business/database";
 import {
   createPlan,
   controlPlan,
@@ -74,7 +74,7 @@ beforeEach((t) => {
     DEEPSEEK_API_KEY: "fixture",
   });
   db().exec(
-    "DELETE FROM retest_plans; DELETE FROM retest_runs; DELETE FROM strategy_settings; DELETE FROM usage;",
+    "DELETE FROM retest_plans; DELETE FROM retest_runs; DELETE FROM strategy_settings; DELETE FROM usage; DELETE FROM credit_receipts;",
   );
   storeCustomer(account);
   assert.ok("mock" in t);
@@ -112,6 +112,9 @@ test("same link is idempotent, concurrent ticks reserve once and retain a compar
   assert.deepEqual(await Promise.all([runNext(now), runNext(now)]), [true, false]);
   assert.equal(calls, 1);
   assert.equal(info().consumed, 1);
+  assert.equal(customer(account.id)?.credits, account.credits);
+  assert.equal(creditStatement(account.id).rows[0]?.feature, "auto-retest");
+  assert.equal(creditStatement(account.id).net, 0);
   assert.equal(info().plans[0].runs[0].state, "success");
   assert.equal(customerUsageCounts(account.id).probes, 1);
   const result = readResult(owner, id, 3);
@@ -159,7 +162,9 @@ test("partial result is viewable but never used as feedback or retried, daily bu
     return answer();
   });
   process.env.FLYGEO_RETEST_DAILY_SAMPLES = "3";
-  const input = { ...spec(), samples: 3, days: [3] };
+  const input = { ...spec(), samples: 3, days: [3], allowObservation: true };
+  assert.throws(() => createPlan(owner, {...input, allowObservation: false}, now), /抽样数/);
+  assert.equal(info().plans.length, 0);
   const id = createPlan(owner, input, now);
   createPlan(owner, { ...input, article: { ...article, id: "second" } }, now);
   assert.equal(await runNext(now), true);

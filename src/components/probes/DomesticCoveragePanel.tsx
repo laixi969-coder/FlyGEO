@@ -1,5 +1,8 @@
 "use client";
 
+import { portablePrompt } from "@/lib/geo/quickCheck";
+
+import { platformKey } from "@/lib/geo/creditQuote";
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import { useState } from "react";
 import Link from "next/link";
@@ -18,7 +21,7 @@ interface Props {
 }
 
 export function DomesticCoveragePanel({ brand, samples, running, onRunning }: Props) {
-  const { engines, modelCatalogs, envConfiguredIds, prompts, probes, addProbeResults } = useGeoStore();
+  const { creditCosts, engines, modelCatalogs, envConfiguredIds, prompts, probes, addProbeResults } = useGeoStore();
   const questionBank = prompts.filter((p) => p.brandId === brand.id);
   const enabled = questionBank.filter((p) => p.enabled);
   const routes = domesticRoutes(engines, envConfiguredIds, modelCatalogs);
@@ -27,6 +30,8 @@ export function DomesticCoveragePanel({ brand, samples, running, onRunning }: Pr
   const answeredPairs = coverage.reduce((n, r) => n + r.answeredQuestions, 0);
   const requiredPairs = coverage.reduce((n, r) => n + r.requiredQuestions, 0);
   const runnable = coverage.filter((r) => r.missing.length && routes.get(r.id)?.length);
+  const maxHosted = runnable.reduce((n, row) => n + (routes.get(row.id)?.some(platformKey)
+    ? enabled.filter(p => row.missing.includes(p.text.trim())).length * samples : 0), 0);
   const [progress, setProgress] = useState("");
   const [failures, setFailures] = useState<Partial<Record<DomesticPlatformId, string>>>({});
   const [platformId, setPlatformId] = useState<DomesticPlatformId | null>(null);
@@ -44,7 +49,7 @@ export function DomesticCoveragePanel({ brand, samples, running, onRunning }: Pr
 
   const request = async (target: ProbeTarget, questions: MonitorPrompt[]) => {
     const { response, data } = await fetchBrandUsage(brand.id, "/api/geo/probe", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ brand, prompts: questions, engines: [target], mode: "live", samplesPerPrompt: samples }) });
+      body: JSON.stringify({ brand, prompts: questions.map(portablePrompt), engines: [target], mode: "live", samplesPerPrompt: samples }) });
     if (!response.ok) throw new Error(data.error || "探测请求失败");
     const results = (data.results || []) as ProbeResult[];
     if (results.length) await addProbeResults(results);
@@ -123,7 +128,7 @@ export function DomesticCoveragePanel({ brand, samples, running, onRunning }: Pr
         {running ? "探测进行中" : "补测可用平台（" + runnable.length + " 家）"}
       </button>
     </div>
-    <p className="text-xs text-[var(--ink-3)]">补测复用已接入服务商目录，只重跑未达抽样要求的题。官方网页可独立取样，同一题的 API 和网页版样本分别计数。</p>
+    <p className="text-xs text-[var(--ink-3)]">平台密钥按批次预扣，成功样本最多扣 {maxHosted * creditCosts.probePerCall} 点，失败退回。自带密钥不扣点，按服务商规则结算。补测复用已接入服务商目录，只重跑未达抽样要求的题。官方网页可独立取样，同一题的 API 和网页版样本分别计数。</p>
     <div className="overflow-x-auto"><table className="w-full text-left text-xs">
       <thead className="border-b border-[var(--border)] text-[var(--ink-3)]"><tr>{["平台", "达标题数", "已取样入口", "API 连接", "官网取样"].map((label) => <th className="whitespace-nowrap px-2 py-2" key={label}>{label}</th>)}</tr></thead>
       <tbody>{coverage.map((r, index) => { const target = routes.get(r.id)?.[0]; const official = DOMESTIC_PLATFORMS[index]; return <tr key={r.id} className="border-b border-[var(--border)]">

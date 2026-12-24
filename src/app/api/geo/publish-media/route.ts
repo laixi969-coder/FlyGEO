@@ -7,7 +7,8 @@ import { requestError } from "@/lib/server/workspaceAccess";
 import { logEvent } from "@/lib/server/logger";
 import { NextResponse } from "next/server";
 import { dispatchToGateway } from "@/lib/geo/gatewayDispatcher";
-import type { DistributionGateway } from "@/types/geo";
+import { signedOff } from "@/lib/geo/publication";
+import type { DistributionGateway, EditorialCheck } from "@/types/geo";
 
 interface PublishMediaRequest {
   // New multi-gateway format
@@ -29,6 +30,9 @@ interface PublishMediaRequest {
   title?: string;
   content?: string;
   targetPrompt?: string;
+  articleId?: string;
+  articleRevision?: number;
+  editorialChecks?: EditorialCheck[];
 }
 
 function hydrateMaskedGateway(gw: DistributionGateway): DistributionGateway {
@@ -109,6 +113,13 @@ async function handlePost(req: Request, customerId?: string) {
         { status: 400 },
       );
     }
+
+    if (body.testOnly !== true && (
+      typeof body.articleId !== "string" || !body.articleId.trim() ||
+      typeof body.title !== "string" || !body.title.trim() ||
+      typeof body.content !== "string" || !body.content.trim() ||
+      !signedOff(body.articleRevision, body.editorialChecks)
+    )) return requestError("发稿前需选择稿件并完成当前版本的五项审校", 422);
 
     const result = await dispatchToGateway({
       gateway: rawGateway,

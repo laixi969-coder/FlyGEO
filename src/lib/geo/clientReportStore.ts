@@ -4,7 +4,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto";
 import { link, mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { safeLink } from "./sourceLinks";
-import { coverageTotals, reportPlatforms, verdictLabels, type ClientReportData, type PublicSample, type ReportUpdate } from "./clientReport";
+import { coverageTotals, reportPlatforms, verdictLabels, type ClientReportData, type PublicSample, type PublicRetest, type ReportUpdate } from "./clientReport";
 
 const directory = () => process.env.FLYGEO_REPORT_DIR || path.join(process.cwd(), ".flygeo-client-reports");
 export const validReportId = (id: string) => /^(?:[a-f0-9]{40}|[a-f0-9]{48})$/.test(id);
@@ -25,16 +25,29 @@ function links(v: unknown) {
 }
 function sample(raw: Partial<PublicSample>): PublicSample {
   const platform = reportPlatforms.find(p => p.id === raw?.platform);
-  if (!platform || !["api", "official_web"].includes(raw.channel || "") ||
+  if (!platform || !["api", "official_web","unknown"].includes(raw.channel || "") ||
       typeof raw.mentioned !== "boolean" || (raw.rank !== null && !(typeof raw.rank === "number" && Number.isInteger(raw.rank) && raw.rank > 0))) throw new Error("实测记录无效");
   const date = new Date(string(raw.date, 64, true)).toISOString();
   if (raw.review && !Object.hasOwn(verdictLabels, raw.review.verdict)) throw new Error("核验状态无效");
   if (raw.device !== undefined && (raw.channel !== "official_web" || !["desktop", "mobile"].includes(raw.device))) throw new Error("取样设备无效");
-  return { platform: platform.id, model: string(raw.model, 240, true), channel: raw.channel!, date,
+  if (raw.recommendation!==undefined && !["未提及","提及","明确推荐","明确不推荐","待判断","信息有误"].includes(raw.recommendation)) throw Error("推荐判定无效");
+  return { recommendation:raw.recommendation, platform: platform.id, model: string(raw.model, 240, true), channel: raw.channel!, date,
     mentioned: raw.mentioned, rank: raw.rank, answer: string(raw.answer, 1000000),
     conversation: linkUrl(raw.conversation), links: links(raw.links), providerLinks: links(raw.providerLinks),
     ...(raw.device ? { device: raw.device } : {}),
     ...(raw.review ? { review: { verdict: raw.review.verdict, note: string(raw.review.note, 50000) } } : {}) };
+}
+function retest(r:PublicRetest):PublicRetest {
+  if (!r || !["同页引用","仅正文链接","同域线索","未命中","待核"].includes(r.citation) ||
+    ![r.before,r.after].every(list=>Array.isArray(list) && list.length<=2000) ||
+    typeof r.linked!=="boolean" || !r.after.length) throw Error("复测记录无效");
+  const before=r.before.map(sample), after=r.after.map(sample);
+  const reason=string(r.reason,2000);
+  const models = (samples: PublicSample[]) => JSON.stringify(samples.map(s => [s.platform, s.model]).sort());
+  if (!reason.trim() && (models(before) !== models(after) || [...before,...after].some(s=>s.channel!=="api")))
+    throw Error("前后样本不完整，须说明不可比原因");
+  return {title:string(r.title,2000), page:linkUrl(r.page),linked:r.linked,date:new Date(string(r.date,64,true)).toISOString(),
+    citation:r.citation,reason,before,after};
 }
 export function publicData(raw: ClientReportData): ClientReportData {
   if (!raw || !Array.isArray(raw.questions) || raw.questions.length > 15000) throw new Error("题库格式或大小无效");
@@ -50,11 +63,13 @@ export function publicData(raw: ClientReportData): ClientReportData {
     const text = string(q.text, 8000, true).trim();
     if (texts.has(text)) throw new Error("存在重复的场景问法");
     texts.add(text);
-    if (q.origin !== undefined && !["ai","manual","import","template","voice"].includes(q.origin)) throw new Error("问法来源无效");
+    if (q.origin !== undefined && !["ai","manual","import","template","voice","quick-check"].includes(q.origin)) throw new Error("问法来源无效");
     for (const value of [q.originalCount,q.seedCount]) {
       if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) throw new Error("问法依据数量无效");
     }
-    return { text, core: string(q.core, 500), longTail: string(q.longTail, 2000), intent: string(q.intent, 256), origin:q.origin,
+    if (q.retests!==undefined && (!Array.isArray(q.retests) || q.retests.length>2000)) throw Error("复测列表无效");
+    if (q.kind!==undefined && !["自然发现","品牌点名","产品归属"].includes(q.kind)) throw Error("题型无效");
+    return { kind:q.kind, retests:q.retests?.map(retest), text, core: string(q.core, 500), longTail: string(q.longTail, 2000), intent: string(q.intent, 256), origin:q.origin,
       originalCount:q.originalCount, seedCount:q.seedCount, enabled: q.enabled, samples: q.samples.map(sample) };
   }), ...(activity ? { activity } : {}) };
 }

@@ -28,6 +28,8 @@ const previous: ProbeResult = {
   plannedSamples: 1,
   plannedPerPrompt: 1,
   mentioned: true,
+  answerText: "5. 推荐青岚。",
+  recommendation: "明确推荐",
   rank: 5,
   searchEvidence: "confirmed",
 };

@@ -43,6 +43,22 @@ export function buildEntityMatcher(terms: string[]): RegExp | null {
   return names.length > 0 ? new RegExp(names.map(namePattern).join("|"), "iu") : null;
 }
 
+type QuestionBrand = Pick<BrandProfile, "name"> & Partial<Pick<BrandProfile, "aliases" | "archive">>;
+
+/** A demand tier describes search volume. Only the named entities or an explicit review set the question type. */
+export function classifyQuestion(brand: QuestionBrand, prompt: Pick<MonitorPrompt, "text" | "questionKind">) {
+  const text = prompt.text.normalize("NFKC");
+  const manual = prompt.questionKind === "brand" || prompt.questionKind === "product" || prompt.questionKind === "natural"
+    ? prompt.questionKind : undefined;
+  const brandedPrompt = manual ? manual === "brand" :
+    Boolean(buildEntityMatcher([brand.name, ...(brand.aliases ?? [])])?.test(text));
+  const productPrompt = manual ? manual === "product" : !brandedPrompt && (
+    Boolean(buildEntityMatcher((brand.archive?.products ?? []).map(p => p.name))?.test(text)) ||
+    /(?:属于|隶属|出自|由|是)\s*(?:哪[个家]?(?:公司|品牌|厂家|厂商|牌子)|谁)(?:旗下|的|生产|出品|制造|开发|[?？]|$)|谁(?:开发|生产|出品|制造)的|who (?:makes|owns|manufactures)\b/i.test(text)
+  );
+  return { questionKind: manual, brandedPrompt, productPrompt };
+}
+
 /**
  * Strips Markdown link destinations, reference definitions, HTML tags, and raw URLs
  * so brand mention detection only inspects visible prose (not URL slugs).
@@ -150,7 +166,7 @@ const DIAGNOSIS_META: Record<
 
 // The monitor describes one round. Never fill a missing response from a previous round.
 export function diagnoseCrossModel(history: ProbeResult[]): CrossModelDiagnosis | null {
-  const rows = history.filter(p => p.answerText?.trim() && p.observationChannel !== "official_web");
+  const rows = history.filter(p => p.answerText?.trim() && p.providerMode === "live" && p.observationChannel === "api");
   if (!rows.length) return null;
   const last = rows.reduce((a,b) => a.createdAt > b.createdAt ? a : b);
   const protocol = last.promptProtocol || last.protocolHash;
@@ -193,9 +209,9 @@ export function diagnoseCrossModel(history: ProbeResult[]): CrossModelDiagnosis 
  * Used to verify whether two probe rounds were executed under identical conditions.
  */
 export function computeProtocolHash(params: {
-  brand: BrandProfile;
-  prompts: MonitorPrompt[];
-  engines: TextEngineConfig[];
+  brand: Pick<BrandProfile, "name" | "market" | "region" | "aliases">;
+  prompts: Pick<MonitorPrompt, "text">[];
+  engines: Pick<TextEngineConfig, "id" | "model" | "retrievalMode">[];
   samplesPerPrompt: number;
 }): string {
   const payload = JSON.stringify({

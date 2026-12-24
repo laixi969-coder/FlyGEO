@@ -1,7 +1,13 @@
 "use client";
 
+import { portablePrompt } from "@/lib/geo/quickCheck";
+
+import { completeRun, replayPlan, type ProbeRun } from "@/lib/geo/probeRuns";
+import { ProbeHistory } from "@/components/probes/ProbeHistory";
 import {AnswerText} from "@/components/probes/AnswerText";
-import { explicitRecommendation, questionProgress } from "@/lib/geo/questionProgress";
+import { effectiveProbe } from "@/lib/geo/analyzeAnswer";
+import { questionProgress } from "@/lib/geo/questionProgress";
+import { hostedSamples } from "@/lib/geo/creditQuote";
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import { safeLink } from "@/lib/geo/sourceLinks";
 
@@ -25,6 +31,7 @@ import { UserQuestionLibrary } from "@/components/probes/UserQuestionLibrary";
 import { decisionFor, questionKey } from "@/lib/geo/userQuestions";
 import { ScopeDot } from "@/components/ui/ScopeMark";
 import {
+  classifyQuestion,
   diagnoseCrossModel,
   HUMAN_VERDICT_META,
   parseKeywordImport,
@@ -66,6 +73,7 @@ export default function ProbesPage() {
     addPrompt,
     addPromptsBatch,
     togglePrompt,
+    setQuestionKind,
     deletePrompt,
     updateEngine,
     addProbeResults,
@@ -74,7 +82,7 @@ export default function ProbesPage() {
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
   const brandPrompts = prompts.filter((p) => p.brandId === brand?.id);
-  const brandProbes = probes.filter((p) => p.brandId === brand?.id);
+  const brandProbes = useMemo(() => brand ? probes.filter((p) => p.brandId === brand.id).map(p => effectiveProbe(p, brand)) : [], [probes, brand]);
   const liveAnswers = brandProbes.filter((p) => p.providerMode === "live");
   const primaryEngine = engines.find((e) => e.id === primaryEngineId) || engines[0];
 
@@ -135,14 +143,15 @@ export default function ProbesPage() {
     [brandProbes, selectedProbeId]
   );
 
+  const originalProbe = selectedProbe && probes.find(p => p.id === selectedProbe.id && p.brandId === selectedProbe.brandId);
   const progress = selectedProbe && questionProgress(selectedProbe, actionItems, articles, Date.now());
   useEffect(() => {
     if (!selectedProbe) return;
     setReviewVerdict(
       selectedProbe.humanReview?.verdict ||
-        (brand && explicitRecommendation(selectedProbe, brand)
+        (selectedProbe.recommendation === "明确推荐"
           ? "correct_recommend"
-          : selectedProbe.mentioned
+          : selectedProbe.recommendation === "明确不推荐" ? "not_recommended" : selectedProbe.mentioned
             ? "mentioned_not_recommended"
             : "absent"),
     );
@@ -168,7 +177,7 @@ export default function ProbesPage() {
   // 6-tier Cross-Model Diagnosis per prompt (latest round / all samples)
   const promptDiagnoses = useMemo(() => {
     const byPrompt = new Map<string, ProbeResult[]>();
-    for (const prb of getBrandMeasurements(probes, brand?.id)) {
+    for (const prb of getBrandMeasurements(brandProbes, brand?.id)) {
       byPrompt.set(prb.promptText, [...(byPrompt.get(prb.promptText) || []), prb]);
     }
     return [...byPrompt.entries()]
@@ -177,23 +186,37 @@ export default function ProbesPage() {
         diagnosis: diagnoseCrossModel(list),
       }))
       .filter((x) => x.diagnosis !== null);
-  }, [probes, brand?.id]);
+  }, [brandProbes, brand?.id]);
 
   const importPreview = useMemo(
     () => parseKeywordImport(importText, brand?.name || ""),
     [importText, brand?.name]
   );
 
-  const handleRunProbe = async (mode: "full" | "fast" | "single", single?: ProbeTarget) => {
-    const live = single ? isEngineConfigured(single, envConfiguredIds) : mode === "fast" ? fastIsLive : liveEngines.length > 0;
-    const targetEngines = single ? [single] : mode === "fast" ? [fastEngine] : live ? liveEngines : enabledEngines;
-    const targetPrompts = mode === "fast" ? enabledPrompts.slice(0, 5) : enabledPrompts;
-    const sampleCount = mode === "fast" ? 1 : samplesPerPrompt;
+  const handleRunProbe = async (mode: "full" | "fast" | "single", single?: ProbeTarget, retry?: ProbeRun) => {
+    if (!brand || running) return;
+    let replay;
+    if (retry) {
+      try {
+        replay = replayPlan(retry,brand,brandPrompts,[...liveEngines,...(fastIsLive ? [fastEngine] : [])]);
+      } catch (error) {
+        return setProbeError(error instanceof Error ? error.message : "请检查原采样配置");
+      }
+    }
+    const live = retry ? true : single ? isEngineConfigured(single, envConfiguredIds) : mode === "fast" ? fastIsLive : liveEngines.length > 0;
+    const targetEngines = replay ? replay.engines : single ? [single] : mode === "fast" ? [fastEngine] : live ? liveEngines : enabledEngines;
+    const targetPrompts = replay ? replay.prompts : mode === "fast" ? enabledPrompts.slice(0, 5) : enabledPrompts;
+    const sampleCount = replay ? replay.samplesPerPrompt : mode === "fast" ? 1 : samplesPerPrompt;
     if (!brand || targetPrompts.length === 0 || targetEngines.length === 0 || running) return;
+    if (replay) {
+      const charge = hostedSamples(targetEngines, targetPrompts.length, sampleCount, replay.onlySlots) * creditCosts.probePerCall;
+      if (!window.confirm("仅补测 " + replay.onlySlots.length + " 个失败样本，平台密钥预计预扣 " + charge +
+        " 点。自带密钥费用按服务商规则结算。已在原轮之后登记链接的同题回答单独保存，不能补入发布前基线。继续吗？")) return;
+    }
     if (mode === "full" && live && planned && planned !== targetEngines.length) {
       const calls = targetPrompts.length * targetEngines.length * sampleCount;
       if (!window.confirm("计划用 " + planned + " 个模型，实际选中 " + targetEngines.length +
-        " 个可实测模型。将调用 " + calls + " 次，预计 " + calls * creditCosts.probePerCall + " 点。确认按实际选择运行？")) return;
+        " 个可实测模型。将调用 " + calls + " 次，预计 " + hostedSamples(targetEngines, targetPrompts.length, sampleCount) * creditCosts.probePerCall + " 点。确认按实际选择运行？")) return;
     }
     setRunning(true);
     setProbeError(null);
@@ -203,22 +226,25 @@ export default function ProbesPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           brand,
-          prompts: targetPrompts,
+          prompts: targetPrompts.map(portablePrompt),
           engines: targetEngines,
           mode: live ? "live" : "demo",
           samplesPerPrompt: sampleCount,
+          onlySlots: replay?.onlySlots,
         }),
       });
       if (!res.ok) throw new Error(data.error || "探测请求失败");
-      if (Array.isArray(data.results) && data.results.length > 0) {
+      if (live) {
+        const done = completeRun(brand,targetPrompts,targetEngines,sampleCount,data,retry,useGeoStore.getState().articles);
+        await addProbeResults(done.results,done.run);
+      } else if (Array.isArray(data.results) && data.results.length > 0) {
         await addProbeResults(data.results);
       }
       const notes: string[] = data.results?.length
         ? [live ? `已保存 ${data.results.length} 条实测回答。` : `已保存 ${data.results.length} 条本地模拟回答。真实品牌的曝光指标仅统计实测回答。`]
         : [];
       if (Array.isArray(data.errors) && data.errors.length > 0) {
-        const preview = [...new Set(data.errors.map((e: { message: string }) => e.message))].slice(0, 3).join("；");
-        notes.push(`${data.errors.length} 次引擎调用失败（未计入提及率统计）：${preview}`);
+        notes.push(`${data.errors.length} 次引擎调用失败，已从提及率中排除。可在实测记录中检查原因并补测。`);
       }
       if (data.truncated?.promptsSkipped > 0 || data.truncated?.enginesSkipped > 0) {
         notes.push(
@@ -285,6 +311,17 @@ export default function ProbesPage() {
     e.target.value = "";
   };
 
+  function saveQuestion() {
+    if (!brand || !newText.trim()) return;
+    const existing = brandPrompts.find(p => questionKey(p.text) === questionKey(newText));
+    addPrompt(brand.id, newText, newIntent, newTier);
+    if (existing) {
+      setProbeError(existing.enabled ? "这道题已在监测中，未重复添加。" : "已重新启用原题，保留历史回答和原话来源。");
+      setTierFilter("all");
+    }
+    setNewText("");
+  }
+
   const handleConfirmImport = () => {
     if (!brand || importPreview.length === 0) return;
     addPromptsBatch(brand.id, importPreview.map((item) => ({ ...item, enabled: activateImports, origin: "import" })));
@@ -349,6 +386,11 @@ export default function ProbesPage() {
           </div>
         </div>
 
+        {brand && <ProbeHistory key={brand.id} brandId={brand.id} busy={running}
+          retry={run=>void handleRunProbe("single",undefined,run)} />}
+        {(liveEngines.length > 0 || fastIsLive) && <p className="text-xs text-[var(--ink-2)]">
+          平台密钥每个样本 {creditCosts.probePerCall} 点，失败退回。按当前选择，全量预扣 {hostedSamples(liveEngines, enabledPrompts.length, samplesPerPrompt) * creditCosts.probePerCall} 点，极速预扣 {fastIsLive ? hostedSamples([fastEngine], Math.min(5, enabledPrompts.length), 1) * creditCosts.probePerCall : 0} 点。自带密钥和本地模型不扣平台点数，自带密钥费用按服务商规则结算。
+        </p>}
         {probeError && (
           <div className="rounded-xl border border-[var(--down)]/25 bg-[var(--down-soft)] px-4 py-2.5 text-xs text-[var(--down)]">
             {probeError}
@@ -376,7 +418,7 @@ export default function ProbesPage() {
                   {limit!==undefined && planned>limit && <span>套餐支持 {limit} 个模型，<a className="underline" href="/pricing">查看可选套餐</a>。 </span>}
                   当前勾选且可实测 {liveEngines.length} 个。
                   {liveEngines.length
-                    ? "按全部启用题预计 "+enabledPrompts.length*liveEngines.length*samplesPerPrompt*creditCosts.probePerCall+" 点，实际以回执为准。"
+                    ? "按全部启用题预计 "+hostedSamples(liveEngines, enabledPrompts.length, samplesPerPrompt)*creditCosts.probePerCall+" 点，实际以回执为准。"
                     : "尚未接通实测，模拟回答不会计入正式报告。"}
                   调整计划不会自动更改已选引擎。<a className="underline" href="/settings/api">配置模型</a>
                 </p>
@@ -451,33 +493,30 @@ export default function ProbesPage() {
                 value={newText}
                 onChange={(e) => setNewText(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && newText.trim() && brand) {
-                    addPrompt(brand.id, newText, newIntent, newTier);
-                    setNewText("");
-                  }
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) saveQuestion();
                 }}
                 aria-label="新监测问句" placeholder="输入新监测问句"
                 className="h-9 min-w-[140px] flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 text-xs outline-none focus:border-[var(--accent)] focus:bg-[var(--bg)]"
               />
               <button
-                onClick={() => {
-                  if (!newText.trim() || !brand) return;
-                  addPrompt(brand.id, newText, newIntent, newTier);
-                  setNewText("");
-                }}
+                onClick={saveQuestion}
                 aria-label="添加监测问题" className="flex h-11 w-11 items-center justify-center rounded-lg bg-[var(--accent)] text-white sm:h-9 sm:w-9"
               >
                 <Plus className="h-4 w-4" strokeWidth={1.75} />
               </button>
             </div>
 
-            <div className="mt-4 space-y-2">
-              {visiblePrompts.map((p) => (
+            <p className="mt-3 text-xs text-[var(--ink-3)]">题型按品牌、别名和产品档案识别，独立于题库分层。人工确认会同步更新本题历史统计。</p>
+            <div className="mt-2 space-y-2">
+              {visiblePrompts.map((p) => {
+                const automatic = classifyQuestion(brand, { text: p.text });
+                const label = automatic.brandedPrompt ? "品牌点名" : automatic.productPrompt ? "产品归属" : "自然发现";
+                return (
                 <div
                   key={p.id}
-                  className="flex items-start justify-between gap-2.5 rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 text-xs"
+                  className="flex flex-wrap items-start justify-between gap-2.5 rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 text-xs"
                 >
-                  <label className="flex flex-1 cursor-pointer items-start gap-2.5">
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 [overflow-wrap:anywhere] max-sm:basis-full">
                     <input
                       type="checkbox"
                       checked={p.enabled}
@@ -514,6 +553,17 @@ export default function ProbesPage() {
                       </div>
                     </div>
                   </label>
+                  <select
+                    aria-label={"题型 · " + p.text}
+                    className="max-w-[45%] rounded border border-[var(--border)] bg-[var(--bg)] p-1.5 text-xs"
+                    value={p.questionKind ?? ""}
+                    onChange={e => setQuestionKind(p.id, (e.target.value || undefined) as MonitorPrompt["questionKind"])}
+                  >
+                    <option value="">自动 · {label}</option>
+                    <option value="natural">自然发现</option>
+                    <option value="brand">品牌点名</option>
+                    <option value="product">产品归属</option>
+                  </select>
                   <button
                     onClick={() => deletePrompt(p.id)}
                     className="text-[var(--ink-3)] hover:text-[var(--down)]"
@@ -521,7 +571,7 @@ export default function ProbesPage() {
                     <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                   </button>
                 </div>
-              ))}
+              );})}
             </div>
           </section>
 
@@ -533,7 +583,7 @@ export default function ProbesPage() {
               </h2>
               <button className="fg-btn-secondary h-8 px-3 text-xs" disabled={!brand || !liveAnswers.length} onClick={() => {
                 if (!brand) return;
-                const evidence = { version: 2, brand: brand.name, questions: brandPrompts, exportedAt: new Date().toISOString(), answers: liveAnswers };
+                const evidence = { version: 2, brand: brand.name, questions: brandPrompts.map(portablePrompt), exportedAt: new Date().toISOString(), answers: liveAnswers };
                 const url = URL.createObjectURL(new Blob([JSON.stringify(evidence, null, 2)], { type: "application/json" }));
                 const a = document.createElement("a");
                 a.href = url;
@@ -574,12 +624,13 @@ export default function ProbesPage() {
                           )}
                           <span
                             className={`rounded px-2 py-0.5 font-mono text-[11px] tabular-nums ${
-                              prb.mentioned
+                              prb.recommendation === "明确推荐"
                                 ? "bg-[var(--up-soft)] text-[var(--up)]"
-                                : "bg-[var(--down-soft)] text-[var(--down)]"
+                                : prb.recommendation === "明确不推荐" || prb.recommendation === "信息有误"
+                                  ? "bg-[var(--down-soft)] text-[var(--down)]" : "bg-[var(--panel-3)] text-[var(--ink-2)]"
                             }`}
                           >
-                            {prb.rank !== null ? `出现位次 #${prb.rank}` : prb.mentioned ? "已提及" : "未提及"}
+                            {prb.rank !== null ? `推荐 #${prb.rank}` : prb.recommendation}
                           </span>
                         </div>
                       </div>
@@ -587,9 +638,12 @@ export default function ProbesPage() {
                       <div className="mt-2.5 flex flex-wrap items-center gap-2.5 font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
                         <span className="font-sans font-medium text-[var(--ink-1)]">{prb.engineName}</span>
                         <span>{prb.providerMode === "live" ? "实测" : "本地模拟"}</span>
+                        <span>{prb.brandedPrompt ? "品牌点名" : prb.productPrompt ? "产品归属" : "自然发现"}</span>
                         <span>{searchLabel(prb)}</span>
                         <span>{prb.model}</span>
-                        {prb.observationChannel === "official_web" ? <span>官方网页取样</span> : <span>{prb.latencyMs}ms</span>}
+                        {prb.providerMode === "live" && <span>{prb.observationChannel === "official_web" ? "官方网页取样" :
+                          prb.observationChannel === "api" ? "API · " + prb.latencyMs + "ms" : "历史渠道未知"}</span>}
+                        {prb.retryRoundId && <span>失败后补测</span>}
                         {prb.sampleIndex && prb.sampleIndex > 1 && <span>抽样 #{prb.sampleIndex}</span>}
                         {prb.citations.length > 0 && <span>{prb.citations.length} 个来源链接</span>}
                       </div>
@@ -664,7 +718,7 @@ export default function ProbesPage() {
                 跨模型提及情况
               </h2>
               <span className="text-[11px] text-[var(--ink-3)]">
-                每题取最近一轮有效接口回答，未返回的样本不计入分母
+                每题取最近一轮 API 回答，排除官网补录、未知渠道和失败样本
               </span>
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -745,9 +799,9 @@ export default function ProbesPage() {
             <div className="flex-1 space-y-5 overflow-y-auto p-4 text-sm sm:p-6">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <div className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3">
-                  <div className="text-[var(--ink-3)]">自动解析位次</div>
+                  <div className="text-[var(--ink-3)]">{selectedProbe.humanReview ? "人工结论" : "自动判断"}</div>
                   <div className="mt-1 font-mono text-base font-medium text-[var(--ink-1)]">
-                    {selectedProbe.rank !== null ? `#${selectedProbe.rank}` : selectedProbe.mentioned ? "已提及" : "未提及"} · {selectedProbe.providerMode === "live" ? "实测" : "本地模拟"}
+                    {selectedProbe.rank !== null ? `推荐 #${selectedProbe.rank}` : selectedProbe.recommendation} · {selectedProbe.providerMode === "live" ? "实测" : "本地模拟"}
                   </div>
                 </div>
                 <div className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3">
@@ -770,6 +824,8 @@ export default function ProbesPage() {
 
               <div>
                 <div className="mb-2 font-medium text-[var(--ink-1)]">AI 回答原文</div>
+                {selectedProbe.providerMode === "live" && !selectedProbe.observationChannel && <p>历史渠道未知，不能用于 API 同条件比较</p>}
+                {selectedProbe.retryRoundId && <p>补测批次 · {selectedProbe.retryRoundId} · {new Date(selectedProbe.createdAt).toLocaleString()}</p>}
                 {selectedProbe.observationChannel === "official_web" && <p className="mb-2">官网取样 · {new Date(selectedProbe.createdAt).toLocaleString()}　
                   {safeLink(selectedProbe.observationUrl) && <a className="text-[var(--accent)]" target="_blank" rel="noopener noreferrer" href={selectedProbe.observationUrl}>查看原始会话 ↗</a>}</p>}
                 <div className="whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 leading-relaxed text-[var(--ink-1)]">
@@ -782,6 +838,12 @@ export default function ProbesPage() {
               <div className="space-y-3 rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4">
                 <div>
                   <div className="font-medium text-[var(--ink-1)]">AI 原话 5 态人工核验</div>
+                  {originalProbe && <p className="mt-1 text-xs text-[var(--ink-3)]">
+                    采样时自动记录 · {originalProbe.recommendation ?? (originalProbe.mentioned ? "已提及" : "未提及")}
+                    {originalProbe.listPosition != null ? " · 列表序号 #" + originalProbe.listPosition :
+                      originalProbe.rank != null ? " · 历史序号 #" + originalProbe.rank : ""}
+                    {" · "}列表序号本身不计入推荐
+                  </p>}
                   <p className="mt-0.5 text-[11px] text-[var(--ink-3)]">
                     自动提及不等于说得准确——发现价格/参数/定位错误时请标为「推荐信息有误」，将在效果页高亮提醒修正
                   </p>

@@ -1,6 +1,7 @@
 import { viewToken } from "@/lib/business/workspaceView";
 import { productAccess } from "@/lib/business/access";
-import { atomic, db, digest } from "@/lib/business/database";
+import { referralDay, referralStats } from "@/lib/business/referrals";
+import { atomic, db } from "@/lib/business/database";
 import { randomUUID } from "node:crypto";
 import { classifyReferral } from "@/lib/geo/referrals";
 import { workspaceGet } from "@/lib/server/workspaceRoute";
@@ -14,14 +15,15 @@ import type { AiReferralEvent } from "@/types/geo";
 const MAX_EVENTS_PER_BRAND = 2000;
 const validBrand = (id: unknown): id is string => typeof id === "string" && /^[\w-]{1,180}$/.test(id);
 
-function readBrandEvents(brandId: string): AiReferralEvent[] {
+function readBrandEvents(brandId: string, first: string, last: string): AiReferralEvent[] {
   return db()
     .prepare(
       `SELECT id, brand_id AS brandId, source_engine AS sourceEngine, referrer_domain AS referrerDomain,
         landing_path AS landingPath, visitor_hash AS visitorHash, created_at AS createdAt
-      FROM referral_events WHERE brand_id=? ORDER BY at DESC LIMIT ?`,
+      FROM referral_events WHERE brand_id=? AND verified_source=1
+      AND date(at/1000,'unixepoch','+8 hours') BETWEEN ? AND ? ORDER BY at DESC LIMIT 120`,
     )
-    .all(brandId, MAX_EVENTS_PER_BRAND)
+    .all(brandId, first, last)
     .map((r) => ({
       id: String(r.id),
       brandId: String(r.brandId),
@@ -38,8 +40,8 @@ function recordEvent(event: AiReferralEvent, at: number) {
     const sql = db();
     sql
       .prepare(
-        `INSERT INTO referral_events(id, brand_id, source_engine, referrer_domain, landing_path, visitor_hash, created_at, at)
-        VALUES(?,?,?,?,?,?,?,?)`,
+        `INSERT INTO referral_events(id, brand_id, source_engine, referrer_domain, landing_path, visitor_hash, created_at, at, verified_source)
+        VALUES(?,?,?,?,?,?,?,?,1)`,
       )
       .run(
         event.id,
@@ -51,6 +53,9 @@ function recordEvent(event: AiReferralEvent, at: number) {
         event.createdAt,
         at,
       );
+    sql.prepare(`INSERT INTO referral_totals(brand_id, day, engine, path, count) VALUES(?,?,?,?,1)
+      ON CONFLICT(brand_id, day, engine, path) DO UPDATE SET count=count+1`)
+      .run(event.brandId, referralDay(at), event.sourceEngine, event.landingPath);
     // Prune ONLY this brand's oldest rows so one tenant/attacker can never evict another tenant's events.
     sql
       .prepare(
@@ -76,32 +81,15 @@ async function getStats(req: Request, customerId?: string) {
   const { searchParams } = new URL(req.url);
   const brandId = (searchParams.get("brandId") || "").trim();
   if (!validBrand(brandId)) return NextResponse.json({ error: "请提供有效的品牌编号" }, { status: 400 });
-  const trackingId = customerId ? digest(JSON.stringify([customerId, brandId])) : brandId;
-  const filtered = readBrandEvents(trackingId).map((e) => ({ ...e, brandId }));
-
-  const byEngineMap = new Map<string, number>();
-  const byLandingMap = new Map<string, number>();
-  for (const ev of filtered) {
-    byEngineMap.set(ev.sourceEngine, (byEngineMap.get(ev.sourceEngine) || 0) + 1);
-    byLandingMap.set(ev.landingPath, (byLandingMap.get(ev.landingPath) || 0) + 1);
+  const month = searchParams.get("month") || "";
+  try {
+    const stats = referralStats(brandId, customerId, month);
+    const events = readBrandEvents(stats.trackingId, stats.first, stats.last).map(e => ({ ...e, brandId }));
+    return NextResponse.json({ ok: true, ...stats, events });
+  } catch (error) {
+    if (error instanceof BusinessError) return NextResponse.json({ error: error.message }, { status: error.status });
+    throw error;
   }
-
-  return NextResponse.json(
-    {
-      ok: true,
-      trackingId,
-      total: filtered.length,
-      events: filtered.slice(0, 120),
-      byEngine: [...byEngineMap.entries()]
-        .map(([engine, count]) => ({ engine, count }))
-        .sort((a, b) => b.count - a.count),
-      byLanding: [...byLandingMap.entries()]
-        .map(([path, count]) => ({ path, count }))
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 15),
-    },
-    { headers: { "Cache-Control": "private, no-store" } },
-  );
 }
 
 export const GET = workspaceGet(getStats);
@@ -121,11 +109,12 @@ export async function POST(req: Request) {
       landingPath?: string;
       url?: string;
       visitorHash?: string;
+      test?: boolean;
     };
 
     const brandId = body?.brandId;
     if (
-      !validBrand(brandId) ||
+      !validBrand(brandId) || (body.test !== undefined && typeof body.test !== "boolean") ||
       [body.referrer, body.source, body.landingPath, body.url, body.visitorHash].some(
         (value) => value != null && typeof value !== "string",
       )
@@ -151,6 +140,8 @@ export async function POST(req: Request) {
     landingPath = (landingPath.split(/[?#]/, 1)[0] || "/").slice(0, 200);
 
     const { sourceEngine, referrerDomain } = classifyReferral(body.referrer || "", body.source);
+    if (sourceEngine === "其他 AI") return NextResponse.json({ ok: false, error: "未识别到 AI 来源，未计入统计。" }, {status: 400, headers: CORS_HEADERS});
+    if (body.test) return NextResponse.json({ ok: true, test: true, sourceEngine, landingPath }, { headers: CORS_HEADERS });
     const now = Date.now();
     const event: AiReferralEvent = {
       id: "ref-" + randomUUID(),

@@ -7,7 +7,8 @@ import type {
   ProbeResult,
   UserQuestionSource,
 } from "@/types/geo";
-import { buildEntityMatcher, visibleAnswerText } from "./diagnostics";
+import { buildEntityMatcher, classifyQuestion, visibleAnswerText } from "./diagnostics";
+import { effectiveProbe } from "./analyzeAnswer";
 import { latestModelBatches } from "./measurements";
 import { decisionFor, questionKey, referenceKey } from "./userQuestions";
 import { answerLinks } from "./verification";
@@ -111,33 +112,49 @@ function numericConflicts(brand: BrandProfile, row: ProbeResult) {
   });
 }
 
-export function diagnoseQuestions(brand: BrandProfile, prompts: MonitorPrompt[], rows: ProbeResult[]) {
+// Keep phrases traceable. A cost question alone cannot establish anxiety, loss or willingness to pay.
+export function decisionSignals(text: string) {
+  const parts = text.split(/[，,。；;！？?!\n]+/).map(t => t.trim()).filter(Boolean);
+  const need = parts.find(t => /想要|需要|想找|想买|想租|希望|用来|送给|适合|打算|计划/.test(t));
+  const concern = parts.find(t => /(?<!不)(?:担心|害怕|怕|顾虑|会不会|忧虑)|最担忧|如何避免|怎么避坑/.test(t) &&
+    !/不用担心|不再担心|不害怕|不怕|没有顾虑/.test(t));
+  const criterion = parts.find(t => /必须|一定要|至少|不超过|最多|上限|预算|优先|最看重|能否|能不能|比较|对比|哪个更|哪个好|还是|才(?:会|选|买)|就不买|以内/.test(t));
+  return { need, concern, criterion };
+}
+
+export function diagnoseQuestions(brand: BrandProfile, prompts: MonitorPrompt[], rows: ProbeResult[], sources: UserQuestionSource[] = []) {
   const facts = factLines(brand);
-  const self = buildEntityMatcher([brand.name, ...brand.aliases]);
+  const originals = new Map(sources.filter(s => s.brandId === brand.id).map(s => [s.id, s]));
   const byQuestion = new Map<string, ProbeResult[]>();
   for (const p of latestModelBatches(rows.filter((p) => p.brandId === brand.id && p.answerText?.trim()))) {
     const key = questionKey(p.promptText);
     if (!byQuestion.has(key)) byQuestion.set(key, []);
-    byQuestion.get(key)!.push(p);
+    byQuestion.get(key)!.push(effectiveProbe(p, brand));
   }
   return prompts
     .filter((p) => p.brandId === brand.id && p.enabled)
     .map((prompt) => {
       const samples = byQuestion.get(questionKey(prompt.text)) ?? [];
+      const { productPrompt, brandedPrompt } = classifyQuestion(brand, prompt);
+      const natural = !brandedPrompt && !productPrompt;
+      const wantsRecommendation = !productPrompt &&
+        (prompt.intent === "品类推荐" || /推荐|选哪家|选哪个|哪家好|买哪个|首选|排行|最值得|best|recommend/i.test(prompt.text));
       const issues = samples.flatMap((row) => {
         const review = row.humanReview?.verdict;
         const conflicts = numericConflicts(brand, row);
         const reason =
           review === "incorrect_info"
             ? "人工核验有误"
-            : review === "not_recommended" || row.sentiment === "negative"
+            : review === "not_recommended" || (!review && (row.recommendation === "明确不推荐" || row.sentiment === "negative"))
               ? "负面或明确不推荐"
               : conflicts.length
                 ? "数字待核"
                 : review === "absent" || !row.mentioned
                   ? "未提及"
-                  : review === "mentioned_not_recommended"
+                  : review === "mentioned_not_recommended" || (wantsRecommendation && row.recommendation === "提及")
                     ? "提及未推荐"
+                    : wantsRecommendation && row.recommendation === "待判断"
+                      ? "推荐态度待核验"
                     : row.rank !== null && row.rank >= 3
                       ? "排名第 3 及以后"
                       : "";
@@ -150,10 +167,12 @@ export function diagnoseQuestions(brand: BrandProfile, prompts: MonitorPrompt[],
         return [{ row, reason, quotes, conflicts }];
       });
       const labels = [...new Set(issues.map((i) => i.reason))];
-      const natural =
-        !self?.test(prompt.text) &&
-        prompt.tier !== "品牌词" &&
-        !samples.some((p) => p.brandedPrompt || p.productPrompt);
+      const references = new Map<string, UserQuestionSource>();
+      for (const id of prompt.originalSources ?? []) {
+        const s = originals.get(id);
+        if (s && questionKey(s.text) === questionKey(prompt.text)) references.set(referenceKey(s), s);
+      }
+      const signals = decisionSignals(prompt.text);
       const candidateText = [prompt.text, ...issues.flatMap((i) => i.quotes)].join("\n");
       const gaps = topics
         .filter(([, match]) => match.test(candidateText))
@@ -172,7 +191,14 @@ export function diagnoseQuestions(brand: BrandProfile, prompts: MonitorPrompt[],
       const inquiry = decisionFor(prompt.text);
       const next = labels.some((l) => l === "人工核验有误" || l === "数字待核")
         ? "先对照原始资料核实差异，确认适用范围后再纠正并复测"
+        : labels.includes("推荐态度待核验") ? "先核对原文中的推荐对象、条件和否定语句，再决定是否写稿"
         : inquiry?.check ?? (gaps.find((g) => !g.fact) ?? gaps[0])?.advice ?? "核对原题、回答和适用的品牌资料，确认缺什么再决定是否补写";
+      const contentAdvice = [
+        signals.need && "用同场景的可核查案例说明适用范围",
+        signals.concern && "逐项回应疑虑，列明限制和例外，不推断是否成交",
+        signals.criterion && "按题中选择条件列出同口径对比表，缺少依据的项目标待核",
+        labels.includes("提及未推荐") && "对照推荐对象，核对本品牌可证明的差异与适用条件",
+      ].filter(Boolean).join("。");
       const action: Omit<ActionItem, "id" | "createdAt"> = {
         brandId: brand.id,
         promptId:prompt.id,
@@ -181,12 +207,14 @@ export function diagnoseQuestions(brand: BrandProfile, prompts: MonitorPrompt[],
         recommendedChannel: channel,
         priority,
         status: "todo",
-        reason: [labels.join("、"), next].filter(Boolean).join("。") + "。",
+        reason: [labels.join("、"), next, contentAdvice].filter(Boolean).join("。") + "。",
       };
       return {
         prompt,
         samples,
         hits,
+        signals,
+        references: [...references.values()],
         issues,
         labels,
         natural,

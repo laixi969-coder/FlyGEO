@@ -6,13 +6,14 @@ import { Trash2 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { RecommendationGaps } from "@/components/actions/RecommendationGaps";
 import { useGeoStore } from "@/store/useGeoStore";
+import { actionProgress, comparableVerification, confirmedCitation } from "@/lib/geo/verification";
 import type { ActionItem } from "@/types/geo";
 
 const STATUS_LABELS: Record<ActionItem["status"], string> = {
   todo: "待处理",
   writing: "撰稿中",
   published: "已发布",
-  verified: "已核验",
+  verified: "已完成可比复测",
 };
 
 export default function ActionsCenterPage() {
@@ -23,7 +24,6 @@ export default function ActionsCenterPage() {
     articles,
     actionItems,
 
-    updateActionItem,
     deleteActionItem,
   } = useGeoStore();
 
@@ -54,7 +54,7 @@ export default function ActionsCenterPage() {
                 本月优先行动清单（{brandActions.length} 项）
               </h2>
               <p className="mt-1 text-[13.5px] text-[var(--ink-3)]">
-                推进节奏：待处理 → 撰稿与核对 → 发布回填链接 → 效果验证复测
+                任一关联稿件完成可比复测即计入行动进度。同页引用单独标注，若缺口仍在，可重新排期。
               </p>
             </div>
           </div>
@@ -80,7 +80,7 @@ export default function ActionsCenterPage() {
                     <p className="mt-1.5 text-[13.5px] text-[var(--ink-2)]">{act.reason}</p>
                     {articles.filter(a=>a.brandId===brand.id && (a.actionId===act.id || a.id===act.articleId)).map(a=>
                       <button key={a.id} className="mt-2 block text-left text-[13.5px] font-medium text-[var(--accent)] hover:underline" onClick={()=>router.push("/content?article="+encodeURIComponent(a.id))}>
-                        {a.publishedUrl?"已回填":"草稿"} · {a.title} →
+                        {a.publishedUrl ? (comparableVerification(a.verification) ? "复测可比" : "已回填") : "草稿"}{confirmedCitation(a) && " · 同页引用"} · {a.title} · 第 {a.revision ?? 1} 版 →
                       </button>)}
                     <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
                       <span className="rounded bg-[var(--accent-soft)] px-2.5 py-0.5 font-medium text-[var(--accent)]">
@@ -93,24 +93,9 @@ export default function ActionsCenterPage() {
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
-                    <select
-                      value={act.status}
-                      onChange={(e) =>
-                        updateActionItem(act.id, {
-                          status: e.target.value as ActionItem["status"],
-                        })
-                      }
-                      className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-3 text-[13.5px] font-medium text-[var(--ink-1)] outline-none"
-                    >
-                      {(Object.keys(STATUS_LABELS) as ActionItem["status"][]).map((st) => (
-                        <option key={st} value={st}>
-                          {STATUS_LABELS[st]}
-                        </option>
-                      ))}
-                    </select>
+                    <span className="text-xs text-[var(--ink-2)]">{STATUS_LABELS[actionProgress(act, articles)]}</span>
                     <button
                       onClick={() => {
-                        if (act.status === "todo") updateActionItem(act.id, { status: "writing" });
                         router.push(
                           `/content?action=${encodeURIComponent(act.id)}`
                         );

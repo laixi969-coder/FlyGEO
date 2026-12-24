@@ -1,8 +1,10 @@
 import { assertServerKeyBudget, withReportAllowance } from "@/lib/business/entitlements";
+import { referralStats } from "@/lib/business/referrals";
 import { BusinessError } from "@/lib/business/database";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
+import { verdictLabels } from "@/lib/geo/clientReport";
 import { decisionFor } from "@/lib/geo/userQuestions";
 import type { keywordReport } from "@/lib/geo/keywordReport";
 import type { PlatformCoverage } from "@/lib/geo/domesticCoverage";
@@ -40,9 +42,13 @@ interface MarketingReportRequest {
     total: number;
     published: number;
     indexed: number;
+    retested?: number;
+    comparable?: number;
     items: Array<{ title: string; platform: string; status: string; publishedUrl?: string }>;
   };
+  referralMonth?: string;
   referralSummary: {
+    legacy: number;
     totalVisits: number;
     topEngine: string;
     topLandingPath: string;
@@ -72,7 +78,7 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
   const coverage = body.coverage;
   const complete = coverage?.filter((r) => r.full).length ?? 0;
   const coverageLabel = coverage?.length ? `国内七家中有 ${complete}/7 家答齐当前启用的 ${coverage[0].requiredQuestions} 道题。` : "";
-  const executiveSummary = coverageLabel + `${models.length} 个取样入口共返回 ${total} 条真实回答，覆盖 ${questions.length} 道题。自然问句品牌提及为 ${fraction(discovery.hits, discovery.total)}，其中出现列表位次的为 ${fraction(discovery.ranked, discovery.total)}。点名问句品牌提及为 ${fraction(branded.hits, branded.total)}。仅给产品名时回答提及母品牌为 ${fraction(product.hits, product.total)}。共有 ${linked} 条回答带来源网址，${cited} 条带服务商标注的引用网址。`;
+  const executiveSummary = coverageLabel + `${models.length} 个取样入口共返回 ${total} 条真实回答，覆盖 ${questions.length} 道题。自然问句品牌提及为 ${fraction(discovery.hits, discovery.total)}，其中明确推荐为 ${fraction(discovery.recommended, discovery.total)}，有推荐序号的为 ${fraction(discovery.ranked, discovery.total)}。点名问句品牌提及为 ${fraction(branded.hits, branded.total)}。仅给产品名时回答提及母品牌为 ${fraction(product.hits, product.total)}。共有 ${linked} 条回答带来源网址，${cited} 条带服务商标注的引用网址。`;
   const products = brand.archive?.products ?? [];
   const inquiry = body.keywords?.find(q => q.enabled && q.originalCount > 0 && decisionFor(q.text));
   const check = inquiry && decisionFor(inquiry.text)?.check;
@@ -98,21 +104,21 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
       ...body.keywords.map((q) => "| " + [q.core || "待补", q.longTail || "待补", q.text, q.basis || "未记录", q.intent,
         q.platforms.map((p) => p.name + " " + p.mentions + "/" + p.total).join("、") || (q.enabled ? "待测" : "候选 · 待测")].map(tableCell).join(" | ") + " |"),
       ""] : []),
-    "## 取样入口明细", "", "| 模型或官网入口 | 自然提及 | 自然有位次 | 点名提及 | 产品题提及母品牌 | 有网址的回答 | 有服务商引用网址 | 有检索回执 |",
+    "## 取样入口明细", "", "| 模型或官网入口 | 自然提及 | 自然明确推荐 / 有推荐序号 | 点名提及 | 产品题提及母品牌 | 有网址的回答 | 有服务商引用网址 | 有检索回执 |",
     "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ...models.map((m) => {
       const n = m.discovery.total + m.branded.total + m.product.total;
-      return `| ${tableCell(m.model)} | ${fraction(m.discovery.hits, m.discovery.total)} | ${fraction(m.discovery.ranked, m.discovery.total)} | ${fraction(m.branded.hits, m.branded.total)} | ${fraction(m.product.hits, m.product.total)} | ${fraction(m.linkedAnswers, n)} | ${fraction(m.citedAnswers, n)} | ${fraction(m.confirmedSearches, n)} |`;
-    }), "", `服务商返回检索证据的回答为 ${searched}/${total}。列表位次仅指出现顺序。回答中的网址和平台引用需逐条核对品牌、适用条件与有效期。`, "",
-    "## 问句明细", "", "| 实测问句 | 类型 | 品牌提及 | 有列表位次 |", "| --- | --- | --- | --- |",
-    ...questions.map((q) => `| ${tableCell(q.question)} | ${q.branded ? "点名" : q.product ? "产品归属" : "自然"} | ${fraction(q.hits, q.total)} | ${fraction(q.ranked, q.total)} |`), "",
-    ...(evidence.reviews.length ? ["## 原文核验记录", "", ...evidence.reviews.map((r) => `- ${r.model}｜${r.question}｜${r.note}`), ""] : []),
+      return `| ${tableCell(m.model)} | ${fraction(m.discovery.hits, m.discovery.total)} | ${fraction(m.discovery.recommended, m.discovery.total)} · ${fraction(m.discovery.ranked, m.discovery.total)} | ${fraction(m.branded.hits, m.branded.total)} | ${fraction(m.product.hits, m.product.total)} | ${fraction(m.linkedAnswers, n)} | ${fraction(m.citedAnswers, n)} | ${fraction(m.confirmedSearches, n)} |`;
+    }), "", `服务商返回检索证据的回答为 ${searched}/${total}。仅统计有明确推荐依据的序号。回答中的网址和平台引用需逐条核对品牌、适用条件与有效期。`, "",
+    "## 问句明细", "", "| 实测问句 | 类型 | 品牌提及 | 明确推荐 | 有推荐序号 |", "| --- | --- | --- | --- | --- |",
+    ...questions.map((q) => `| ${tableCell(q.question)} | ${q.branded ? "点名" : q.product ? "产品归属" : "自然"} | ${fraction(q.hits, q.total)} | ${fraction(q.recommended, q.total)} | ${fraction(q.ranked, q.total)} |`), "",
+    ...(evidence.reviews.length ? ["## 原文核验记录", "", ...evidence.reviews.map((r) => `- ${r.model}｜${r.question}｜${verdictLabels[r.verdict] || "历史核验"}${r.note ? "｜" + r.note : ""}`), ""] : []),
     "## 信源与参照品牌", "",
     ...(body.topSourceDomains.length ? body.topSourceDomains.map((d) => `- ${d.domain} 在回答中出现 ${d.hits} 次。`) : ["本次回答未返回可提取的来源网址。"]),
     "", ...(peers.length ? peers.map((c) => `- 已跟踪的参照品牌「${c.name}」被提及 ${c.mentions} 次。`) : ["尚未登记可比较的品牌名单，竞对排名与声量占比暂缺。"]),
     "", "## 已有资产与后续行动", "",
-    `稿件共 ${articleSummary.total} 篇，已发布 ${articleSummary.published} 篇，最新复测有服务商同页引用 ${articleSummary.indexed} 篇。工作台目前有 ${actions.length} 项待办或进行中的行动。`,
-    ...articleSummary.items.map((a) => `- ${a.title}${a.publishedUrl ? " · " + a.publishedUrl : "（尚无发布链接）"}`), "",
+    `建稿 ${articleSummary.total} 篇，登记发布 ${articleSummary.published} 篇，复测 ${articleSummary.retested ?? "待核"} 篇，其中可比 ${articleSummary.comparable ?? "待核"} 篇，服务商同页引用 ${articleSummary.indexed} 篇。工作台目前有 ${actions.length} 项待办或进行中的行动。`,
+    ...articleSummary.items.map((a) => `- ${a.title} · ${a.status}${a.publishedUrl ? " · " + a.publishedUrl : "（尚无发布链接）"}`), "",
     ...(body.plannedActions?.length ? body.plannedActions.map((a) => {
       const q = body.keywords?.find((row) => row.text === a.question);
       return "- " + (q?.longTail || a.question) + "｜" + a.status + "｜" + a.reason;
@@ -123,8 +129,10 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
     "2. 对照该题的回答和商家资料。若缺少依据，先查原始记录。只有现行条件可核验、获准公开且回答确有遗漏时，再补充说明。",
     "3. 保持问句、地区、模型版本和抽样条件一致复测，分别记录提及和引用。提及变化无法单独证明发稿效果或成交变化。", "",
     ...(articleSummary.published === 0 && reportType === "instant" ? ["本轮记录为优化前基线，发布后复测和可见度变化待记录。", ""] : []),
-    body.referralSummary.totalVisits ? `已记录 ${body.referralSummary.totalVisits} 条 AI 引流事件，独立访客数和成交结果未知。`
-      : brand.website ? "工作台尚无可用于判断官网引流量的事件记录。" : "尚未登记经确认的官网，官网可抓取性、访客和转化均未测量。",
+    body.referralSummary.totalVisits
+      ? `${reportType === "monthly" ? "本月（北京时间）" : "累计"}已记录 ${body.referralSummary.totalVisits} 条 AI 引流事件，主要来源为 ${body.referralSummary.topEngine}，事件最多的落地页为 ${tableCell(body.referralSummary.topLandingPath)}。独立访客数和成交结果未知。`
+      : "未取得本期可识别的 AI 引流事件，独立访客数和成交结果未知。",
+    ...(body.referralSummary.legacy ? [`另有 ${body.referralSummary.legacy} 条旧记录无法区分测试与访问，已排除。`] : []),
     "", ...(body.keywords?.length ? ["## 逐题回答与来源", "",
       "工作台原文链接可在保存本报告的 FlyGEO 工作区打开。官网会话可能要求登录。回答里的网址需要核对能否证明产品归属。",
       "", ...body.keywords.filter((q) => q.samples.length).flatMap((q) => ["### " + q.text, "",
@@ -133,7 +141,7 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
             ...r.providerLinks.map((href) => reportLink("服务商引用", href)),
             ...r.links.filter((href) => !r.providerLinks.includes(href)).map((href) => reportLink("回答中的网址", href))].filter(Boolean);
           const recordLink = body.workspaceOrigin ? reportLink("工作台原文", body.workspaceOrigin + "/probes#answer-" + encodeURIComponent(r.id)) : "";
-          const observed = [r.model, r.date, r.mentioned === undefined ? "" : r.mentioned ? "提及母品牌" : "未提及母品牌"];
+          const observed = [r.model, r.channel==="api"?"模型 API":r.channel==="official_web"?"官网":"渠道未知", r.date, r.mentioned === undefined ? "" : r.mentioned ? "提及母品牌" : "未提及母品牌"];
           return "- " + observed.filter(Boolean).join(" · ") + " · " + (recordLink || r.id) + (refs.length ? " · " + refs.join(" · ") : " · 无来源网址");
         }), ""]), ""] : []),
   ];
@@ -305,6 +313,14 @@ async function handlePost(req: Request, customerId?: string) {
     if (body.engine && isEngineLive(body.engine) && customerId && !body.engine.apiKey?.trim() && body.engine.id !== "ollama") {
       assertServerKeyBudget(customerId, 1);
     }
+    const month = body.reportType === "monthly" ? body.referralMonth || body.periodLabel?.match(/^\d{4}-\d{2}/)?.[0] : undefined;
+    // Client-side caches can be partial, stale or include old test beacons.
+    const stats = body.brand.id && (body.reportType !== "monthly" || month)
+      ? referralStats(body.brand.id, customerId, month) : undefined;
+    body.referralSummary = {
+      totalVisits: stats?.total ?? 0, legacy: stats?.legacy ?? 0,
+      topEngine: stats?.byEngine[0]?.engine ?? "", topLandingPath: stats?.byLanding[0]?.path ?? "",
+    };
     const report = await withReportAllowance(customerId, body.reportType, () => generateReport(body));
     return NextResponse.json({ ok: true, ...report });
   } catch (err) {

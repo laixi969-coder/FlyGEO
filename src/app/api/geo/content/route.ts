@@ -1,17 +1,12 @@
 import { hasNumberReference } from "@/lib/geo/factNumbers";
 import { PUBLISH_PORTALS } from "@/data/mediaChannels";
 import { BusinessError } from "@/lib/business/database";
-import {
-  assertServerKeyBudget,
-  creditCostConfig,
-  refundServerCredits,
-  reserveServerCredits,
-} from "@/lib/business/entitlements";
+import { beginCredits } from "@/lib/server/usageReceipt";
 import { scriptSafeJson } from "@/lib/geo/exportText";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
-import { inspectClaimSignals } from "@/lib/geo/diagnostics";
+import { reviewDraft, scanCompliance } from "@/lib/geo/publication";
 import { decisionFor } from "@/lib/geo/userQuestions";
 import { UNTRUSTED_DATA_POLICY, wrapUntrusted } from "@/lib/llm/promptGuard";
 import type { BrandProfile, GeoContentPlatform, GeoSkill, TextEngineConfig } from "@/types/geo";
@@ -22,73 +17,8 @@ interface ContentGenRequest {
   platform: GeoContentPlatform;
   skill?: GeoSkill | null;
   extraNotes?: string;
+  actionBrief?: string;
   primaryEngine?: TextEngineConfig;
-}
-
-const COMPLIANCE_PATTERNS = [
-  { word: "第一", reason: "涉嫌绝对化排名表述" },
-  { word: "唯一", reason: "涉嫌绝对化排他用语" },
-  { word: "顶级", reason: "涉嫌极限形容词" },
-  { word: "100%", reason: "涉嫌绝对化效果承诺" },
-  { word: "稳赚", reason: "涉嫌投资/加盟收益承诺" },
-  { word: "全网最低", reason: "涉嫌绝对化价格用语" },
-];
-
-function scanCompliance(text: string): string[] {
-  const issues: string[] = [];
-  for (const rule of COMPLIANCE_PATTERNS) {
-    if (text.includes(rule.word)) {
-      issues.push(`检测到「${rule.word}」：${rule.reason}，建议改为客观对比或数据口径`);
-    }
-  }
-  return issues;
-}
-
-function reviewDraft(title: string, content: string, brand: BrandProfile, removed: string[] = []) {
-  const text = title + "\n" + content;
-  const claimSignals = inspectClaimSignals(text);
-  const complianceIssues = scanCompliance(text);
-  const fc = brand.factCard;
-  const factCardHits: string[] = [];
-  const forbiddenHits: string[] = [];
-  const differences = new Set<string>();
-  if (!fc) return { factCardHits, forbiddenHits, complianceIssues, claimSignals };
-
-  const lines = text.split(/[。！？；\n]/).map(line => line.replace(/[\s*]/g, ""));
-  const checkLines = [...lines, ...removed.map(s => s.replace(/[\s*]/g, ""))];
-  for (const num of fc.keyNumbers || []) {
-    if (!hasNumberReference(num)) continue;
-    const label = num.label.replace(/\s/g, ""), value = num.value.replace(/\s/g, "");
-    let matched = false;
-    for (const [i, line] of checkLines.entries()) {
-      const pos = line.indexOf(label);
-      if (pos < 0) continue;
-      const after = line.slice(pos + label.length).replace(/^(?:[：:=]|为|是|约为)?/, "");
-      if (after.startsWith(value) && !(/\d$/.test(value) && /^[\d.]/.test(after.slice(value.length)))) {
-        if (i < lines.length) matched = true;
-      } else if (/^\d/.test(after) && /^\d/.test(value)) {
-        differences.add(`${num.label}与事实卡记录的 ${num.value}（${num.asOf}）有差异，请核对对象、单位与适用条件`);
-      }
-    }
-    if (matched) {
-      factCardHits.push(`${num.label}：${num.value}`);
-    }
-  }
-  if (fc.suitableFor?.trim() && text.includes(fc.suitableFor)) {
-    factCardHits.push("已体现目标适配人群口径");
-  }
-  if (fc.notSuitableFor?.trim() && text.includes(fc.notSuitableFor)) {
-    factCardHits.push("已体现客观边界与适用限制");
-  }
-
-  for (const w of fc.forbiddenWords || []) {
-    const clean = w.trim();
-    if (clean && text.includes(clean)) {
-      forbiddenHits.push(clean);
-    }
-  }
-
-  return { factCardHits, forbiddenHits, complianceIssues: [...differences, ...complianceIssues], claimSignals };
 }
 
 // Only edit generated text, never the user's stored material or the archived FAQ.
@@ -181,11 +111,10 @@ function buildFaqSchema(faqs: Array<{ question: string; answer: string }>) {
 }
 
 async function handlePost(req: Request, customerId?: string) {
-  let reservedCredits = 0;
-  let charged = false;
   try {
     const body = (await req.json()) as ContentGenRequest;
     const { brand, targetPrompt, platform, skill, extraNotes, primaryEngine } = body;
+    const brief = typeof body.actionBrief === "string" ? body.actionBrief.trim().slice(0, 2000) : "";
 
     if (!brand?.name || !targetPrompt?.trim()) {
       return NextResponse.json({ error: "缺少品牌信息或目标问句" }, { status: 400 });
@@ -231,16 +160,14 @@ async function handlePost(req: Request, customerId?: string) {
 
     if (primaryEngine && isEngineLive(primaryEngine)) {
       const usingServerKey = !primaryEngine.apiKey?.trim() && primaryEngine.id !== "ollama";
-      if (usingServerKey && customerId) {
-        assertServerKeyBudget(customerId, 1);
-        reservedCredits = reserveServerCredits(customerId, creditCostConfig().articleGeneration);
-      }
+      const charge = beginCredits(customerId, "content", Number(usingServerKey), Number(!usingServerKey));
       const instructions = [
         "按平台和任务写作。首行用 # 标题。先回答问题，写清什么人在什么场景受益、有什么限制和一项自己能查的细节。删除换个品牌也成立的自夸。",
         UNTRUSTED_DATA_POLICY,
         skill?.systemPrompt || format,
         "只用上述可公开的事实，保留条件、出处与日期。提问不证明购买动机。不得虚构评价、实测、价格、稀缺、服务或承诺。未说明的能力只能建议先询问，不能写成已提供。",
         inquiry?.check,
+        brief && "行动建议仅用于选取写作角度，不能作为事实依据。不要复述内部诊断和引擎名称。",
       ].filter((line): line is string => Boolean(line));
       const material = [
         ["企业资料", brand.name, brand.region, brand.categories?.join("、"), brand.summary].filter(Boolean).join(" · "),
@@ -253,13 +180,13 @@ async function handlePost(req: Request, customerId?: string) {
       const res = await callTextEngine({
         engine: primaryEngine,
         systemPrompt,
-        userPrompt: wrapUntrusted("目标问句", targetPrompt) + `\n目标发布平台：${platform}\n补充要求：${extraNotes || "无"}`,
+        userPrompt: wrapUntrusted("目标问句", targetPrompt) + (brief ? "\n" + wrapUntrusted("行动建议", brief) : "") + `\n目标发布平台：${platform}\n补充要求：${extraNotes || "无"}`,
         temperature: 0.6,
         maxTokens: 2200,
         timeoutMs: 60000,
       });
-      charged = true;
 
+      if (!res.text.trim()) throw new Error("模型未返回稿件，本次不扣点。");
       const lines = res.text.trim().split("\n");
       const firstLine = lines[0] || "";
       const rawTitle = firstLine.startsWith("#")
@@ -275,6 +202,7 @@ async function handlePost(req: Request, customerId?: string) {
       }
       review.complianceIssues.push(...draft.notices);
 
+      if (charge && usingServerKey) charge.succeeded = 1;
       return NextResponse.json({
         providerMode: "live",
         modelUsed: res.model,
@@ -314,8 +242,6 @@ async function handlePost(req: Request, customerId?: string) {
       { error: err instanceof Error ? err.message : "GEO 稿件生成异常" },
       { status: err instanceof BusinessError ? err.status : 500 }
     );
-  } finally {
-    if (reservedCredits > 0 && !charged) refundServerCredits(customerId, reservedCredits);
   }
 }
 

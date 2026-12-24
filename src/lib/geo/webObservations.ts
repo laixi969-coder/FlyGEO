@@ -2,7 +2,7 @@ import { safeLink } from "./sourceLinks";
 import type { BrandProfile, MonitorPrompt, ProbeResult } from "@/types/geo";
 import { analyzeProbeAnswer } from "./analyzeAnswer";
 import { conversationUrl, DOMESTIC_PLATFORMS } from "./domesticCoverage";
-import { buildEntityMatcher } from "./diagnostics";
+import { classifyQuestion } from "./diagnostics";
 
 export interface WebObservation {
   platform: string;
@@ -19,7 +19,6 @@ export function importWebObservations(input: unknown, brand: BrandProfile, promp
   const items: ProbeResult[] = [];
   const seen = new Set(existing.filter((p) => p.brandId === brand.id && p.observationChannel === "official_web")
     .map((p) => JSON.stringify([p.domesticPlatform, p.promptText.trim(), conversationUrl(p.observationUrl || "")])));
-  const matcher = buildEntityMatcher([brand.name, ...(brand.aliases || [])]);
   let duplicates = 0;
   for (const [index, row] of input.entries()) {
     const fail = (reason: string): never => { throw new Error("第 " + (index + 1) + " 条：" + reason); };
@@ -42,13 +41,12 @@ export function importWebObservations(input: unknown, brand: BrandProfile, promp
     const key = JSON.stringify([platform.id, prompt.text.trim(), observedUrl]);
     if (seen.has(key)) { duplicates++; continue; }
     seen.add(key);
-    const brandedPrompt = Boolean(matcher?.test(prompt.text));
     const webName = platform.webName || platform.name;
     items.push({
       id: "web-" + crypto.randomUUID(), brandId: brand.id, promptId: prompt.id, promptText: prompt.text,
       domesticPlatform: platform.id, engineId: "web/" + platform.id, engineName: webName + "（官网）",
       model: webName + " · 官网对话", observationChannel: "official_web", observationUrl: observedUrl, observationDevice: row.device,
-      providerMode: "live", searchEvidence: "unverified", brandedPrompt, productPrompt: prompt.tier === "品牌词" && !brandedPrompt,
+      providerMode: "live", searchEvidence: "unverified", ...classifyQuestion(brand, prompt),
       answerText: answer, ...analyzeProbeAnswer(answer, brand, row.citations || []),
       latencyMs: 0, createdAt: new Date(when).toISOString(),
     });

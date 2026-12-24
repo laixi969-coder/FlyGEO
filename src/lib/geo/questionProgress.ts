@@ -1,6 +1,6 @@
 import type { ActionItem, BrandProfile, GeoArticle, ProbeResult } from "@/types/geo";
 import { questionKey } from "./userQuestions";
-import { inspectQuickAnswer } from "./quickCheck";
+import { effectiveProbe } from "./analyzeAnswer";
 import { checkpoints } from "./verification";
 
 export function matchesQuestion(action: ActionItem, brandId: string, id: string, text: string) {
@@ -11,13 +11,7 @@ export function matchesQuestion(action: ActionItem, brandId: string, id: string,
 }
 
 export function explicitRecommendation(row: ProbeResult, brand: BrandProfile) {
-  if (row.humanReview) return row.humanReview.verdict === "correct_recommend";
-  return (
-    row.mentioned &&
-    [brand.name, ...brand.aliases].some(
-      (name) => name.trim() && inspectQuickAnswer(row.answerText, name).verdict === "明确推荐",
-    )
-  );
+  return effectiveProbe(row, brand).recommendation === "明确推荐";
 }
 
 export function questionProgress(

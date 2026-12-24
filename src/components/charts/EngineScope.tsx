@@ -46,8 +46,8 @@ export function EngineScope({
 
   const placed = engines.map((e, i) => {
     const angle = -90 + (i * 360) / n;
-    const mentioned = e.rate > 0 && e.avgRank !== null;
-    const r = mentioned ? Math.min(Math.max((e.avgRank as number) * RING, 18), RIM - 14) : RIM;
+    const mentioned = e.rate > 0;
+    const r = e.avgRank !== null ? Math.min(Math.max(e.avgRank * RING, 18), RIM - 14) : RIM;
     return { ...e, angle, mentioned, r, pos: polar(r, angle) };
   });
 
@@ -193,7 +193,7 @@ export function EngineScope({
               tabIndex={0}
               role="button"
               aria-label={`${shortName(p.name)}：提及率 ${p.rate}%${
-                p.avgRank !== null ? `，平均位次 #${p.avgRank.toFixed(1)}` : "，未提及"
+                p.avgRank !== null ? `，平均位次 #${p.avgRank.toFixed(1)}` : p.mentioned ? "，无推荐位次" : "，未提及"
               }`}
             >
               {/* Invisible hit target for comfortable hover/tap */}
@@ -283,7 +283,7 @@ export function EngineScope({
           </span>
           <span className="text-[var(--border-strong)]">|</span>
           <span className="font-mono tabular-nums">
-            {lead.avgRank !== null ? `均位 #${lead.avgRank.toFixed(1)}` : "暂未提及"}
+            {lead.avgRank !== null ? `均位 #${lead.avgRank.toFixed(1)}` : lead.mentioned ? "无推荐位次" : "暂未提及"}
           </span>
           {typeof lead.total === "number" && (
             <>

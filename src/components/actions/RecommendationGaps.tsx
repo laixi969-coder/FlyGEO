@@ -5,7 +5,7 @@ import {matchesQuestion} from "@/lib/geo/questionProgress";
 import { useMemo, useState,useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { diagnoseQuestions, stages } from "@/lib/geo/opportunities";
-import { checkpoints } from "@/lib/geo/verification";
+import { actionProgress, checkpoints } from "@/lib/geo/verification";
 import { useRetests } from "@/lib/geo/retestClient";
 import { applyLearning, learnChannels } from "@/lib/geo/strategy";
 import { StrategyPanel } from "./StrategyPanel";
@@ -14,21 +14,22 @@ import { useGeoStore } from "@/store/useGeoStore";
 import type { BrandProfile } from "@/types/geo";
 
 export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
-  const { prompts, probes, actionItems, addActionItem, articles } = useGeoStore();
+  const { prompts, probes, questionSources, actionItems, addActionItem, articles } = useGeoStore();
   const router = useRouter();
   const [scope, setScope] = useState("全部");
   const [stage, setStage] = useState("全部阶段");
   const [limit, setLimit] = useState(10);
-  const rows = useMemo(() => getBrandMeasurements(probes, brand.id), [brand.id, probes]);
+  const rows = useMemo(() => getBrandMeasurements(probes, brand.id, brand), [brand, probes]);
   const manager = useRetests(brand.id);
   const model = useMemo(() => manager.data && !manager.error && brand.id !== DEMO_BRAND_ID
     ? learnChannels(brand.id, articles, manager.data.signals, manager.data.policy) : [],
     [brand.id, articles, manager.data, manager.error]);
-  const diagnostics = useMemo(() => applyLearning(diagnoseQuestions(brand, prompts, rows), model),
-    [brand, prompts, rows, model]);
+  const diagnostics = useMemo(() => applyLearning(diagnoseQuestions(brand, prompts, rows, questionSources), model),
+    [brand, prompts, rows, questionSources, model]);
   const needs = diagnostics.filter((d) => d.issues.length);
+  const open = actionItems.filter(a => a.brandId === brand.id && actionProgress(a, articles) !== "verified");
   const available = needs.filter(
-    (d) => !actionItems.some((a) => matchesQuestion(a,brand.id,d.prompt.id,d.prompt.text)),
+    (d) => !open.some((a) => matchesQuestion(a,brand.id,d.prompt.id,d.prompt.text)),
   );
   const plan = available.slice(0, 5);
   const due = articles.filter((a) => a.brandId === brand.id && checkpoints(a, Date.now()).some((c) => c.due));
@@ -49,6 +50,9 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
           : d.issues.length &&
             (scope === "全部" ||
               (scope === "自然发现" && d.natural) ||
+              (scope === "提及未推荐" && d.labels.includes("提及未推荐")) ||
+              (scope === "原话有顾虑" && d.references.length && d.signals.concern) ||
+              (scope === "有选择条件" && d.references.length && d.signals.criterion) ||
               (scope === "事实纠偏" && d.labels.some((l) => l === "人工核验有误" || l === "数字待核"))))),
   );
   selected.sort((a, b) => Number(b.prompt.id === focus) - Number(a.prompt.id === focus));
@@ -74,7 +78,7 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
         {[
           ["自然发现提及率", total ? Math.round((hits * 100) / total) + "% · " + hits + "/" + total : "待测"],
           ["有缺口的问句", needs.length + " / " + diagnostics.length],
-          ["有原话依据的题目", diagnostics.filter((d) => d.prompt.originalSources?.length).length + " 题"],
+          ["有原话依据的题目", diagnostics.filter((d) => d.references.length).length + " 题"],
           ["到期复测", due.length + " 篇"],
         ].map(([label, value]) => (
           <div key={label}>
@@ -130,7 +134,7 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {["全部", "自然发现", "事实纠偏", "待测"].map((x) => (
+        {["全部", "自然发现", "提及未推荐", "原话有顾虑", "有选择条件", "事实纠偏", "待测"].map((x) => (
           <button
             key={x}
             aria-pressed={scope === x}
@@ -167,7 +171,8 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
       )}
       <div className="mt-2 divide-y divide-[var(--border)]">
         {selected.slice(0, limit).map((d) => {
-          const existing = actionItems.find((a) => matchesQuestion(a,brand.id,d.prompt.id,d.prompt.text));
+          const existing = open.find((a) => matchesQuestion(a,brand.id,d.prompt.id,d.prompt.text));
+          const previous = actionItems.some(a => matchesQuestion(a, brand.id, d.prompt.id, d.prompt.text));
           return (
             <div id={"question-"+d.prompt.id} key={d.prompt.id} className="space-y-2 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -186,7 +191,7 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
                       disabled={!!existing}
                       onClick={() => addActionItem(d.action)}
                     >
-                      {existing ? "已排期" : "+ 加入排期"}
+                      {existing ? "已排期" : previous ? "重新排期" : "+ 加入排期"}
                     </button>
                     <button
                       className="rounded-lg bg-[var(--accent)] px-3 py-2 text-white"
@@ -202,9 +207,23 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
               </div>
               <p className="text-[var(--ink-3)]">
                 {d.decision ?? d.stage} · {d.natural ? "自然发现" : "点名或产品题"} ·{" "}
-                {d.samples.length ? "提及 " + d.hits + "/" + d.samples.length : "待测"} · 原话依据{" "}
-                {d.prompt.originalSources?.length ?? 0} 条
+                {d.samples.length ? "提及 " + d.hits + "/" + d.samples.length : "待测"} · 原话来源{" "}
+                {d.references.length} 个
               </p>
+              {(d.signals.need || d.signals.concern || d.signals.criterion) && (
+                <div className="space-y-1 break-words border-l-2 border-[var(--border)] pl-3 text-[var(--ink-2)]">
+                  <p className="text-xs text-[var(--ink-3)]">
+                    {d.references.length ? "原话摘录 · 请核对语境" : "问法线索 · 未取得对应原话，待验证"}
+                  </p>
+                  {d.signals.need && <p>需求 · {d.signals.need}</p>}
+                  {d.signals.concern && <p>顾虑 · {d.signals.concern}</p>}
+                  {d.signals.criterion && <p>选择条件 · {d.signals.criterion}</p>}
+                </div>
+              )}
+              {!!d.references.length && <details>
+                <summary className="cursor-pointer text-xs text-[var(--accent)]">核对原话来源与日期</summary>
+                {d.references.map(s => <p key={s.id} className="break-all text-xs">{s.observedOn} · {s.channel} · {s.reference}</p>)}
+              </details>}
               {!!d.samples.length && (
                 <>
                   <p className="leading-5">
@@ -239,9 +258,12 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
                             ? "官网"
                             : r.providerMode === "demo"
                               ? "演示"
-                              : "API"}{" "}
+                              : r.observationChannel === "api" ? "API" : "历史渠道未知"}{" "}
                           · {new Date(r.createdAt).toLocaleString()} · {reason}
                         </p>
+                        <Link href={"/probes#answer-" + encodeURIComponent(r.id)} className="text-[var(--accent)]">
+                          核验这条原话 →
+                        </Link>
                         {r.humanReview?.note && <p>核验意见 · {r.humanReview.note}</p>}
                         {conflicts.map((c, i) => (
                           <p className="text-[var(--warn)]" key={i}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { publishIssue } from "@/lib/geo/publication";
 import { checkPlanBeforeEdit } from "@/lib/geo/retestClient";
 import { confirmedCitation, pageKey } from "@/lib/geo/verification";
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
@@ -33,6 +34,7 @@ function ContentStudioInner() {
     prompts,
     articles,
     actionItems,
+    creditCosts,
     engines,
     primaryEngineId,
     getAllSkills,
@@ -62,7 +64,7 @@ function ContentStudioInner() {
   useEffect(() => {
     const target = action?.recommendedChannel ?? searchParams.get("platform") as GeoContentPlatform;
     setTargetPrompt(action?.promptText ?? searchParams.get("prompt") ?? brandPrompts[0]?.text ?? "");
-    setExtraNotes(action?.reason ?? "");
+    setExtraNotes("");
     if (target && CONTENT_PLATFORMS.includes(target)) setPlatform(target);
     setSkillId(searchParams.get("skill") || platformSkill(target || platform));
     setActiveArticleId(searchParams.get("article") || brandArticles[0]?.id || "");
@@ -78,6 +80,11 @@ function ContentStudioInner() {
     setBackfillUrl(activeArticle?.publishedUrl || "");
   }, [activeArticle?.id, activeArticle?.publishedUrl]);
 
+  const blocker = publishIssue(activeArticle, brand);
+  const linkedAction = actionItems.find(a => a.brandId === brand?.id && a.id === activeArticle?.actionId);
+  const actionBrief = action?.promptText === targetPrompt.trim()
+    ? [action.reason, action.weakEngines.length ? "目标引擎 " + action.weakEngines.join("、") : ""].filter(Boolean).join(" ")
+    : "";
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!brand || !targetPrompt.trim() || generating) return;
@@ -95,6 +102,7 @@ function ContentStudioInner() {
           platform,
           skill,
           extraNotes: extraNotes.trim(),
+          actionBrief,
           primaryEngine,
         }),
       });
@@ -162,7 +170,7 @@ function ContentStudioInner() {
             </div>
 
             {action && <p className="text-xs text-[var(--accent)]">
-              {action.promptText === targetPrompt.trim() ? "已关联行动 · 生成后可按稿件追踪复测" : "已修改目标问句，新稿将独立保存"}
+              {actionBrief ? "已带入行动建议 · " + actionBrief : "已修改目标问句，新稿将独立保存"}
             </p>}
             <label className="block space-y-1.5 text-xs">
               <span className="font-medium text-[var(--ink-1)]">目标攻克问句</span>
@@ -235,6 +243,9 @@ function ContentStudioInner() {
               />
             </label>
 
+            <p className="text-xs leading-5 text-[var(--ink-3)]">
+              平台密钥每次生成预扣 {creditCosts.articleGeneration} 点，失败退回。自有密钥不扣平台点数，按服务商规则结算。本地草稿免费。
+            </p>
             {errorMsg && (
               <div className="rounded-lg border border-[var(--down)]/25 bg-[var(--down-soft)] px-3 py-2 text-xs text-[var(--down)]">
                 {errorMsg}
@@ -335,6 +346,8 @@ function ContentStudioInner() {
                       return portal?.publishUrl ? (
                         <button
                           type="button"
+                          disabled={!!blocker}
+                          title={blocker}
                           onClick={() => {
                             handleCopy(`${activeArticle.title}\n\n${activeArticle.content}`);
                             window.open(portal.publishUrl, "_blank", "noopener,noreferrer");
@@ -347,7 +360,7 @@ function ContentStudioInner() {
                       ) : null;
                     })()}
                     <Link
-                      href="/media"
+                      href={"/media?article=" + encodeURIComponent(activeArticle.id)}
                       className="fg-btn-secondary flex h-8 items-center gap-1.5 px-3 text-xs font-medium"
                     >
                       <Newspaper className="h-3.5 w-3.5 text-[var(--accent)]" strokeWidth={1.6} />
@@ -420,6 +433,8 @@ function ContentStudioInner() {
                   })()}
                 </div>
 
+                {linkedAction && <p className="text-xs leading-5 text-[var(--ink-2)]">内部行动建议 · {linkedAction.reason}</p>}
+                <ArticleEditor key={activeArticle.id + "-" + (activeArticle.revision ?? 1)} article={activeArticle} />
                 {/* Article Content */}
                 <div className="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs leading-relaxed text-[var(--ink-1)]">
                   {activeArticle.content}
@@ -445,12 +460,13 @@ function ContentStudioInner() {
 
                 {/* 5-Dimension Editorial Review Checklist */}
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs">
+                  {blocker && <p className="mb-2 text-[var(--warn)]">{blocker}，完成后才可发往外部渠道。</p>}
                   <div className="flex items-center justify-between">
                     <span className="font-medium text-[var(--ink-1)]">
                       发布前五维人工审校单（核对台）
                     </span>
                     <span className="font-mono text-[11px] text-[var(--ink-3)]">
-                      {(activeArticle.editorialChecks || []).filter((c) => c.status === "checked").length} / 5 已核对
+                      {(activeArticle.editorialChecks || []).filter((c) => c.status === "checked" && c.revision === (activeArticle.revision ?? 1) && c.checkedAt).length} / 5 已核对
                     </span>
                   </div>
                   <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-5">
@@ -458,7 +474,7 @@ function ContentStudioInner() {
                       const current = (activeArticle.editorialChecks || []).find(
                         (c) => c.key === dim.key
                       );
-                      const status = current?.status || "na";
+                      const status = current?.revision === (activeArticle.revision ?? 1) && current.checkedAt ? current.status : "na";
                       const cycleStatus = (key: EditorialDimensionKey) => {
                         const nextStatus: EditorialCheck["status"] =
                           status === "checked" ? "revise" : status === "revise" ? "na" : "checked";
@@ -468,7 +484,7 @@ function ContentStudioInner() {
                         updateArticle(activeArticle.id, {
                           editorialChecks: [
                             ...rest,
-                            { key, status: nextStatus, note: dim.hint },
+                            { key, status: nextStatus, note: dim.hint, revision: activeArticle.revision ?? 1, checkedAt: new Date().toISOString() },
                           ],
                         });
                       };
@@ -476,7 +492,7 @@ function ContentStudioInner() {
                         <button
                           key={dim.key}
                           type="button"
-                          title={dim.hint}
+                          title={dim.hint + (current?.checkedAt ? " · " + new Date(current.checkedAt).toLocaleString() : "")}
                           onClick={() => cycleStatus(dim.key)}
                           className={`rounded-lg border px-2.5 py-2 text-left transition-colors duration-150 ${
                             status === "checked"
@@ -547,6 +563,49 @@ function ContentStudioInner() {
         </div>
       </div>
     </GeoShell>
+  );
+}
+
+function ArticleEditor({ article }: { article: GeoArticle }) {
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const current = article.revision ?? 1;
+  return (
+    <div className="space-y-2 text-xs leading-5">
+      <button type="button" className="font-medium text-[var(--accent)]" onClick={() => setEditing(!editing)}>
+        第 {current} 版 · {editing ? "取消编辑" : "修改标题和正文"}
+      </button>
+      {editing && (
+        <form className="space-y-2" onSubmit={async event => {
+          event.preventDefault();
+          const input = new FormData(event.currentTarget);
+          const title = String(input.get("title") || "").trim();
+          const content = String(input.get("content") || "").trim();
+          if (!title || !content) { setError("请填写标题和正文"); return; }
+          if (title === article.title && content === article.content) { setEditing(false); return; }
+          setSaving(true);
+          try {
+            await checkPlanBeforeEdit(article);
+            useGeoStore.getState().updateArticle(article.id, { title, content });
+          } catch (err) { setError((err as Error).message); }
+          finally { setSaving(false); }
+        }}>
+          <p>保存后生成新版本，需重新审校、登记发布页。旧版内容、链接与复测记录保留。</p>
+          <input name="title" aria-label="编辑标题" required className="w-full rounded border p-2" defaultValue={article.title} />
+          <textarea name="content" aria-label="编辑正文" required rows={12} className="w-full rounded border p-2" defaultValue={article.content} />
+          <button type="submit" className="fg-btn-primary px-3 py-1" disabled={saving}>保存为第 {current + 1} 版</button>
+          {error && <p role="alert" className="text-[var(--down)]">{error}</p>}
+        </form>
+      )}
+      {article.revisions?.map(r => (
+        <details key={r.revision}>
+          <summary className="cursor-pointer">第 {r.revision} 版 · {r.title} · {r.publishedUrl || "未发布"}</summary>
+          <p>{r.editorialChecks?.filter(c => c.status === "checked").length ?? 0} / 5 项已核对 · {new Date(r.updatedAt).toLocaleString()}</p>
+          <p className="max-h-56 overflow-auto whitespace-pre-wrap">{r.content}</p>
+        </details>
+      ))}
+    </div>
   );
 }
 

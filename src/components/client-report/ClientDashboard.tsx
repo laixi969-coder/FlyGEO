@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { reportPlatforms, type ClientReportIndex, type PublicSample, type ReportUpdate } from "@/lib/geo/clientReport";
+import { reportPlatforms, type ClientReportIndex, type PublicSample, type PublicRetest, type ReportUpdate } from "@/lib/geo/clientReport";
 import styles from "./ClientDashboard.module.css";
 
 import { SampleAnswer, dateLabel } from "./SampleAnswer";
@@ -18,7 +18,24 @@ function record(id: string, event: "open" | "evidence") {
   }).catch(() => {});
 }
 const pageSize = 10;
+function RetestEvidence({record:r,platform}:{record:PublicRetest;platform:string}) {
+  const samples=(list:PublicSample[])=>list.filter(s=>!platform||s.platform===platform);
+  const groups=[samples(r.before),samples(r.after)];
+  if (!groups[1].length) return null;
+  return <article><b>复测验收 · {r.title}</b>
+    <p>{dateLabel(r.date)} · {r.linked?"已关联同题行动":"未关联同题行动"} · 本轮整稿证据为{r.citation}
+      {r.page && <> · <a href={r.page} target="_blank" rel="noreferrer">打开发布页</a></>}</p>
+    <p className={styles.review}>{r.reason ? "仅作观察 · "+r.reason : "同条件可比。变化不能单独归因于发稿。"}</p>
+    <div className={styles.pair}>{groups.map((rows,i)=><div key={i}>
+      <strong>{i?"复测":"基线"} · {rows.length ? rows.length+" 份回答" : "暂无对应回答"}</strong>
+      {!!rows.length && <p>提及 {rows.filter(s=>s.mentioned).length}/{rows.length} · 明确推荐 {rows.filter(s=>s.recommendation==="明确推荐").length}/{rows.length}</p>}
+      {rows.map((s,j)=><SampleAnswer key={j} s={s}/>)}
+    </div>)}</div>
+  </article>;
+}
+
 function Evidence({ id, revision, question, platform, allowOriginals }: { id: string; revision: number; question: number; platform: string; allowOriginals: boolean }) {
+  const [retests,setRetests] = useState<PublicRetest[]>([]);
   const [rows, setRows] = useState<PublicSample[] | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -30,6 +47,7 @@ function Evidence({ id, revision, question, platform, allowOriginals }: { id: st
       .then(d => {
         if (!abort.signal.aborted) {
           setRows(d.samples);
+          setRetests(d.retests || []);
           if (allowOriginals && d.samples.some((s: PublicSample) => Boolean(s.answer))) record(id, "evidence");
         }
       })
@@ -41,6 +59,7 @@ function Evidence({ id, revision, question, platform, allowOriginals }: { id: st
   const visible = rows.map((sample, position) => ({sample, position})).filter(row => !platform || row.sample.platform === platform);
   const missing = reportPlatforms.filter(p => (!platform || platform === p.id) && !rows.some(s => s.platform === p.id));
   return <div className={styles.evidence}>
+    {retests.map((r,i)=><RetestEvidence key={i} record={r} platform={platform}/>)}
     {!!missing.length && <p className={styles.matchCount}>{missing.map(p => p.name).join("、")} · 暂无回答，未计入提及统计</p>}
     {visible.map(({sample,position}) => <SampleAnswer key={position} s={sample}
     snapshot={allowOriginals ? `/client-report/${id}/snapshot/${revision}/${question}/${position}` : undefined}/>)}</div>;
@@ -127,7 +146,7 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
     <section id="questions" className={styles.section}><h2>{core ? core + " · 长尾词与场景问法" : "关键词与场景问法"}</h2>
       <div className={styles.filters}><input aria-label="搜索关键词与问法" type="search" placeholder="搜索核心词、长尾词、原题…" value={query} onChange={e => filter("q",e.target.value)}/>
       <select aria-label="按核心词查看长尾词和问法" value={core} onChange={e => filter("core",e.target.value)}><option value="">全部核心词</option>{topics.map(([s]) => <option key={s}>{s}</option>)}</select>
-      <select aria-label="问法来源" value={origin} onChange={e => filter("origin",e.target.value)}><option value="">全部问法来源</option><option value="voice">有用户原话记录</option><option value="seed">依据原话拓展</option><option value="ai">全部 AI 拓展</option><option value="manual">人工录入</option><option value="import">词表导入</option><option value="template">模板生成</option><option value="unknown">历史未标注</option></select>
+      <select aria-label="问法来源" value={origin} onChange={e => filter("origin",e.target.value)}><option value="">全部问法来源</option><option value="quick-check">访客快检</option><option value="voice">有用户原话记录</option><option value="seed">依据原话拓展</option><option value="ai">全部 AI 拓展</option><option value="manual">人工录入</option><option value="import">词表导入</option><option value="template">模板生成</option><option value="unknown">历史未标注</option></select>
       <select aria-label="筛选平台" value={platform} onChange={e => choose(e.target.value)}><option value="">全部平台</option>{reportPlatforms.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}</select>
       <select aria-label="筛选实测状态" value={status} onChange={e => filter("status",e.target.value)}><option value="">全部状态</option><option value="sampled">已有实测</option><option value="hit">提及母品牌</option><option value="pending">仍有待测</option><option value="candidate">候选问法</option></select></div>
       <p className={styles.matchCount}>{filtered.length} 条问法{filtered.length > 0 && " · 第 " + page + " / " + Math.ceil(filtered.length/pageSize) + " 页"}</p>
@@ -135,7 +154,7 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
       {filtered.slice((page - 1) * pageSize, page * pageSize).map(q => {
         const bucket = q.platforms.filter(p => !platform || p.id === platform), measured = bucket.filter(p => p.samples);
         const latest = measured.reduce((d, p) => p.last > d ? p.last : d, "");
-        return <div className={styles.row} key={q.text}><button className={styles.question} aria-expanded={detail === q.text} onClick={() => setDetail(detail === q.text ? null : q.text)}><span><b>{q.core || "待补核心词"}</b><small>{q.longTail || "待补长尾词"}</small></span><span>{q.text}<small>{q.intent}{!q.enabled && " · 候选"}{Boolean(q.originalCount) && " · 有原话记录 " + q.originalCount + " 条"}{Boolean(q.seedCount) && " · 依据原话拓展，待验证"}</small></span>
+        return <div className={styles.row} key={q.text}><button className={styles.question} aria-expanded={detail === q.text} onClick={() => setDetail(detail === q.text ? null : q.text)}><span><b>{q.core || "待补核心词"}</b><small>{q.longTail || "待补长尾词"}</small></span><span>{q.text}<small>{q.kind && q.kind+" · "}{q.intent}{q.retestCount>0 && " · "+q.retestCount+" 篇复测验收"}{!q.enabled && " · 候选"}{Boolean(q.originalCount) && " · 有原话记录 " + q.originalCount + " 条"}{Boolean(q.seedCount) && " · 依据原话拓展，待验证"}</small></span>
           <span><b>{platform ? measured.length ? bucket[0].mentions + "/" + bucket[0].samples + " 份提及" : "待测" : measured.length + "/7 家有回答"}</b><small>{latest ? dateLabel(latest) : "尚无取样时间"}</small></span></button>
           {detail === q.text && <Evidence key={last.revision} id={id} revision={last.revision} question={q.index} platform={platform} allowOriginals={data.delivery?.originals !== false}/>}</div>;
       })}{!filtered.length && <p className={styles.empty}>没有匹配的问法，可更换关键词或筛选条件。</p>}</div>

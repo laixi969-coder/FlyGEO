@@ -25,7 +25,7 @@ export default function CompetitorsPage() {
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
   const currentPlan = pricingPlans.find((p) => p.id === currentPlanId) || pricingPlans[0];
   const identityPairLimit = currentPlan?.competitorIdentityPairs ?? 8;
-  const brandProbes = getBrandMeasurements(probes, brand?.id);
+  const brandProbes = useMemo(() => getBrandMeasurements(probes, brand?.id, brand), [probes, brand]);
 
   const [newComp, setNewComp] = useState("");
   const [mergeSource, setMergeSource] = useState("");
@@ -193,7 +193,7 @@ export default function CompetitorsPage() {
       avgRank:
         q.ranks.length > 0
           ? `#${(q.ranks.reduce((a, b) => a + b, 0) / q.ranks.length).toFixed(1)}`
-          : "未提及",
+          : q.hits ? "提及，无推荐位次" : "未提及",
       topComps: [...q.topComps].slice(0, 4),
     }));
   }, [brandProbes]);
@@ -210,11 +210,7 @@ export default function CompetitorsPage() {
         rate: Math.round((selfHits / total) * 100),
       },
       ...brand.competitors.map((c) => {
-        const lowerC = c.toLowerCase();
-        const hits = brandProbes.filter(
-          (p) =>
-            p.competitorsMentioned.includes(c) || p.answerText.toLowerCase().includes(lowerC)
-        ).length;
+        const hits = brandProbes.filter((p) => p.competitorsMentioned.includes(c)).length;
         return {
           name: c,
           isSelf: false,
@@ -626,12 +622,11 @@ export default function CompetitorsPage() {
                     </td>
                     <td className="px-4 py-3 text-[var(--ink-3)]">{p.engineName}</td>
                     <td className="px-4 py-3">
-                      <RankMark mentioned={p.mentioned} rank={p.rank} />
+                      <RankMark mentioned={p.mentioned} rank={p.rank} recommendation={p.recommendation} />
                     </td>
                     {brand.competitors.map((c) => (
                       <td key={c} className="px-4 py-3 text-[var(--ink-2)]">
-                        {p.competitorsMentioned.includes(c) ||
-                        p.answerText.toLowerCase().includes(c.toLowerCase()) ? (
+                        {p.competitorsMentioned.includes(c) ? (
                           <span className="inline-flex items-center gap-1.5">
                             <ScopeDot live color="var(--ink-3)" />
                             已出现

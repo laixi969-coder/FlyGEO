@@ -1,5 +1,9 @@
 "use client";
 
+import { completeRun } from "@/lib/geo/probeRuns";
+import { portablePrompt } from "@/lib/geo/quickCheck";
+
+import { hostedSamples } from "@/lib/geo/creditQuote";
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
@@ -14,15 +18,15 @@ import {
   Target,
 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
-import { DEMO_BRAND_ID, getBrandMeasurements, latestModelBatches } from "@/lib/geo/measurements";
+import { DEMO_BRAND_ID, getBrandMeasurements } from "@/lib/geo/measurements";
 import { isEngineConfigured, selectedProbeTargets } from "@/data/engines";
 import { useGeoStore } from "@/store/useGeoStore";
 import { EngineScope } from "@/components/charts/EngineScope";
-import { buildEntityMatcher } from "@/lib/geo/diagnostics";
+import { competitorCandidates } from "@/lib/geo/analyzeAnswer";
 import { AnswerText } from "@/components/probes/AnswerText";
 import { diagnoseQuestions } from "@/lib/geo/opportunities";
 import { checkpoints } from "@/lib/geo/verification";
-import { explicitRecommendation,questionProgress } from "@/lib/geo/questionProgress";
+import { questionProgress } from "@/lib/geo/questionProgress";
 import { RankMark } from "@/components/ui/ScopeMark";
 
 export default function GeoDashboardPage() {
@@ -46,7 +50,7 @@ export default function GeoDashboardPage() {
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
   const brandPrompts = prompts.filter((p) => p.brandId === brand?.id && p.enabled);
-  const brandProbes = getBrandMeasurements(probes, brand?.id);
+  const brandProbes = useMemo(() => getBrandMeasurements(probes, brand?.id, brand), [probes, brand]);
   const brandReps = reputations.filter((r) => r.brandId === brand?.id);
   const activeEngines = selectedProbeTargets(engines);
   const liveEngines = activeEngines.filter((e) => isEngineConfigured(e, envConfiguredIds));
@@ -109,20 +113,10 @@ export default function GeoDashboardPage() {
     };
   }, [brandProbes, brandReps]);
 
-  // Auto-discovered competitors mentioned by AI but not yet tracked
-  const untrackedCompetitors = useMemo(() => {
-    if (!brand) return [];
-    const tracked = new Set(brand.competitors.map((c) => c.toLowerCase()));
-    const discovered = new Set<string>();
-    for (const p of brandProbes) {
-      for (const c of p.competitorsMentioned) {
-        if (c.trim() && !tracked.has(c.trim().toLowerCase())) {
-          discovered.add(c.trim());
-        }
-      }
-    }
-    return [...discovered].slice(0, 5);
-  }, [brand, brandProbes]);
+  const untrackedCompetitors = useMemo(
+    () => brand ? competitorCandidates(brand, brandProbes) : [],
+    [brand, brandProbes],
+  );
 
   // Engine breakdown
   const engineStats = useMemo(() => {
@@ -152,25 +146,16 @@ export default function GeoDashboardPage() {
       .sort((a, b) => b.rate - a.rate);
   }, [brandProbes]);
 
-  // Exposure Gaps (unmentioned or rank > 2)
-  const exposureGaps = useMemo(() => {
-    const matcher = brand && buildEntityMatcher([brand.name, ...(brand.aliases || [])]);
-    return latestModelBatches(brandProbes)
-      .filter(p => !p.brandedPrompt && !p.productPrompt && !matcher?.test(p.promptText))
-      .filter(p => !p.mentioned || (p.rank !== null && p.rank >= 3))
-      .sort((a, b) => Number(a.mentioned) - Number(b.mentioned) || b.createdAt.localeCompare(a.createdAt))
-      .slice(0, 5);
-  }, [brandProbes, brand]);
-
   const natural = useMemo(
     () => (brand ? diagnoseQuestions(brand, prompts, brandProbes).filter((d) => d.natural) : []),
-    [brand, prompts, probes],
+    [brand, prompts, brandProbes],
   );
+  const exposureGaps = natural.flatMap(d => d.issues).slice(0, 5);
   const samples = natural.flatMap((d) => d.samples);
   const hits = samples.filter((s) => s.mentioned).length;
-  const recommended = samples.filter((s) => explicitRecommendation(s, brand)).length;
+  const recommended = samples.filter((s) => s.recommendation === "明确推荐").length;
   const priority =
-    exposureGaps.find((p) => samples.includes(p)) ??
+    exposureGaps[0]?.row ??
     samples.find((p) => !p.humanReview) ??
     samples[0] ??
     brandProbes[0];
@@ -188,6 +173,8 @@ export default function GeoDashboardPage() {
     if (needsConfig || !activeEngines.length) return router.push("/settings/api");
     if (brandPrompts.length === 0) return router.push("/probes");
 
+    const points = hostedSamples(liveEngines.slice(0, 5), Math.min(3, brandPrompts.length), 1) * useGeoStore.getState().creditCosts.probePerCall;
+    if (points && !window.confirm(`平台密钥预计预扣 ${points} 点，失败退回。自带密钥按服务商规则结算，不扣平台点数。确认实测？`)) return;
     setProbing(true);
     setProbeBanner(null);
     try {
@@ -196,18 +183,21 @@ export default function GeoDashboardPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           brand,
-          prompts: brandPrompts.slice(0, 3),
+          prompts: brandPrompts.slice(0, 3).map(portablePrompt),
           engines: (liveEngines.length ? liveEngines : activeEngines).slice(0, 5),
           mode: liveEngines.length ? "live" : "demo",
         }),
       });
       if (!res.ok) throw new Error(data.error || "探测请求失败");
-      if (Array.isArray(data.results) && data.results.length > 0) {
+      if (liveEngines.length) {
+        const done = completeRun(brand,brandPrompts.slice(0,3),liveEngines.slice(0,5),1,data);
+        await addProbeResults(done.results,done.run);
+      } else if (Array.isArray(data.results) && data.results.length > 0) {
         await addProbeResults(data.results);
       }
       if (Array.isArray(data.errors) && data.errors.length > 0) {
         setProbeBanner(
-          `完成本轮探测，其中 ${data.errors.length} 次引擎请求失败（已自动隔离，不影响提及率统计）：${data.errors[0].engineName} - ${data.errors[0].message}`
+          `本轮有 ${data.errors.length} 次请求失败，已从提及率中排除。可在监测页的实测记录中补测。`
         );
       }
     } catch (err) {
@@ -287,7 +277,7 @@ export default function GeoDashboardPage() {
           </blockquote>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0 text-sm leading-6 text-[var(--ink-2)]">
-              <p>{review?"自动判断":"已人工核验"} · {priority.humanReview?.verdict==="incorrect_info"?"信息有误":priority.humanReview?.verdict==="not_recommended"?"明确不推荐":explicitRecommendation(priority,brand)?"明确推荐":(priority.humanReview?priority.humanReview.verdict!=="absent":priority.mentioned)?"提及，未确认推荐":"未提及"}</p>
+              <p>{review?"自动判断":"已人工核验"} · {priority.recommendation === "提及" ? "提及，未确认推荐" : priority.recommendation}</p>
               <p className="break-words">{progress.status}</p>
             </div>
             <div className="flex flex-wrap items-center gap-4 text-sm">
@@ -299,7 +289,7 @@ export default function GeoDashboardPage() {
             {[["未点名提及",hits],["明确推荐",recommended]].map(([label,n])=><div key={label}>{label}<strong className="mt-1 block text-xl text-[var(--ink-1)]">{samples.length?n+" / "+samples.length:"待测"}</strong></div>)}
             <Link href={due.length?"/effect#article-"+encodeURIComponent(due[0].id):"/effect"}>到期复测 ↗<strong className="mt-1 block text-xl text-[var(--accent)]">{due.length} 篇</strong></Link>
           </div>
-          <p className="text-xs leading-relaxed text-[var(--ink-3)]">前两项只统计启用的未点名问法，排除产品归属题。每个模型和问题取最新一批。提及按名称匹配，推荐优先采用人工核验，其余按原话识别。</p>
+          <p className="text-xs leading-relaxed text-[var(--ink-3)]">前两项只统计启用的未点名问法，排除产品归属题。每个模型和问题取最新一批。提及和推荐优先采用人工核验，其余按原话识别。</p>
         </section>}
 
         {untrackedCompetitors.length > 0 && (
@@ -308,26 +298,23 @@ export default function GeoDashboardPage() {
               <span className="font-semibold">
                 AI 回答里新发现 {untrackedCompetitors.length} 个待确认的名称：
               </span>
-              {untrackedCompetitors.map((c) => (
-                <span
-                  key={c}
-                  className="rounded-md bg-[var(--bg)] px-2 py-0.5 font-medium text-[var(--accent)]"
-                >
-                  {c}
+              {untrackedCompetitors.map(({name, row}) => (
+                <span key={name} className="inline-flex flex-wrap items-center gap-2 rounded-lg bg-[var(--bg)] px-2 py-1">
+                  <Link href={"/probes#answer-" + encodeURIComponent(row.id)} className="text-[var(--accent)]">
+                    {name} · 原话 ↗
+                  </Link>
+                  <button
+                    type="button"
+                    aria-label={"确认追踪 " + name}
+                    onClick={() => updateBrand(brand.id, { competitors: [...brand.competitors, name] })}
+                    className="fg-btn-secondary px-2 py-1"
+                  >
+                    + 追踪
+                  </button>
                 </span>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() =>
-                updateBrand(brand.id, {
-                  competitors: [...new Set([...brand.competitors, ...untrackedCompetitors])],
-                })
-              }
-              className="fg-btn-secondary h-7 px-3 text-[11.5px] font-medium"
-            >
-              一键加入竞品追踪
-            </button>
+            <p className="text-[var(--ink-3)]">逐个核对后加入，历史回答将按当前名单重算。</p>
           </div>
         )}
 
@@ -581,7 +568,7 @@ export default function GeoDashboardPage() {
                           </span>
                           <span className="flex shrink-0 items-baseline gap-3 font-mono tabular-nums">
                             <span className="text-xs text-[var(--ink-3)]">
-                              均位 #{eng.avgRank}
+                              {eng.avgRankNum === null ? "无推荐位次" : "均位 #" + eng.avgRank}
                             </span>
                             <span className="w-11 text-right font-semibold text-[var(--ink-1)]">
                               {eng.rate}%
@@ -611,7 +598,7 @@ export default function GeoDashboardPage() {
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-semibold text-[var(--ink-1)]">近期曝光缺口</h2>
-                <p className="mt-1 text-[13.5px] text-[var(--ink-3)]">自然提问中未提及或排名靠后的回答</p>
+                <p className="mt-1 text-[13.5px] text-[var(--ink-3)]">自然提问中需要核对的回答，按处理优先级排列</p>
               </div>
             </div>
 
@@ -621,28 +608,28 @@ export default function GeoDashboardPage() {
                   {brandProbes.length ? "当前暂无明显曝光缺口" : "等待首轮实测后分析曝光缺口。"}
                 </div>
               ) : (
-                exposureGaps.map((gap) => (
+                exposureGaps.map(({row: gap, reason}) => (
                   <div key={gap.id} className="py-3.5 first:pt-0 last:pb-0">
                     <div className="flex items-start justify-between gap-2.5">
                       <p className="line-clamp-2 text-sm leading-6 text-[var(--ink-1)]">
                         {gap.promptText}
                       </p>
-                      <RankMark mentioned={gap.mentioned} rank={gap.rank} className="shrink-0" />
+                      <RankMark mentioned={gap.mentioned} rank={gap.rank} recommendation={gap.recommendation} className="shrink-0" />
                     </div>
                     <div className="mt-2 flex items-center justify-between gap-3 text-xs leading-5 text-[var(--ink-3)]">
                       <span className="min-w-0 truncate">
-                        {gap.engineName}
+                        {gap.engineName} · {reason}
                         {gap.competitorsMentioned.length > 0
                           ? ` · 同时提到 ${gap.competitorsMentioned.slice(0, 2).join("、")}`
                           : ""}
                       </span>
                       <button
                         onClick={() =>
-                          router.push(`/content?prompt=${encodeURIComponent(gap.promptText)}`)
+                          router.push(`/probes#answer-${encodeURIComponent(gap.id)}`)
                         }
                         className="min-h-11 shrink-0 whitespace-nowrap text-sm font-medium text-[var(--accent)] hover:underline"
                       >
-                        生成优化稿件
+                        查看原话
                       </button>
                     </div>
                   </div>
@@ -699,7 +686,7 @@ export default function GeoDashboardPage() {
                       </td>
                       <td className="px-4 py-3.5 text-[var(--ink-2)]">{p.engineName}</td>
                       <td className="px-4 py-3.5">
-                        <RankMark mentioned={p.mentioned} rank={p.rank} />
+                        <RankMark mentioned={p.mentioned} rank={p.rank} recommendation={p.recommendation} />
                       </td>
                       <td className="px-4 py-3.5">
                         <span

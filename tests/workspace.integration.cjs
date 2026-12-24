@@ -105,6 +105,32 @@ test("workspace authentication, report ownership and public tracking survive pro
   assert.notEqual(fixed.id,report.id);
   const raw=id=>request("/api/client-reports/"+id+"/evidence?revision=1&question=0");
   assert.equal((await (await raw(fixed.id)).json()).samples[0].answer,"");
+  const checked = { ...question.samples[0], answer:"验收原文", recommendation:"信息有误", mentioned:true,
+    providerLinks:["https://news.example/edition"], review:{verdict:"incorrect_info", note:"内部备注"} };
+  const pair = { title:"验收稿标题", page:"https://news.example/edition", date:"2026-10-03T00:00:00Z",
+    linked:true, reason:"", citation:"同页引用", before:question.samples, after:[{...checked,date:"2026-10-02T00:00:00Z"}] };
+  const withEvidence = { ...fixedBody, data:{...payload.data, questions:[{
+    ...question, samples:[{...checked,channel:"unknown",providerLinks:[]}], retests:[pair],
+  }]} };
+  const restricted = await create(withEvidence);
+  const safe = await (await raw(restricted.id)).json();
+  assert.equal(safe.samples[0].channel, "unknown");
+  assert.equal(safe.samples[0].review.verdict, "incorrect_info");
+  assert.deepEqual(safe.retests, []);
+  assert.doesNotMatch(JSON.stringify(safe), /验收原文|验收稿标题|内部备注|news.example/);
+  const summary = await create({...withEvidence, retests:true});
+  const masked = await (await raw(summary.id)).json();
+  assert.equal(masked.retests[0].after[0].recommendation, "信息有误");
+  assert.doesNotMatch(JSON.stringify(masked), /验收原文|内部备注|news.example/);
+  const detailed = await create({...withEvidence, retests:true, originals:true});
+  const detail = await (await raw(detailed.id)).json();
+  assert.equal(detail.retests[0].after[0].answer, "验收原文");
+  assert.equal(detail.retests[0].page, pair.page);
+  assert.doesNotMatch(JSON.stringify(detail), /内部备注/);
+  const mismatched = {...pair,after:[{...checked,model:"different"}]};
+  const invalidPair = await post(manage, {...fixedBody, retests:true,
+    data:{...payload.data, questions:[{...question,retests:[mismatched]}]}}, {...auth,cookie});
+  assert.equal(invalidPair.status, 400);
   const open=await post(manage+"/activity",{id:fixed.id,event:"open"},{cookie});
   assert.equal(open.status,204);
   const outsider=await post(manage+"/activity",{id:fixed.id,event:"open"});
@@ -117,10 +143,34 @@ test("workspace authentication, report ownership and public tracking survive pro
   const lookup=async()=> (await (await request(manage+"?brand=acme",{headers:{...auth,cookie}})).json());
   assert.equal((await lookup()).links.find(l=>l.id===fixed.id).opens,2);
   assert.equal((await lookup()).report.revision,2);
+  const issue = {action:"deliver", brand:"acme", id:fixed.id, revision:fixed.revision};
+  const sign = {...issue, action:"accept", reference:"REF-private-123"};
+  const register = (body, owner=cookie) => post(manage,body,{...auth,cookie:owner});
+  const receipt = async () => (await lookup()).links.find(l=>l.id===fixed.id).receipt;
+  assert.equal(await receipt(),undefined); // Opening a report is not acceptance.
+  assert.equal((await register(issue,secondCookie)).status,403);
+  assert.equal((await register({...issue,id:report.id,revision:2})).status,409);
+  assert.equal((await register({...issue,revision:2})).status,409);
+  assert.equal((await register(sign)).status,409);
+  assert.equal((await register(issue)).status,200);
+  const delivered = await receipt();
+  assert.ok(delivered.delivered && !delivered.accepted);
+  assert.equal((await register({...sign,reference:""})).status,400);
+  assert.equal((await register(sign)).status,200);
+  const accepted = await receipt();
+  assert.equal(accepted.reference,sign.reference);
+  assert.ok(accepted.accepted >= delivered.delivered);
+  assert.equal((await register(issue)).status,200);
+  assert.equal((await register(sign)).status,200);
+  assert.equal((await register({...sign,reference:"another"})).status,409);
+  assert.deepEqual(await receipt(),accepted);
+  assert.doesNotMatch(await (await raw(fixed.id)).text(),/REF-private-123/);
+  assert.doesNotMatch(await (await request("/client-report/"+fixed.id)).text(),/REF-private-123/);
   const shared=await create({...fixedBody,originals:true});
   assert.equal((await (await raw(shared.id)).json()).samples[0].answer,"合成回答");
   const revoke=id=>post(manage,{action:"revoke",brand:"acme",id},{...auth,cookie});
   assert.equal((await revoke(shared.id)).status,200);
+  assert.equal((await register({...issue,id:shared.id})).status,409);
   assert.equal((await raw(shared.id)).status,404);
   assert.equal((await request("/client-report/"+shared.id+"/snapshot/1/0/0")).status,404);
   assert.equal((await request("/client-report/"+shared.id)).status,404);

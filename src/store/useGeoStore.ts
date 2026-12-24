@@ -1,6 +1,11 @@
 "use client";
 
-import { confirmedCitation, pageKey } from "@/lib/geo/verification";
+import { baselineFor, confirmedCitation, pageKey, reconcileAction, verifyArticle } from "@/lib/geo/verification";
+import { effectiveProbe } from "@/lib/geo/analyzeAnswer";
+import { reviewDraft } from "@/lib/geo/publication";
+import { validProbeRun, type ProbeRun } from "@/lib/geo/probeRuns";
+import { portablePrompt } from "@/lib/geo/quickCheck";
+import { classifyQuestion } from "@/lib/geo/diagnostics";
 import { productFetch } from "@/lib/business/client";
 import type { UsageRates, UsageRate } from "@/lib/geo/apiUsage";
 
@@ -532,6 +537,7 @@ interface ModelCatalog {
 const modelRequests = new Map<string, { controller: AbortController; promise: Promise<void> }>();
 
 export interface GeoState {
+  cloudRevisions: Record<string,number>;
   uiTheme: UiTheme;
   sidebarCollapsed: boolean;
   llmModalOpen: boolean;
@@ -547,6 +553,7 @@ export interface GeoState {
   prompts: MonitorPrompt[];
   questionSources: UserQuestionSource[];
   captureQuestionSources: (brandId: string, input: SourceInput[]) => number;
+  probeRuns: ProbeRun[];
   probes: ProbeResult[];
   reputations: ReputationItem[];
   articles: GeoArticle[];
@@ -642,8 +649,6 @@ export interface GeoState {
   incrementInstantReportUsed: () => void;
   resetInstantReportUsed: () => void;
 
-  addAiReferralEvent: (ev: Omit<AiReferralEvent, "id" | "createdAt"> & { id?: string; createdAt?: string }) => void;
-  mergeAiReferralEvents: (events: AiReferralEvent[]) => void;
 
   saveReputationCommentRound: (reputationId: string, round: ReputationCommentRound) => void;
 
@@ -685,10 +690,11 @@ export interface GeoState {
     brandId: string,
     items: Array<Pick<MonitorPrompt, "text" | "intent" | "tier" | "heatScore" | "coreKeyword" | "longTailKeyword" | "origin" | "originalSources" | "expansionSources"> & { enabled?: boolean; updateIntent?: boolean; updateTier?: boolean }>
   ) => void;
+  setQuestionKind: (id: string, kind?: MonitorPrompt["questionKind"]) => void;
   togglePrompt: (id: string) => void;
   deletePrompt: (id: string) => void;
 
-  addProbeResults: (results: ProbeResult[]) => Promise<void>;
+  addProbeResults: (results: ProbeResult[], run?: ProbeRun) => Promise<void>;
   reviewProbeAnswer: (probeId: string, review: HumanAnswerReview) => void;
   clearBrandProbes: (brandId: string) => void;
 
@@ -702,7 +708,6 @@ export interface GeoState {
   deleteArticle: (id: string) => void;
 
   addActionItem: (item: Omit<ActionItem, "id" | "createdAt">) => ActionItem;
-  updateActionItem: (id: string, patch: Partial<ActionItem>) => void;
   deleteActionItem: (id: string) => void;
 
   saveSiteAudit: (brandId: string, report: SiteAuditReport) => void;
@@ -733,6 +738,7 @@ function previewState<T extends { probes: ProbeResult[] }>({state,version}: Stor
   ];
   const safe = Object.fromEntries(keys.filter(key => Object.hasOwn(state, key)).map(key => [key, raw[key as keyof GeoState]]));
   safe.brands = raw.brands?.map(portableBrand);
+  if (raw.prompts) safe.prompts = raw.prompts.map(portablePrompt);
   return { version, state: safe as T };
 }
 
@@ -767,6 +773,8 @@ export const useGeoStore = create<GeoState>()(
         return fresh.length;
       },
       probes: DEMO_PROBES,
+      probeRuns: [],
+      cloudRevisions: {},
       reputations: DEMO_REPUTATION,
       articles: DEMO_ARTICLES,
       actionItems: DEMO_ACTIONS,
@@ -947,6 +955,10 @@ export const useGeoStore = create<GeoState>()(
         })),
 
       addMediaOrder: (order) => {
+        const previous = get().mediaOrders.find(o => o.brandId === order.brandId &&
+          ((order.submissionKey && o.submissionKey === order.submissionKey) ||
+           (order.externalOrderId && o.gatewayId === order.gatewayId && o.externalOrderId === order.externalOrderId)));
+        if (previous) return previous;
         const created: MediaOrder = {
           ...order,
           id: uid("mord"),
@@ -1265,34 +1277,6 @@ export const useGeoStore = create<GeoState>()(
 
       resetInstantReportUsed: () => set({ instantReportUsedCount: 0 }),
 
-      addAiReferralEvent: (ev) =>
-        set((s) => {
-          const id = ev.id || uid("ref");
-          if (s.aiReferralEvents.some((x) => x.id === id)) return {};
-          const created: AiReferralEvent = {
-            id,
-            brandId: ev.brandId,
-            sourceEngine: ev.sourceEngine,
-            referrerDomain: ev.referrerDomain,
-            landingPath: ev.landingPath,
-            visitorHash: ev.visitorHash,
-            createdAt: ev.createdAt || new Date().toISOString(),
-          };
-          return { aiReferralEvents: [created, ...s.aiReferralEvents].slice(0, 500) };
-        }),
-
-      mergeAiReferralEvents: (events) =>
-        set((s) => {
-          if (!Array.isArray(events) || events.length === 0) return {};
-          const existing = new Set(s.aiReferralEvents.map((e) => e.id));
-          const incoming = events.filter((e) => e && e.id && !existing.has(e.id));
-          if (incoming.length === 0) return {};
-          const combined = [...incoming, ...s.aiReferralEvents]
-            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-            .slice(0, 500);
-          return { aiReferralEvents: combined };
-        }),
-
       saveReputationCommentRound: (reputationId, round) =>
         set((s) => ({
           reputationCommentRounds: {
@@ -1479,6 +1463,7 @@ export const useGeoStore = create<GeoState>()(
             keywordAssets: s.keywordAssets.filter((a) => a.brandId !== id),
             keywordImportBatches: s.keywordImportBatches.filter((b) => b.brandId !== id),
             probes: s.probes.filter((p) => p.brandId !== id),
+            probeRuns: s.probeRuns.filter(p=>p.brandId!==id),
             reputations: s.reputations.filter((r) => r.brandId !== id),
             articles: s.articles.filter((a) => a.brandId !== id),
             actionItems: s.actionItems.filter((a) => a.brandId !== id),
@@ -1487,6 +1472,14 @@ export const useGeoStore = create<GeoState>()(
         }),
 
       addPrompt: (brandId, text, intent, tier = "中部", heatScore = 60) => {
+        const key = questionKey(text);
+        const existing = get().prompts.find(p => p.brandId === brandId && questionKey(p.text) === key);
+        if (existing) {
+          if (existing.enabled) return existing;
+          const enabled = { ...existing, enabled: true };
+          set(s => ({ prompts: s.prompts.map(p => p === existing ? enabled : p) }));
+          return enabled;
+        }
         const item: MonitorPrompt = {
           id: uid("pmt"),
           brandId,
@@ -1539,6 +1532,20 @@ export const useGeoStore = create<GeoState>()(
         });
       },
 
+      setQuestionKind: (id, kind) =>
+        set((s) => {
+          const current = s.prompts.find((p) => p.id === id);
+          const brand = s.brands.find((b) => b.id === current?.brandId);
+          if (!current || !brand) return s;
+          const prompt = { ...current, questionKind: kind };
+          const flags = classifyQuestion(brand, prompt);
+          return {
+            prompts: s.prompts.map((p) => p.id === id ? prompt : p),
+            probes: s.probes.map((p) => p.brandId === brand.id && questionKey(p.promptText) === questionKey(prompt.text)
+              ? { ...p, ...flags } : p),
+          };
+        }),
+
       togglePrompt: (id) =>
         set((s) => ({
           prompts: s.prompts.map((p) => (p.id === id ? { ...p, enabled: !p.enabled } : p)),
@@ -1547,18 +1554,48 @@ export const useGeoStore = create<GeoState>()(
       deletePrompt: (id) =>
         set((s) => ({ prompts: s.prompts.filter((p) => p.id !== id) })),
 
-      addProbeResults: async (results) => {
-        set((s) => ({ probes: mergeSamples(s.probes, results) }));
+      addProbeResults: async (results, run) => {
+        set((s) => {
+          const previous = run && s.probeRuns.find(p=>p.id===run.id && p.brandId===run.brandId);
+          if (previous && previous.attempts.length >= run!.attempts.length) return s;
+          return {
+            probes: mergeSamples(s.probes, results),
+            probeRuns: run ? [run,...s.probeRuns.filter(p=>p.id!==run.id || p.brandId!==run.brandId)] : s.probeRuns
+          };
+        });
         await savedLocally();
       },
 
       reviewProbeAnswer: (probeId, review) =>
-        set((s) => ({
-          probes: s.probes.map((p) => (p.id === probeId ? { ...p, humanReview: review } : p)),
-        })),
+        set((s) => {
+          const original = s.probes.find(p => p.id === probeId);
+          if (!original) return s;
+          const brand = s.brands.find(b => b.id === original.brandId);
+          const probes = s.probes.map(p => p === original ? { ...p, humanReview: review } : p);
+          const matching = probes.filter(p => p.brandId === original.brandId && p.promptText === original.promptText)
+            .map(p => brand ? effectiveProbe(p, brand) : p);
+          const articles = s.articles.map(a => {
+            if (a.brandId !== original.brandId || a.targetPrompt !== original.promptText) return a;
+            const revise = (v: ArticleVerification) => {
+              const e = v.evidence;
+              if (!e || !original.roundId || (original.roundId !== e.afterRound && original.roundId !== e.beforeRound)) return v;
+              const rows = matching.filter(p => p.roundId === e.afterRound && e.samples.some(sample => sample.probeId === p.id));
+              if (rows.length !== e.samples.length || !rows.length || e.targetUrl !== (a.publishedUrl || "") ||
+                (e.recordedAt && e.recordedAt !== a.linkRecordedAt)) return v;
+              const result = verifyArticle({...a, baselineRoundId: e.beforeRound ?? ""}, matching, rows, e.failed);
+              return { ...result, verifiedAt: v.verifiedAt };
+            };
+            return { ...a, verification: a.verification && revise(a.verification),
+              verificationHistory: a.verificationHistory?.map(revise) };
+          });
+          let actionItems = s.actionItems;
+          for (const a of articles) if (a.brandId === original.brandId && a.targetPrompt === original.promptText)
+            actionItems = reconcileAction(actionItems, articles, a);
+          return { probes, articles, actionItems };
+        }),
 
       clearBrandProbes: (brandId) =>
-        set((s) => ({ probes: s.probes.filter((p) => p.brandId !== brandId) })),
+        set((s) => ({ probes: s.probes.filter((p) => p.brandId !== brandId), probeRuns:s.probeRuns.filter(p=>p.brandId!==brandId) })),
 
       exportWorkspaceBackup: () => {
         const s = get();
@@ -1569,11 +1606,12 @@ export const useGeoStore = create<GeoState>()(
             exportedAt: new Date().toISOString(),
             activeBrandId: s.activeBrandId,
             brands: s.brands.map(portableBrand),
-            prompts: s.prompts,
+            prompts: s.prompts.map(portablePrompt),
             questionSources: s.questionSources,
             keywordAssets: s.keywordAssets,
             keywordImportBatches: s.keywordImportBatches,
             probes: s.probes,
+            probeRuns: s.probeRuns,
             reputations: s.reputations,
             articles: s.articles,
             actionItems: s.actionItems,
@@ -1623,6 +1661,7 @@ export const useGeoStore = create<GeoState>()(
             [
               "prompts",
               "questionSources",
+              "probeRuns",
               "probes",
               "articles",
               "actionItems",
@@ -1631,6 +1670,7 @@ export const useGeoStore = create<GeoState>()(
               "keywordImportBatches",
               "customSkills",
             ].some((k) => parsed[k] !== undefined && !Array.isArray(parsed[k])) ||
+            parsed.probeRuns?.some((r: ProbeRun) => !validProbeRun(r) || !ids.has(r.brandId)) ||
             parsed.probes?.some(
               (p: ProbeResult) =>
                 !p ||
@@ -1664,6 +1704,7 @@ export const useGeoStore = create<GeoState>()(
 
           set((s) => ({
             activeBrandId: resolvedActiveId,
+            cloudRevisions: {},
             brands: validBrands.map((b) => ({
               ...b,
               alertWebhook: s.brands.find((prev) => prev.id === b.id)?.alertWebhook,
@@ -1673,7 +1714,10 @@ export const useGeoStore = create<GeoState>()(
                 .filter((b) => Object.hasOwn(s.brandOwners, b.id))
                 .map((b) => [b.id, s.brandOwners[b.id]]),
             ),
-            prompts: Array.isArray(parsed.prompts) ? parsed.prompts : s.prompts,
+            prompts: Array.isArray(parsed.prompts) ? parsed.prompts.map((p: MonitorPrompt) => {
+              const local = s.prompts.find(q => q.brandId === p.brandId && q.id === p.id && q.text === p.text);
+              return { ...portablePrompt(p), quickCheck: local?.quickCheck };
+            }) : s.prompts,
             questionSources: (Array.isArray(parsed.questionSources)
               ? parsed.questionSources
               : s.questionSources
@@ -1691,6 +1735,7 @@ export const useGeoStore = create<GeoState>()(
             keywordImportBatches: Array.isArray(parsed.keywordImportBatches)
               ? parsed.keywordImportBatches
               : s.keywordImportBatches,
+            probeRuns: parsed.probeRuns ?? [],
             probes: Array.isArray(parsed.probes)
               ? mergeSamples([], parsed.probes.map(restoreProbeLinks))
               : s.probes,
@@ -1719,16 +1764,15 @@ export const useGeoStore = create<GeoState>()(
         const now = new Date().toISOString();
         const created: GeoArticle = {
           ...article,
+          revision: 1,
           id: uid("art"),
           createdAt: now,
           updatedAt: now,
         };
-        set((s) => ({
-          articles: [created, ...s.articles],
-          actionItems: s.actionItems.map(item =>
-            item.id === created.actionId && item.brandId === created.brandId && item.status === "todo"
-              ? { ...item, status: "writing" } : item)
-        }));
+        set((s) => {
+          const articles = [created, ...s.articles];
+          return { articles, actionItems: reconcileAction(s.actionItems, articles, created) };
+        });
         return created;
       },
 
@@ -1738,44 +1782,58 @@ export const useGeoStore = create<GeoState>()(
           if (!old) return s;
           const now = new Date().toISOString();
           const article = { ...old, ...patch, updatedAt: now };
-          if (patch.content !== undefined && patch.content !== old.content) article.editorialChecks = [];
-          if (patch.publishedUrl !== undefined) {
-            if (patch.publishedUrl && !pageKey(patch.publishedUrl)) return s;
-            if (old.publishedUrl !== patch.publishedUrl) {
+          const edited = article.title !== old.title || article.content !== old.content;
+          if (edited) {
+            if (!article.title.trim() || !article.content.trim()) return s;
+            const brand = s.brands.find(b => b.id === old.brandId);
+            if (brand) Object.assign(article, reviewDraft(article.title, article.content, brand));
+            const { title, content, editorialChecks, publishedUrl, linkRecordedAt, updatedAt } = old;
+            article.revisions = [...(old.revisions ?? []), {
+              title, content, editorialChecks, publishedUrl, linkRecordedAt, updatedAt, revision: old.revision ?? 1
+            }];
+            article.revision = (old.revision ?? 1) + 1;
+            article.editorialChecks = [];
+            article.schemaJsonLd = undefined;
+            article.publishedUrl = undefined;
+          } else if (patch.editorialChecks) article.revision = old.revision ?? 1;
+          if (edited || patch.publishedUrl !== undefined) {
+            if (article.publishedUrl && !pageKey(article.publishedUrl)) return s;
+            if (edited || old.publishedUrl !== article.publishedUrl || !old.linkRecordedAt) {
               if (old.verification) article.verificationHistory = [...(old.verificationHistory ?? []), old.verification];
               article.verification = undefined;
-              article.status = patch.publishedUrl ? "published" : "draft";
-            }
-            article.linkRecordedAt = patch.publishedUrl
-              ? (patch.publishedUrl === old.publishedUrl && old.linkRecordedAt) || now : undefined;
+              article.status = article.publishedUrl ? "published" : "draft";
+              article.linkRecordedAt = article.publishedUrl ? now : undefined;
+              article.baselineRoundId = undefined;
+              if (article.publishedUrl) article.baselineRoundId = baselineFor(article, s.probes)?.roundId ?? "";
+            } else article.status = old.status;
           }
-          return {
-            articles: s.articles.map(a => a.id === id ? article : a),
-            actionItems: article.publishedUrl ? s.actionItems.map(item =>
-              item.brandId === article.brandId && item.id === article.actionId && item.status !== "verified"
-                ? { ...item, status: "published" } : item) : s.actionItems,
-          };
+          const articles = s.articles.map(a => a.id === id ? article : a);
+          return { articles, actionItems: reconcileAction(s.actionItems, articles, article) };
         }),
 
       recordArticleVerification: (id, verification) =>
         set((s) => {
           const old = s.articles.find(a => a.id === id);
-          if (!old || verification.evidence?.targetUrl !== (old.publishedUrl || "")) return s;
+          const e = verification.evidence;
+          if (!old || !e || e.targetUrl !== (old.publishedUrl || "") ||
+            (e.recordedAt && e.recordedAt !== old.linkRecordedAt) ||
+            (e.revision && e.revision !== (old.revision ?? 1)) ||
+            (e.afterRound && [old.verification, ...(old.verificationHistory ?? [])].some(v => v?.evidence?.afterRound === e.afterRound))) return s;
           const article = { ...old, verification, updatedAt: new Date().toISOString() };
           if (old.verification) article.verificationHistory = [...(old.verificationHistory ?? []), old.verification];
-          const cited = confirmedCitation(article);
-          if (cited) article.status = "indexed";
+          if (confirmedCitation(article)) article.status = "indexed";
           else if (old.status === "indexed" && old.verification?.evidence) article.status = old.publishedUrl ? "published" : "draft";
-          return {
-            articles: s.articles.map(a => a.id === id ? article : a),
-            actionItems: cited ? s.actionItems.map(item =>
-              item.id === article.actionId && item.brandId === article.brandId ? { ...item, status: "verified" } : item)
-              : s.actionItems,
-          };
+          const articles = s.articles.map(a => a.id === id ? article : a);
+          return { articles, actionItems: reconcileAction(s.actionItems, articles, article) };
         }),
 
       deleteArticle: (id) =>
-        set((s) => ({ articles: s.articles.filter((a) => a.id !== id) })),
+        set((s) => {
+          const old = s.articles.find(a => a.id === id);
+          if (!old) return s;
+          const articles = s.articles.filter(a => a.id !== id);
+          return { articles, actionItems: reconcileAction(s.actionItems, articles, old) };
+        }),
 
       addActionItem: (item) => {
         const created: ActionItem = {
@@ -1786,11 +1844,6 @@ export const useGeoStore = create<GeoState>()(
         set((s) => ({ actionItems: [created, ...s.actionItems] }));
         return created;
       },
-
-      updateActionItem: (id, patch) =>
-        set((s) => ({
-          actionItems: s.actionItems.map((a) => (a.id === id ? { ...a, ...patch } : a)),
-        })),
 
       deleteActionItem: (id) =>
         set((s) => ({ actionItems: s.actionItems.filter((a) => a.id !== id) })),
@@ -1976,6 +2029,8 @@ export const useGeoStore = create<GeoState>()(
         brands: state.brands,
         prompts: state.prompts,
         questionSources: state.questionSources,
+        probeRuns: state.probeRuns,
+        cloudRevisions: state.cloudRevisions,
         probes: state.probes,
         reputations: state.reputations,
         articles: state.articles,

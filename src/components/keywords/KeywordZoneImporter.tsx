@@ -104,6 +104,7 @@ export function KeywordZoneImporter({
     engines,
     envConfiguredIds,
     primaryEngineId,
+    creditCosts,
     integrations,
     setLlmModalOpen,
     addKeywordAssetsBatch,
@@ -732,7 +733,7 @@ export function KeywordZoneImporter({
                 </div>
               </div>
               <p className="text-[11px] text-[var(--ink-3)]">
-                直接对接官方 apis.5118.com；如无 5118 API 套餐，也可在 5118 网页端导出 .xlsx/.csv 后切换到左侧「导入文档 / 表格」无损分解。
+                {has5118Key ? "自带密钥不扣平台点数，费用按 5118 规则结算。" : `使用平台密钥每次预扣 ${creditCosts.keywordLiveScan} 点，失败退回。`} 如无 5118 API 套餐，也可在 5118 网页端导出 .xlsx/.csv 后切换到左侧「导入文档 / 表格」无损分解。
               </p>
             </div>
           )}

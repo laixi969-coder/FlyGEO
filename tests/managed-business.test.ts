@@ -10,7 +10,7 @@ import { CURATED_MEDIA_CHANNELS } from "../src/data/mediaChannels";
 import { DEFAULT_PRICING_PLANS } from "../src/data/pricing";
 import { BusinessError, changePassword, login, logout, storeCustomer, writeSetting } from "../src/lib/business/database";
 import { customerPlan, instantReportsUsed, withReportAllowance } from "../src/lib/business/entitlements";
-import { jsonPost, local } from "./fixtures";
+import { jsonPost, local, reviewedArticle } from "./fixtures";
 
 const dataDir = mkdtempSync(join(tmpdir(), "flygeo-managed-"));
 process.env.FLYGEO_BUSINESS_DB = join(dataDir, "business.sqlite");
@@ -41,7 +41,7 @@ test("managed orders use the current server catalog and require confirmation whe
   assert.equal(gateway.endpointUrl, "");
   assert.equal(gateway.apiKey, undefined);
   const submit = (order: object) => publish(jsonPost("/api/geo/publish-media",
-    { gateway, channelId: channel.id, title: "测试稿", content: "稿件正文", ...order }, { cookie }));
+    { ...reviewedArticle, gateway, channelId: channel.id, title: "测试稿", content: "稿件正文", ...order }, { cookie }));
   const undici: typeof import("undici") = require("undici");
   const orders: Array<{ channelName: string; platform: string; priceYuan: number }> = [];
   let upstreamStatus = 200;
@@ -53,6 +53,8 @@ test("managed orders use the current server catalog and require confirmation whe
       : new undici.Response("private provider diagnostic", { status: upstreamStatus });
   });
 
+  assert.equal((await submit({ editorialChecks: [] })).status, 422);
+  assert.equal((await submit({ articleRevision: 2 })).status, 422);
   assert.equal((await submit({ priceYuan: 100 })).status, 409);
   assert.equal((await submit({ channelId: "retired-channel" })).status, 409);
   assert.equal((await submit({ testOnly: true })).status, 403);

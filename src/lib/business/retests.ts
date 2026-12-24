@@ -11,6 +11,7 @@ import type {
   RetestTarget,
   RetestResult,
 } from "@/lib/geo/retests";
+import { preflight } from "@/lib/geo/retests";
 import type { StrategySignal } from "@/lib/geo/strategy";
 import { atomic, BusinessError, db, digest } from "./database";
 import { customerPlan, personalKeysOnly } from "./entitlements";
@@ -103,6 +104,9 @@ function snapshot(input: RetestSnapshot, owner: string, now: number): RetestSnap
   );
   check(days.length, "没有可执行的节点");
   check(input.tier === undefined || ["头部", "中部", "长尾", "品牌词"].includes(input.tier));
+  check(input.questionKind === undefined || ["brand", "product", "natural"].includes(input.questionKind));
+  check(a.revision === undefined || (Number.isSafeInteger(a.revision) && a.revision > 0));
+  check(a.baselineRoundId === undefined || typeof a.baselineRoundId === "string" && a.baselineRoundId.length <= 180);
   check(Array.isArray(input.baseline) && input.baseline.length <= 2000);
   const baseline = input.baseline.map((p) => {
     check(
@@ -110,6 +114,7 @@ function snapshot(input: RetestSnapshot, owner: string, now: number): RetestSnap
         typeof p.mentioned === "boolean" &&
         (p.rank === null || (Number.isInteger(p.rank) && p.rank > 0 && p.rank <= 20)),
     );
+    check(p.recommendation === undefined || ["明确推荐","明确不推荐","信息有误","提及","未提及","待判断"].includes(p.recommendation));
     check(!p.retrievalMode || ["web", "none"].includes(p.retrievalMode));
     check(!p.searchEvidence || ["confirmed", "not_observed", "unverified"].includes(p.searchEvidence));
     return {
@@ -123,6 +128,7 @@ function snapshot(input: RetestSnapshot, owner: string, now: number): RetestSnap
       searchEvidence: p.searchEvidence || undefined,
       sampleIndex: Number.isSafeInteger(p.sampleIndex) ? p.sampleIndex : undefined,
       mentioned: p.mentioned,
+      recommendation: p.recommendation,
       rank: p.rank,
     };
   });
@@ -137,6 +143,8 @@ function snapshot(input: RetestSnapshot, owner: string, now: number): RetestSnap
     },
     article: {
       id: identifier(a.id),
+      baselineRoundId: a.baselineRoundId,
+      revision: a.revision ?? 1,
       brandId: b.id,
       targetPrompt: field(a.targetPrompt, 8000),
       title: field(a.title, 1000),
@@ -149,6 +157,8 @@ function snapshot(input: RetestSnapshot, owner: string, now: number): RetestSnap
     days,
     targets,
     tier: input.tier || undefined,
+    questionKind: input.questionKind,
+    allowObservation: input.allowObservation === true,
     baseline,
   };
 }
@@ -166,6 +176,10 @@ export function createPlan(owner: string, input: RetestSnapshot, now = Date.now(
       if (existing.snapshot === JSON.stringify(spec)) return key;
       throw new BusinessError("该版本已有计划，请刷新后核对。", 409);
     }
+    check(spec.baseline.every(p => article.baselineRoundId === undefined || p.roundId === article.baselineRoundId),
+      "基线批次与登记记录不一致");
+    const issue = preflight(brand, article.targetPrompt, spec.baseline, spec.targets, spec.samples);
+    check(!issue || spec.allowObservation, issue + "。若只观察本轮，请先明确确认");
     const other = sql
       .prepare(
         "SELECT 1 FROM retest_plans WHERE owner=? AND brand=? AND article=? AND state IN ('active','paused')",
@@ -244,7 +258,7 @@ export function listRetests(owner: string, brand: string, now = Date.now()): Ret
           const { signal, ...info } = row;
           if (policy.enabled && p.brand === brand && signal) {
             const sample: StrategySignal = JSON.parse(String(signal));
-            if (sample.at > policy.since) signals.push(sample);
+            if (sample.version === 2 && sample.at > policy.since) signals.push(sample);
           }
           return info as RetestRun;
         });

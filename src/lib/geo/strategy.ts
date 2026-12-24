@@ -4,6 +4,9 @@ import { DEMO_BRAND_ID } from "./measurements";
 import { confirmedCitation, pageKey } from "./verification";
 
 export type StrategySignal = {
+  version: 2;
+  adverse: boolean;
+  afterRound: string;
   brandId: string;
   page: string;
   channel: GeoContentPlatform;
@@ -36,6 +39,8 @@ export function signalFrom(
     !article.linkRecordedAt ||
     !(Date.parse(article.linkRecordedAt) <= at) ||
     e?.version !== 2 ||
+    e.strategyVersion !== 2 ||
+    (e.recordedAt && e.recordedAt !== article.linkRecordedAt) ||
     e.targetUrl !== article.publishedUrl ||
     e.failed !== 0 ||
     !e.afterRound ||
@@ -58,8 +63,16 @@ export function signalFrom(
       : null;
   const movement = delta ? Math.sign(delta) : Math.sign(rankDelta ?? 0);
   // Outcomes are bounded. A citation combined with a loss yields only a weak signal.
-  const value = cited ? (movement < 0 ? 0.25 : 1) : movement * 0.65;
+  // A genuine same-page citation can coexist with a critical or erroneous answer.
+  // Keep that citation visible, but do not reward it as a channel win.
+  const adverse = e.samples.some(s => s.adverse);
+  const value = adverse
+    ? movement < 0 ? -0.65 : 0
+    : cited ? (movement < 0 ? 0.25 : 1) : movement * 0.65;
   return {
+    version: 2,
+    adverse,
+    afterRound: e.afterRound,
     brandId: article.brandId,
     page,
     channel: article.platform,
@@ -75,16 +88,20 @@ export function signalFrom(
 export function learnChannels(brandId: string, articles: GeoArticle[], stored: StrategySignal[], policy: Policy) {
   const unique = new Map<string, StrategySignal>();
   const add = (signal?: StrategySignal) => {
-    if (!signal || !policy.enabled || signal.brandId !== brandId || signal.at <= policy.since) return;
+    if (signal?.version !== 2 || !policy.enabled || signal.brandId !== brandId || signal.at <= policy.since) return;
     const previous = unique.get(signal.page);
     if (!previous || previous.at < signal.at) unique.set(signal.page, signal);
   };
-  stored.forEach(add);
+  const localRounds = new Set<string>();
   for (const article of articles) {
     if (article.brandId !== brandId) continue;
-    for (const v of [...(article.verificationHistory ?? []), article.verification])
-      if (v) add(signalFrom(article, v));
+    for (const v of [...(article.verificationHistory ?? []), article.verification]) {
+      if (!v) continue;
+      if (v.evidence?.afterRound && v.evidence.samples.some(s => s.adverse)) localRounds.add(v.evidence.afterRound);
+      add(signalFrom(article, v));
+    }
   }
+  for (const signal of stored) if (!localRounds.has(signal.afterRound)) add(signal);
   const groups = new Map<string, StrategySignal[]>();
   for (const row of unique.values()) {
     const key = JSON.stringify([row.stage, row.channel]);

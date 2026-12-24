@@ -8,5 +8,5 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   const edition = await readEdition(id, Number(r));
   const question = edition?.data.questions[Number(q)];
   if (!question) return NextResponse.json({ error: "未找到问题" }, { status: 404 });
-  return NextResponse.json({ samples: question.samples }, { headers: { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" } });
+  return NextResponse.json({ samples: question.samples, retests: question.retests ?? [] }, { headers: { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex" } });
 }

@@ -1,7 +1,9 @@
 "use client";
 
 import { ADMIN_WORKSPACE_ID } from "@/data/pricing";
-import { CustomerStatement, useAccountStatement } from "@/components/shell/CustomerStatement";
+import { useState } from "react";
+import { BrandSync } from "@/components/shell/BrandSync";
+import { CreditStatement, CustomerStatement, useAccountStatement } from "@/components/shell/CustomerStatement";
 import Link from "next/link";
 import { ArrowRight, Coins, CreditCard, FileText } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
@@ -18,7 +20,8 @@ export default function AccountPage() {
     mediaOrders,
   } = useGeoStore();
 
-  const statement = useAccountStatement();
+  const [creditPage, setCreditPage] = useState(1);
+  const statement = useAccountStatement(creditPage);
   const workspace = statement === "workspace";
   const account = typeof statement === "object" ? statement : undefined;
   const activePlan = pricingPlans.find(p => p.id === (account?.planId ?? currentPlanId));
@@ -104,15 +107,19 @@ export default function AccountPage() {
           </div>
         </div>
 
+        {account && !personal && <BrandSync account={account.id}/>}
         {account && !personal && <CustomerStatement account={account} />}
-        {/* Usage Breakdown Table */}
+        {account && !personal && account.creditStatement &&
+          <CreditStatement statement={account.creditStatement} setPage={setCreditPage} />}
+        {account && !personal ? <section className="fg-card p-5 text-sm">
+          累计 API 调用 {usage?.calls ?? 0} 次，其中探测模型 {usage?.probes ?? 0} 次，撰稿模型 {usage?.articles ?? 0} 次。调用次数含自带密钥及重试，点数以结算回执为准。
+        </section> : (
         <section className="fg-card overflow-hidden">
           <div className="border-b border-[var(--border)] px-5 py-3.5">
             <h2 className="text-sm font-semibold text-[var(--ink-1)]">用量与预算估算</h2>
             <p className="mt-1 text-xs text-[var(--ink-3)]">
               {workspace ? "按本机实测与真实生成记录估算，已排除演示数据。"
                 : personal ? `管理员累计 API 调用 ${usage?.calls.toLocaleString() ?? 0} 次，按平台参考单价单独统计成本。`
-                : usage ? `本账户累计 API 调用 ${usage.calls.toLocaleString()} 次。下表按服务端探测和撰稿模型回执及当前点数标准估算，实际余额以上方显示为准。`
                 : "暂无用量统计。"}
             </p>
           </div>
@@ -164,7 +171,7 @@ export default function AccountPage() {
               </tbody>
             </table>
           </div>
-        </section>
+        </section>)}
       </div>
     </GeoShell>
   );

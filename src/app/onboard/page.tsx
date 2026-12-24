@@ -6,7 +6,7 @@ import { useGeoStore } from "@/store/useGeoStore";
 import { savedLocally } from "@/store/workspaceStorage";
 import { DEMO_BRAND_ID } from "@/lib/geo/measurements";
 import { questionKey } from "@/lib/geo/userQuestions";
-import { namesBrand, type CheckInput } from "@/lib/geo/quickCheck";
+import { checkSnapshot, namesBrand, type CheckInput } from "@/lib/geo/quickCheck";
 import type { BrandIdentity } from "@/types/geo";
 
 type Draft = CheckInput & { models: number; repeats: 1 | 3 | 5; token: string };
@@ -38,6 +38,8 @@ function readDraft(): Draft | null {
 }
 export default function OnboardPage() {
   const [draft, setDraft] = useState<Draft | null>();
+  const [snapshot, setSnapshot] = useState<ReturnType<typeof checkSnapshot>>();
+  const [keep, setKeep] = useState(false);
   const [selected, setSelected] = useState("");
   const [identity, setIdentity] = useState<BrandIdentity>("brand_owner");
   const [busy, setBusy] = useState(false);
@@ -46,10 +48,17 @@ export default function OnboardPage() {
   useEffect(() => {
     const d = readDraft();
     setDraft(d);
+    const controller = new AbortController();
+    if (d) void fetch("/api/check", {method:"POST", headers:{"content-type":"application/json"},
+      signal:controller.signal,body:JSON.stringify({action:"read",token:d.token})})
+      .then(r=>r.ok ? r.json() : null).then(result=>{
+        if (!controller.signal.aborted) setSnapshot(checkSnapshot(d, result?.report));
+      }).catch(()=>{ /* Expiry does not prevent saving the question. */ });
     const matches = useGeoStore
       .getState()
       .brands.filter((b) => b.id !== DEMO_BRAND_ID && b.market === "domestic" && b.name === d?.brand);
     if (matches.length === 1) setSelected(matches[0].id);
+    return ()=>controller.abort();
   }, []);
   async function save() {
     if (!draft || busy) return;
@@ -63,7 +72,7 @@ export default function OnboardPage() {
       const store = useGeoStore.getState();
       if (
         selected &&
-        !store.brands.some((b) => b.id === selected && b.id !== DEMO_BRAND_ID && b.name === brand)
+        !store.brands.some((b) => b.id === selected && b.id !== DEMO_BRAND_ID && b.market === "domestic" && b.name === brand)
       )
         throw Error("品牌资料已变化，请重新选择。");
       const id =
@@ -85,9 +94,10 @@ export default function OnboardPage() {
       const previous = store.prompts.find(
         (p) => p.brandId === id && questionKey(p.text) === questionKey(question),
       );
-      if (previous) {
-        if (!previous.enabled) store.togglePrompt(previous.id);
-      } else store.addPrompt(id, question, "品类推荐");
+      const prompt = previous ?? store.addPrompt(id, question, "品类推荐");
+      useGeoStore.setState(s=>({ prompts:s.prompts.map(p=>p.id!==prompt.id || p.brandId!==id ? p : {
+        ...p,enabled:true,origin:previous ? p.origin : "quick-check",quickCheck:keep && snapshot ? snapshot : p.quickCheck
+      }) }));
       store.updateBrand(id, { monitorPlan: { models, repeats } });
       await savedLocally();
       sessionStorage.removeItem("flygeo-onboard");
@@ -153,6 +163,10 @@ export default function OnboardPage() {
               <p className="text-sm text-[var(--ink-2)]">
                 保存抽样设置。相同问句会重新启用，不自动调用模型。工作资料保存在当前浏览器，请定期备份。
               </p>
+              {snapshot && <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" checked={keep} onChange={e=>setKeep(e.target.checked)} className="mt-1" />
+                在本机保留本次快检的 {snapshot.length} 条原文、模型和时间，替换同题旧快照。仅供参考，不进入基线、客户报表或备份。
+              </label>}
               {error && <p role="alert">{error}</p>}
               <button className="fg-btn-primary min-h-12" disabled={busy} onClick={save}>
                 {busy ? "正在保存…" : "确认加入题库"}

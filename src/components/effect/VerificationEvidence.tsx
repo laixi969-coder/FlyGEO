@@ -28,7 +28,7 @@ function Evidence({ brand,item, probes }: {brand:BrandProfile; item: ArticleVeri
           条有同页引用
         </b>
         <span className="text-[var(--ink-3)]">
-          {new Date(item.verifiedAt).toLocaleString()} · 失败 {e.failed} 条
+          {e.revision && "第 " + e.revision + " 版 · "}{new Date(item.verifiedAt).toLocaleString()} · 失败 {e.failed} 条
         </span>
       </div>
       <p>
@@ -90,7 +90,7 @@ export function VerificationEvidence({
           {checkpoints(article, now).map((c) => (
             <span className={c.due ? "font-medium text-[var(--warn)]" : ""} key={c.day}>
               第 {c.day} 天 ·{" "}
-              {c.done ? "已测" : c.due ? "待复测" : c.missed ? "错过" : new Date(c.at).toLocaleDateString()}
+              {c.done ? "已测可比" : c.attempted ? (c.due ? "已测不可比，可补测" : "已测不可比，窗口已过") : c.due ? "待复测" : c.missed ? "错过" : new Date(c.at).toLocaleDateString()}
             </span>
           ))}
         </div>

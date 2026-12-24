@@ -13,7 +13,7 @@ import { coverageTotals, forDelivery, makeClientReport, type ReportHandle } from
 import { useGeoStore } from "@/store/useGeoStore";
 
 export function ClientReportLink({ brandId }: { brandId: string }) {
-  const { brands, prompts, probes } = useGeoStore();
+  const { brands, prompts, probes, articles, actionItems } = useGeoStore();
   const [links, setLinks] = useState<ReportHandle[]>([]);
   const [busy, setBusy] = useState(true),
     [message, setMessage] = useState("");
@@ -21,6 +21,7 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
     [days, setDays] = useState(30);
   const [issuer, setIssuer] = useState(""),
     [originals, setOriginals] = useState(false),
+    [retests, setRetests] = useState(false),
     [notes, setNotes] = useState(false),
     [conversations, setConversations] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -28,13 +29,18 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
   const raw = useMemo(
     () =>
       activeBrand
-        ? makeClientReport(activeBrand, prompts, probes)
+        ? makeClientReport(activeBrand, prompts, probes, articles, actionItems)
         : { brand: "", questions: [] },
-    [activeBrand, prompts, probes],
+    [activeBrand, prompts, probes, articles, actionItems],
   );
-  const options = { issuer, originals, notes, conversations: originals && conversations };
-  const delivery = useMemo(() => forDelivery(raw, options), [raw, issuer, originals, notes, conversations]);
+  const options = { issuer, originals, notes, retests, conversations: originals && conversations };
+  const delivery = useMemo(
+    () => forDelivery(raw, options),
+    [raw, issuer, originals, notes, conversations, retests],
+  );
   const { answered, target } = coverageTotals(raw.questions);
+  const delivered = links.filter((l) => l.mode === "fixed" && l.receipt);
+  const accepted = delivered.filter((l) => l.receipt?.accepted);
   const live = links.some((l) => l.mode === "live");
   useEffect(() => {
     let mounted = true;
@@ -115,6 +121,10 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
         <label>
           <input type="checkbox" checked={notes} onChange={(e) => setNotes(e.target.checked)} /> 人工核验备注
         </label>
+        <label>
+          <input type="checkbox" checked={retests} onChange={(e) => setRetests(e.target.checked)} />{" "}
+          稿件标题与复测验收（含前后样本，发布网址随原文显示）
+        </label>
         {originals && (
           <label>
             <input
@@ -148,11 +158,36 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
                 <p>
                   {q.core}　{q.longTail}　{q.intent}
                 </p>
+                {q.retests?.map((r, i) => (
+                  <div key={i} className="border-t py-2">
+                    <strong>
+                      {r.title} · {r.citation} · {r.reason || "同条件可比"}
+                    </strong>{" "}
+                    {r.page}
+                    {[...r.before, ...r.after].map((s, j) => (
+                      <p key={j}>
+                        {[
+                          s.model,
+                          s.date,
+                          s.recommendation,
+                          s.answer,
+                          s.review?.note,
+                          ...s.links,
+                          ...s.providerLinks,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    ))}
+                  </div>
+                ))}
                 {q.samples.map((s, i) => (
                   <p className="whitespace-pre-wrap border-t border-[var(--border)] py-2" key={i}>
                     {[
                       s.platform,
                       s.model,
+                      s.channel === "api" ? "模型 API" : s.channel === "official_web" ? "官网" : "渠道未知",
+                      s.recommendation,
                       s.date,
                       s.mentioned ? "提及" : "未提及",
                       s.answer,
@@ -195,6 +230,13 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
         </button>
       )}
       {!raw.questions.length && <p>先在题库添加监测问题，再创建分享。</p>}
+      {links.some((r) => r.mode === "fixed") && (
+        <p className="text-xs text-[var(--ink-2)]">
+          有效固定快照 · 已登记验收 {accepted.length} / 已交付 {delivered.length}
+          {delivered.length > 0 && "（" + Math.round((100 * accepted.length) / delivered.length) + "%）"}
+          。由管理人凭客户回执登记，打开报表不计验收。编号仅管理人可见。
+        </p>
+      )}
       {links.map((r) => {
         const url = r.url || "/client-report/" + r.id;
         return (
@@ -227,6 +269,60 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
             >
               复制链接
             </button>
+            {r.mode === "fixed" &&
+              (r.receipt?.accepted ? (
+                <span className="break-all text-xs">
+                  已验收 · {r.receipt.reference} · {new Date(r.receipt.accepted).toLocaleDateString("zh-CN")}
+                </span>
+              ) : r.receipt ? (
+                <form
+                  className="flex flex-wrap items-center gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const reference = String(new FormData(e.currentTarget).get("reference") ?? "").trim();
+                    if (
+                      reference &&
+                      confirm("客户已确认此版，凭据编号为“" + reference + "”？登记后不可覆盖。")
+                    )
+                      void run(
+                        () =>
+                          manageLink(brandId, {
+                            action: "accept",
+                            id: r.id,
+                            revision: r.revision,
+                            reference,
+                          }),
+                        "已登记验收。",
+                      );
+                  }}
+                >
+                  <span className="text-xs">
+                    已交付 · {new Date(r.receipt.delivered).toLocaleDateString("zh-CN")}
+                  </span>
+                  <input
+                    className="fg-input max-w-48"
+                    required
+                    maxLength={64}
+                    name="reference"
+                    aria-label="验收凭据编号"
+                    placeholder="凭据编号，勿填个人信息"
+                  />
+                  <button disabled={busy}>登记验收</button>
+                </form>
+              ) : (
+                <button
+                  disabled={busy}
+                  onClick={() => {
+                    if (confirm("确认您已将此固定快照交付给客户？此操作只登记交付，不会发送消息。"))
+                      void run(
+                        () => manageLink(brandId, { action: "deliver", id: r.id, revision: r.revision }),
+                        "已登记交付。",
+                      );
+                  }}
+                >
+                  登记已交付
+                </button>
+              ))}
             {r.mode === "live" && (
               <button disabled={busy} onClick={() => run(() => syncReport(brandId), "实时看板已同步。")}>
                 同步最新实测

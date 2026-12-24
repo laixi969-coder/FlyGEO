@@ -73,14 +73,14 @@ export function PlanEstimate({
         </label>
       </div>
       <p aria-live="polite">
-        {questions} 题 × {models} 个模型 × {repeats} 次，每次 {cost} 点。<strong>约 {calls * cost} 点</strong>
+        {questions} 题 × {models} 个模型 × {repeats} 次，平台密钥每次 {cost} 点。<strong>最多预扣 {calls * cost} 点</strong>
         ，共 {calls} 份计划回答。{calls > 2000 && "单轮上限 2,000 份，请分批提交。"}
       </p>
       <p className="text-[13px]">
         {plan
           ? "按模型数可选" + plan.name + "（¥" + plan.monthlyPrice + "/月）。"
           : "当前方案未覆盖此规模，请联系顾问。"}
-        实际用量以调用回执为准，重试另计。
+        自助免费账户需自带密钥，由服务商计费，不扣平台点数。平台密钥按成功样本结算，失败退回。
       </p>
     </div>
   );

@@ -2,9 +2,9 @@ import { scriptSafeJson } from "./exportText";
 
 const sources: Record<string, string> = {
   "deepseek.com": "DeepSeek", "doubao.com": "豆包", "volcengine.com": "豆包",
-  "kimi.moonshot.cn": "Kimi", "kimi.ai": "Kimi", "yuanbao.tencent.com": "腾讯元宝",
+  "kimi.com": "Kimi", "kimi.moonshot.cn": "Kimi", "kimi.ai": "Kimi", "yuanbao.tencent.com": "腾讯元宝",
   "hunyuan.tencent.com": "腾讯元宝", "tongyi.aliyun.com": "通义千问", "qianwen.com": "通义千问",
-  "yiyan.baidu.com": "文心一言", "chat.baidu.com": "文心一言", "chatglm.cn": "智谱清言",
+  "wenxin.baidu.com": "文心一言", "yiyan.baidu.com": "文心一言", "chat.baidu.com": "文心一言", "chatglm.cn": "智谱清言",
   "zhipuai.cn": "智谱清言", "metaso.cn": "秘塔 AI", "chatgpt.com": "ChatGPT",
   "chat.openai.com": "ChatGPT", "perplexity.ai": "Perplexity", "gemini.google.com": "Gemini",
   "claude.ai": "Claude", "grok.com": "Grok", "x.ai": "Grok",
@@ -25,7 +25,7 @@ export function classifyReferral(referrer: string, source?: string) {
   const referrerDomain = hostname(referrer) || "direct";
   const label = source?.trim();
   const sourceEngine = label ? Object.values(sources).find(name => name.toLowerCase() === label.toLowerCase())
-    || engineFor(hostname(label)) || label.slice(0, 32) : engineFor(referrerDomain) || "其他 AI";
+    || engineFor(hostname(label)) || "其他 AI" : engineFor(referrerDomain) || "其他 AI";
   return { referrerDomain: referrerDomain.slice(0, 253), sourceEngine };
 }
 

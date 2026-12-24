@@ -2,15 +2,11 @@ import { NextResponse } from "next/server";
 import type { ProbeTarget } from "@/data/engines";
 import { ADMIN_WORKSPACE_ID } from "@/data/pricing";
 import { BusinessError } from "@/lib/business/database";
-import {
-  assertServerKeyBudget,
-  creditCostConfig,
-  customerPlan,
-  refundServerCredits,
-  reserveServerCredits,
-} from "@/lib/business/entitlements";
+import { customerPlan } from "@/lib/business/entitlements";
+import { hostedSamples, platformKey } from "@/lib/geo/creditQuote";
+import { beginCredits } from "./usageReceipt";
 import { analyzeProbeAnswer, callTextEngine, isEngineLive } from "@/lib/llm/adapter";
-import { buildEntityMatcher, computeProtocolHash } from "@/lib/geo/diagnostics";
+import { classifyQuestion, computeProtocolHash } from "@/lib/geo/diagnostics";
 import { DEMO_BRAND_ID } from "@/lib/geo/measurements";
 import type { BrandProfile, MonitorPrompt, ProbeResult, TextEngineConfig } from "@/types/geo";
 
@@ -20,6 +16,7 @@ interface ProbeRequestBody {
   engines: ProbeTarget[];
   mode?: "live" | "demo";
   samplesPerPrompt?: number;
+  onlySlots?: number[];
 }
 
 function buildDemoProbeAnswer(
@@ -55,9 +52,7 @@ function buildDemoProbeAnswer(
 }
 
 export async function handleProbe(req: Request, customerId?: string) {
-  let reservedCredits = 0;
-  let serverCallsSucceeded = 0;
-  let perServerCallCost = 0;
+  let charge: ReturnType<typeof beginCredits>;
   try {
     const body = (await req.json()) as ProbeRequestBody;
     const { brand, prompts, engines, samplesPerPrompt: rawSamples = 1 } = body;
@@ -81,6 +76,15 @@ export async function handleProbe(req: Request, customerId?: string) {
     if (jobCount > 2000) {
       return NextResponse.json({ error: "每轮最多处理 2000 个样本，请减少本轮的问句、引擎或抽样次数。" }, { status: 413 });
     }
+    // A retry uses the original matrix so that its temperature, fingerprint and sample indices stay unchanged.
+    const onlySlots = body.onlySlots;
+    if (onlySlots !== undefined && (simulate || liveEngines.length !== engines.length || !Array.isArray(onlySlots) || !onlySlots.length ||
+      onlySlots.length > jobCount || new Set(onlySlots).size !== onlySlots.length ||
+      onlySlots.some(i => !Number.isSafeInteger(i) || i < 0 || i >= jobCount))) {
+      return NextResponse.json({ error: "补测样本位置无效" }, {status: 400});
+    }
+    const slots = onlySlots && new Set(onlySlots);
+    const actualJobs = onlySlots?.length ?? jobCount;
     if (!simulate && customerId && customerId !== ADMIN_WORKSPACE_ID) {
       const plan = customerPlan(customerId);
       if (selectedEngines.length > plan.engineLimit) {
@@ -89,18 +93,12 @@ export async function handleProbe(req: Request, customerId?: string) {
           { status: 403 },
         );
       }
-      const serverEngineCount = selectedEngines.filter((e) => !e.apiKey?.trim() && e.id !== "ollama").length;
-      const serverCalls = selectedPrompts.length * serverEngineCount * samplesPerPrompt;
-      if (serverCalls > 0) {
-        assertServerKeyBudget(customerId, serverCalls);
-        perServerCallCost = creditCostConfig().probePerCall;
-        reservedCredits = reserveServerCredits(customerId, serverCalls * perServerCallCost);
-      }
+      const serverCalls = hostedSamples(selectedEngines, selectedPrompts.length, samplesPerPrompt, onlySlots);
+      charge = beginCredits(customerId, "probe", serverCalls, actualJobs - serverCalls);
     }
     const truncated = { promptsSkipped: 0, enginesSkipped: 0 };
 
     const roundId = `rnd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const brandMatcher = buildEntityMatcher([brand.name, ...(brand.aliases || [])]);
     const protocolHash = computeProtocolHash({
       brand,
       prompts: selectedPrompts,
@@ -110,13 +108,16 @@ export async function handleProbe(req: Request, customerId?: string) {
 
     type JobOutcome =
       | { ok: true; result: ProbeResult }
-      | { ok: false; error: { engineName: string; promptText: string; message: string } };
+      | { ok: false; error: { engineName: string; promptText: string; message: string; slot: number } };
 
     function* pendingJobs() {
+      let index = 0;
       for (const pmt of selectedPrompts) {
         const promptProtocol = computeProtocolHash({ brand, prompts: [pmt], engines: selectedEngines, samplesPerPrompt });
         for (const eng of selectedEngines) {
           for (let sampleIdx = 1; sampleIdx <= samplesPerPrompt; sampleIdx++) {
+            const slot = index++;
+            if (slots && !slots.has(slot)) continue;
             yield async (): Promise<JobOutcome> => {
               const id = `prb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
               const createdAt = new Date().toISOString();
@@ -142,7 +143,7 @@ export async function handleProbe(req: Request, customerId?: string) {
                   if (!res.text.trim()) throw new Error("服务商未返回最终回答，本条未计入统计。");
 
                   const analysis = analyzeProbeAnswer(res.text, brand, res.citations);
-                  if (!eng.apiKey?.trim() && eng.id !== "ollama") serverCallsSucceeded++;
+                  if (charge && platformKey(eng)) charge.succeeded++;
                   return {
                     ok: true,
                     result: {
@@ -152,14 +153,14 @@ export async function handleProbe(req: Request, customerId?: string) {
                       promptText: pmt.text,
                       engineId: eng.probeId || eng.id,
                       connectionId: eng.id,
+                      probeConfig: { id: eng.id, model: eng.model, retrievalMode: eng.retrievalMode, probeId: eng.probeId },
                       observationChannel: "api",
                       engineName: eng.name,
                       model: res.model,
                       retrievalMode: res.searchEvidence === "not_observed" ? "none" : retrievalMode,
                       searchEvidence: res.searchEvidence ?? "unverified",
                       providerCitations: res.providerCitations,
-                      brandedPrompt: Boolean(brandMatcher?.test(pmt.text)),
-                      productPrompt: pmt.tier === "品牌词" && !brandMatcher?.test(pmt.text),
+                      ...classifyQuestion(brand, pmt),
                       roundId,
                       protocolHash,
                       plannedSamples: jobCount,
@@ -167,6 +168,8 @@ export async function handleProbe(req: Request, customerId?: string) {
                       plannedPerPrompt: selectedEngines.length * samplesPerPrompt,
                       sampleIndex: sampleIdx,
                       providerMode: "live",
+                      recommendation: analysis.recommendation,
+                      listPosition: analysis.listPosition,
                       mentioned: analysis.mentioned,
                       rank: analysis.rank,
                       sentiment: analysis.sentiment,
@@ -182,6 +185,7 @@ export async function handleProbe(req: Request, customerId?: string) {
                   return {
                     ok: false,
                     error: {
+                      slot,
                       engineName: eng.name,
                       promptText: pmt.text,
                       message: err instanceof Error ? err.message : "请检查 API Key 与网络",
@@ -208,6 +212,9 @@ export async function handleProbe(req: Request, customerId?: string) {
                   protocolHash,
                   sampleIndex: sampleIdx,
                   providerMode: "demo",
+                  ...classifyQuestion(brand, pmt),
+                  recommendation: analysis.recommendation,
+                  listPosition: analysis.listPosition,
                   mentioned: analysis.mentioned,
                   rank: analysis.rank,
                   sentiment: analysis.sentiment,
@@ -225,7 +232,7 @@ export async function handleProbe(req: Request, customerId?: string) {
     }
 
     // Limit simultaneous calls while retaining all selected questions and models.
-    const outcomes: JobOutcome[] = new Array(jobCount);
+    const outcomes: JobOutcome[] = new Array(actualJobs);
     const jobs = pendingJobs();
     let next = 0;
     const work = async () => {
@@ -236,11 +243,11 @@ export async function handleProbe(req: Request, customerId?: string) {
       }
     };
     // Do not finalize the request receipt while another worker is still recording usage.
-    const workers = await Promise.allSettled(Array.from({ length: Math.min(8, jobCount) }, work));
+    const workers = await Promise.allSettled(Array.from({ length: Math.min(8, actualJobs) }, work));
     const failed = workers.find(worker => worker.status === "rejected");
     if (failed) throw failed.reason;
     const results: ProbeResult[] = [];
-    const errors: Array<{ engineName: string; promptText: string; message: string }> = [];
+    const errors: Array<{ engineName: string; promptText: string; message: string; slot: number }> = [];
     for (const o of outcomes) {
       if (o.ok) results.push(o.result);
       else errors.push(o.error);
@@ -252,11 +259,5 @@ export async function handleProbe(req: Request, customerId?: string) {
       { error: err instanceof Error ? err.message : "多引擎探测执行异常" },
       { status: err instanceof BusinessError ? err.status : 500 }
     );
-  } finally {
-    if (reservedCredits > 0) {
-      const used = serverCallsSucceeded * perServerCallCost;
-      const refund = Math.max(0, reservedCredits - used);
-      if (refund > 0) refundServerCredits(customerId, refund);
-    }
   }
 }

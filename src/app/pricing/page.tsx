@@ -190,7 +190,7 @@ export default function PricingPage() {
                         className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
                         strokeWidth={2}
                       />
-                      <span>{feat}</span>
+                      <span>{feat.replace("AI 引流访客统计", "AI 引流事件统计")}</span>
                     </li>
                   ))}
                 </ul>
@@ -283,9 +283,10 @@ export default function PricingPage() {
                 <Sparkles className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.6} />
                 <h2 className="text-sm font-semibold text-[var(--ink-1)]">算力消耗标准</h2>
               </div>
+              <p className="mt-2 text-xs text-[var(--ink-2)]">平台密钥按当前标准预扣，失败退回。自带密钥由服务商计费，自动复测仅记调用，均不扣平台点数。</p>
               <dl className="mt-4 space-y-3 text-xs">
                 <div className="flex items-center justify-between border-b border-[var(--border)] pb-2.5">
-                  <dt className="text-[var(--ink-2)]">单次 AI 引擎探测</dt>
+                  <dt className="text-[var(--ink-2)]">单次探测或手动复测</dt>
                   <dd className="font-mono font-semibold text-[var(--ink-1)] tabular-nums">
                     {creditCosts.probePerCall} 点 / 次
                   </dd>
@@ -297,13 +298,13 @@ export default function PricingPage() {
                   </dd>
                 </div>
                 <div className="flex items-center justify-between border-b border-[var(--border)] pb-2.5">
-                  <dt className="text-[var(--ink-2)]">发稿收录复测验证</dt>
+                  <dt className="text-[var(--ink-2)]">服务器自动复测</dt>
                   <dd className="font-mono font-semibold text-[var(--ink-1)] tabular-nums">
-                    {creditCosts.articleVerification} 点 / 次
+                    0 点 / 次
                   </dd>
                 </div>
                 <div className="flex items-center justify-between">
-                  <dt className="text-[var(--ink-2)]">关键词雷达联网扫描</dt>
+                  <dt className="text-[var(--ink-2)]">5118 官方拓词</dt>
                   <dd className="font-mono font-semibold text-[var(--ink-1)] tabular-nums">
                     {creditCosts.keywordLiveScan} 点 / 次
                   </dd>

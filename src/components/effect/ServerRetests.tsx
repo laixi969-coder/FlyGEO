@@ -4,7 +4,7 @@ import { useState } from "react";
 import { DEFAULT_TEXT_ENGINES, type ProbeTarget } from "@/data/engines";
 import { DEMO_BRAND_ID } from "@/lib/geo/measurements";
 import { fetchResult, matchesPlan, type RetestManager } from "@/lib/geo/retestClient";
-import { scheduleInput, type RetestResult } from "@/lib/geo/retests";
+import { preflight, scheduleInput, type RetestResult } from "@/lib/geo/retests";
 import { checkpoints, pageKey } from "@/lib/geo/verification";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { BrandProfile, GeoArticle } from "@/types/geo";
@@ -182,6 +182,9 @@ export function PlanToggle({
   const key = (t: ProbeTarget) => JSON.stringify([t.id, t.model]);
   const selected = eligible.filter((t) => !excluded.includes(key(t)));
   const cap = slots.length * selected.length * samples;
+  const input = scheduleInput(brand, article, selected, samples, prompts, probes, now);
+  const issue = preflight(brand, article.targetPrompt, input.baseline, selected, samples);
+  const manualIssue = preflight(brand, article.targetPrompt, input.baseline, targets, samples);
   if (!data.enabled || !eligible.length || brand.id === DEMO_BRAND_ID)
     return (
       <>
@@ -190,7 +193,7 @@ export function PlanToggle({
             服务器复测需要已配置服务端密钥的预设模型。浏览器密钥只能在当前页面使用。
           </p>
         )}
-        {!error && (
+        {!error && !manualIssue && (
           <CheckpointWatch
             key={JSON.stringify([
               brand.id,
@@ -237,20 +240,20 @@ export function PlanToggle({
         第 {slots.map((c) => c.day).join("、")} 天 · {selected.length} 个模型 × {samples} 次。
         {slots[0].due ? "当前节点已到期，开启后将执行。" : ""}最多 {cap} 个付费样本，受账户日上限约束。
       </p>
+      <p>服务器自动复测仅记录调用回执，不扣账户点数。服务商可能按调用收费。手动复测使用平台密钥按成功样本扣点，使用自有密钥不扣平台点数。</p>
+      {issue && <p className="text-[var(--warn)]">{issue}。此配置仅作观察，无法验收原基线。</p>}
       <p>
         服务器保存品牌识别资料、问题、标题、链接、渠道、模型选择、基线统计及新回答。不会上传浏览器密钥和稿件正文。关闭页面或退出登录后继续运行。
       </p>
       <button
         disabled={busy || !selected.length || selected.length > 8}
         className={btn + " mt-2"}
-        onClick={() =>
-          void refresh({
-            action: "create",
-            input: scheduleInput(brand, article, selected, samples, prompts, probes, Date.now()),
-          })
-        }
+        onClick={() => {
+          if (issue && !confirm(issue + "。仍要授权最多 " + cap + " 个样本，仅观察本轮结果吗？")) return;
+          void refresh({ action: "create", input: {...input, allowObservation: !!issue} });
+        }}
       >
-        确认开启服务器复测
+        {issue ? "确认仅作观察" : "确认开启服务器复测"}
       </button>
       {error && <p className="text-[var(--down)]">{error}</p>}
     </details>

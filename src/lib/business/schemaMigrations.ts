@@ -159,6 +159,73 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 3,
+    name: "credit_receipts_and_referral_totals",
+    up(sql) {
+      sql.exec(`
+        CREATE TABLE IF NOT EXISTS credit_receipts (
+          id TEXT PRIMARY KEY, customer TEXT NOT NULL, operation TEXT NOT NULL,
+          feature TEXT NOT NULL, at INTEGER NOT NULL, price INTEGER NOT NULL CHECK(price >= 0),
+          hosted INTEGER NOT NULL, personal INTEGER NOT NULL, reserved INTEGER NOT NULL,
+          refunded INTEGER, settled INTEGER,
+          UNIQUE(customer, operation),
+          CHECK(reserved = price * hosted AND refunded BETWEEN 0 AND reserved)
+        );
+        CREATE INDEX IF NOT EXISTS credit_customer_at ON credit_receipts(customer, at DESC);
+        CREATE TABLE IF NOT EXISTS referral_totals (
+          brand_id TEXT NOT NULL, day TEXT NOT NULL, engine TEXT NOT NULL, path TEXT NOT NULL,
+          count INTEGER NOT NULL, PRIMARY KEY(brand_id, day, engine, path)
+        );
+        ALTER TABLE referral_events ADD COLUMN verified_source INTEGER NOT NULL DEFAULT 0;
+      `);
+    },
+    down(sql) {
+      // Refuse destructive rollback once an account or a report relies on these records.
+      if (sql.prepare("SELECT 1 FROM credit_receipts UNION ALL SELECT 1 FROM referral_totals LIMIT 1").get())
+        throw new Error("已有结算或引流汇总记录，请从升级前备份恢复。");
+      sql.exec(`
+        ALTER TABLE referral_events DROP COLUMN verified_source;
+        DROP TABLE referral_totals;
+        DROP TABLE credit_receipts;
+      `);
+    },
+  },
+  {
+    version: 4,
+    name: "opt_in_brand_snapshots_and_review",
+    up(sql) {
+      sql.exec(`
+        CREATE TABLE report_receipts(
+          link TEXT PRIMARY KEY REFERENCES report_links(id) ON DELETE CASCADE,
+          revision INTEGER NOT NULL, delivered INTEGER NOT NULL, accepted INTEGER, reference TEXT,
+          CHECK ((accepted IS NULL) = (reference IS NULL))
+        );
+        CREATE TABLE deleted_brand_versions(key TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+        CREATE TABLE brand_snapshots(
+          owner TEXT NOT NULL, brand TEXT NOT NULL, revision INTEGER NOT NULL, name TEXT NOT NULL,
+          data TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(owner,brand)
+        );
+        CREATE TABLE brand_reviewers(
+          owner TEXT NOT NULL, brand TEXT NOT NULL, reviewer TEXT NOT NULL, granted INTEGER NOT NULL,
+          PRIMARY KEY(owner,brand,reviewer),
+          FOREIGN KEY(owner,brand) REFERENCES brand_snapshots(owner,brand) ON DELETE CASCADE
+        );
+        CREATE INDEX brand_reviewers_member ON brand_reviewers(reviewer);
+        CREATE TABLE brand_comments(
+          owner TEXT NOT NULL, brand TEXT NOT NULL, revision INTEGER NOT NULL, article TEXT NOT NULL,
+          reviewer TEXT NOT NULL, decision TEXT NOT NULL, note TEXT NOT NULL, updated INTEGER NOT NULL,
+          PRIMARY KEY(owner,brand,revision,article,reviewer),
+          FOREIGN KEY(owner,brand) REFERENCES brand_snapshots(owner,brand) ON DELETE CASCADE
+        );
+      `);
+    },
+    down(sql) {
+      if (sql.prepare("SELECT 1 FROM brand_snapshots UNION ALL SELECT 1 FROM report_receipts LIMIT 1").get())
+        throw new Error("存在同步资料或交付记录，请从升级前备份恢复。");
+      sql.exec("DROP TABLE brand_comments; DROP TABLE brand_reviewers; DROP TABLE brand_snapshots; DROP TABLE deleted_brand_versions; DROP TABLE report_receipts;");
+    },
+  },
 ];
 
 export function applyMigrations(sql: DatabaseSync) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { publishIssue, orderMatchesArticle } from "@/lib/geo/publication";
 import { checkPlanBeforeEdit } from "@/lib/geo/retestClient";
 import { productFetch } from "@/lib/business/client";
 import { safeLink } from "@/lib/geo/sourceLinks";
@@ -49,7 +50,7 @@ export default function MediaDistributionPage() {
   const totalReadyGateways = activeMediaGateways.length + (activeMediaGateways.length === 0 && hasLegacyWebhook ? 1 : 0);
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
-  const brandProbes = getBrandMeasurements(probes, brand?.id);
+  const brandProbes = useMemo(() => getBrandMeasurements(probes, brand?.id, brand), [probes, brand]);
   const brandArticles = articles.filter((a) => a.brandId === brand?.id);
   const brandOrders = mediaOrders.filter((o) => o.brandId === brand?.id);
 
@@ -62,6 +63,10 @@ export default function MediaDistributionPage() {
   const [selectedChannel, setSelectedChannel] = useState<MediaChannel | null>(null);
   const [selectedArticleId, setSelectedArticleId] = useState<string>("");
   const [selectedGatewayId, setSelectedGatewayId] = useState<string>("");
+  const selectedArticle = brandArticles.find(a => a.id === selectedArticleId);
+  const blocker = selectedGatewayId && selectedGatewayId !== "__local__"
+    ? publishIssue(selectedArticle, brand) : "";
+  const pendingRequest = React.useRef<{target: string; key: string} | null>(null);
   const [customTitle, setCustomTitle] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [dispatchMsg, setDispatchMsg] = useState<string | null>(null);
@@ -97,8 +102,17 @@ export default function MediaDistributionPage() {
   }, [mediaChannels, typeFilter, engineFilter, backlinkOnly, maxPrice, weakEngines]);
 
   const handleSubmitOrder = async () => {
-    if (!brand || !selectedChannel) return;
-    const art = brandArticles.find((a) => a.id === selectedArticleId);
+    if (!brand || !selectedChannel || submitting || blocker) return;
+    const art = selectedArticle;
+    const proof = art && {
+      articleId: art.id, articleRevision: art.revision ?? 1,
+      editorialChecks: art.editorialChecks?.map(({key, status, revision, checkedAt}) => ({key, status, revision, checkedAt})),
+    };
+    const source = {
+      articleId: art?.id, brandId: brand.id,
+      articleRevision: art && (art.revision ?? 1),
+      articleSnapshot: art && {title: art.title, content: art.content, targetPrompt: art.targetPrompt, editorialChecks: art.editorialChecks},
+    };
     const title = art?.title || customTitle.trim() || `${brand.name} 品牌 GEO 评测稿`;
     const content = art?.content || brand.summary;
 
@@ -114,16 +128,21 @@ export default function MediaDistributionPage() {
           ? activeMediaGateways.find((g) => g.id === selectedGatewayId) || null
           : null;
 
-      const idempotencyKey =
-        typeof crypto !== "undefined" && "randomUUID" in crypto
-          ? crypto.randomUUID()
-          : `media-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      const target = JSON.stringify([brand.id, art?.id, art?.revision, selectedGatewayId, selectedChannel.id,
+        selectedChannel.priceYuan, title, content]);
+      if (pendingRequest.current?.target !== target) {
+        const key = typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID() : "media-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+        pendingRequest.current = { target, key };
+      }
+      const idempotencyKey = pendingRequest.current.key;
       if (chosenGateway) {
         const res = await productFetch("/api/geo/publish-media", {
           method: "POST",
           headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
           body: JSON.stringify({
             idempotencyKey,
+            ...proof,
             gateway: chosenGateway,
             brandName: brand.name,
             channelId: selectedChannel.id,
@@ -136,7 +155,7 @@ export default function MediaDistributionPage() {
           }),
         });
         const data = await res.json();
-        if (chosenGateway.serverManaged && !res.ok) {
+        if (!res.ok) {
           setSelectedChannel(null);
           setDispatchMsg(data.message || data.error || "发稿单未提交");
           if (res.status === 409) await syncAccount();
@@ -154,6 +173,7 @@ export default function MediaDistributionPage() {
           headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
           body: JSON.stringify({
             idempotencyKey,
+            ...proof,
             webhookUrl: integrations.mediaPublishWebhookUrl.trim(),
             token: integrations.mediaPublishToken,
             providerName: integrations.mediaPublishProviderName,
@@ -168,6 +188,7 @@ export default function MediaDistributionPage() {
           }),
         });
         const data = await res.json();
+        if (!res.ok) throw Error(data.message || data.error || "未确认发稿，请核对网关回执");
         dispatchNote = data.message || dispatchNote;
         if (data.ok) {
           publishedUrl = data.publishedUrl || "";
@@ -176,13 +197,13 @@ export default function MediaDistributionPage() {
         }
       }
 
-      addMediaOrder({
-        brandId: brand.id,
+      const order = addMediaOrder({
+        ...source,
+        submissionKey: idempotencyKey,
         channelId: selectedChannel.id,
         channelName: selectedChannel.name,
         platform: selectedChannel.platform,
         priceYuan: selectedChannel.priceYuan,
-        articleId: art?.id,
         articleTitle: title,
         status,
         publishedUrl: publishedUrl || undefined,
@@ -196,9 +217,14 @@ export default function MediaDistributionPage() {
         dispatchNote,
       });
 
+      pendingRequest.current = null;
       if (publishedUrl && art) {
         try {
+          if (!safeLink(publishedUrl)) throw Error("请核对网关返回的发布链接");
           if (art.publishedUrl !== publishedUrl) await checkPlanBeforeEdit(art);
+          const latest = useGeoStore.getState().articles.find(a => a.id === art.id);
+          if (!orderMatchesArticle(order, latest) || order.submissionKey !== idempotencyKey)
+            throw Error("回执与当前稿件版本不符或已有记录");
           updateArticle(art.id, { publishedUrl, status: "published" });
         } catch (e) {
           dispatchNote += "。新链接已保存在订单中，稿件链接未更新。" + (e as Error).message;
@@ -386,7 +412,8 @@ export default function MediaDistributionPage() {
                     type="button"
                     onClick={() => {
                       setSelectedChannel(ch);
-                      setSelectedArticleId(brandArticles[0]?.id || "");
+                      const requested = new URLSearchParams(window.location.search).get("article");
+                      setSelectedArticleId(requested ? brandArticles.find(a => a.id === requested)?.id ?? "" : brandArticles[0]?.id || "");
                       const matched = resolveGatewayForChannel(ch, distributionGateways);
                       setSelectedGatewayId(
                         matched?.id || (hasLegacyWebhook ? "__legacy__" : "__local__")
@@ -438,6 +465,17 @@ export default function MediaDistributionPage() {
                       )}
                       <span className="font-mono text-[var(--ink-3)] tabular-nums">¥{ord.priceYuan}</span>
                     </div>
+                    {ord.externalOrderId && <p className="mt-1 text-xs">外部单号 {ord.externalOrderId}</p>}
+                    {ord.articleSnapshot && (
+                      <details className="mt-1 text-xs">
+                        <summary className="cursor-pointer text-[var(--accent)]">发稿时第 {ord.articleRevision} 版 · 查看正文与审校</summary>
+                        <p>{ord.articleSnapshot.targetPrompt}</p>
+                        {ord.articleSnapshot.editorialChecks?.map(c => (
+                          <p key={c.key}>{c.note} · {c.status === "checked" ? "已核对" : "未通过"} {c.checkedAt && new Date(c.checkedAt).toLocaleString()}</p>
+                        ))}
+                        <p className="max-h-56 overflow-auto whitespace-pre-wrap">{ord.articleSnapshot.content}</p>
+                      </details>
+                    )}
                     {ord.dispatchNote && (
                       <p className="mt-1 text-[11px] text-[var(--ink-3)]">{ord.dispatchNote}</p>
                     )}
@@ -470,16 +508,17 @@ export default function MediaDistributionPage() {
                           type="button"
                           onClick={async () => {
                             const url = (urlInputs[ord.id] || "").trim();
-                            if (!url) return;
+                            if (!safeLink(url)) { setDispatchMsg("请填写有效的发布链接"); return; }
                             const article = brandArticles.find(a => a.id === ord.articleId);
-                            if (article && url !== article.publishedUrl) {
+                            if (article && orderMatchesArticle(ord, article) && url !== article.publishedUrl) {
                               try { await checkPlanBeforeEdit(article); }
                               catch (e) { setDispatchMsg((e as Error).message); return; }
                             }
                             updateMediaOrder(ord.id, { publishedUrl: url, status: "published" });
-                            if (ord.articleId) {
-                              updateArticle(ord.articleId, { publishedUrl: url, status: "published" });
-                            }
+                            const latest = useGeoStore.getState().articles.find(a => a.id === ord.articleId);
+                            if (latest && orderMatchesArticle(ord, latest)) {
+                              updateArticle(latest.id, { publishedUrl: url, status: "published" });
+                            } else if (ord.articleId) setDispatchMsg("链接已保存到订单，当前稿件版本与原单不同，未覆盖稿件链接。");
                           }}
                           className="fg-btn-secondary h-8 px-3 text-xs font-medium"
                         >
@@ -524,7 +563,7 @@ export default function MediaDistributionPage() {
                     <option value="">（手动填写标题 / 稍后补充稿件）</option>
                     {brandArticles.map((a) => (
                       <option key={a.id} value={a.id}>
-                        {a.title}（{a.platform}）
+                        {a.title}（{a.platform} · 第 {a.revision ?? 1} 版）
                       </option>
                     ))}
                   </select>
@@ -583,6 +622,10 @@ export default function MediaDistributionPage() {
                 </div>
               </div>
 
+              {blocker && <p role="alert" className="mt-2 text-xs text-[var(--warn)]">{blocker}。
+                <Link className="underline" href={selectedArticle ? "/content?article=" + encodeURIComponent(selectedArticle.id) : "/content"}>前往稿件工坊</Link>
+                ，或选择仅在本地建单。
+              </p>}
               <div className="mt-5 flex justify-end gap-2">
                 <button
                   type="button"
@@ -593,7 +636,7 @@ export default function MediaDistributionPage() {
                 </button>
                 <button
                   type="button"
-                  disabled={submitting}
+                  disabled={submitting || !!blocker}
                   onClick={handleSubmitOrder}
                   className="fg-btn-primary inline-flex h-9 items-center gap-1.5 px-4 text-xs font-medium disabled:opacity-50"
                 >

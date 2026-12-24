@@ -116,6 +116,40 @@ export function customerUsageCounts(id: string) {
   return { calls: Number(counts.calls), probes: Number(counts.probes), articles: Number(counts.articles) };
 }
 
+// Unknown historical charges must never be reconstructed from current tariffs.
+export function creditStatement(customerId: string, page = 1) {
+  if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000) throw new BusinessError("账单页码无效。");
+  const sql = db();
+  const size = 25;
+  const totals = sql.prepare(`SELECT
+    COALESCE(SUM(reserved - refunded),0) AS net,
+    COALESCE(SUM(refunded),0) AS refunded,
+    COALESCE(SUM(reserved) FILTER (WHERE settled IS NULL),0) AS pending,
+    COALESCE(SUM(reserved),0) AS reserved
+    FROM credit_receipts WHERE customer=?`).get(customerId)!;
+  const records = sql.prepare(`
+    SELECT id, feature, at, price, hosted, personal, reserved, refunded, settled
+    FROM credit_receipts WHERE customer=?
+    UNION ALL
+    SELECT u.id, u.data->>'feature', u.at, NULL,NULL,NULL,NULL,NULL,NULL
+    FROM usage u WHERE u.customer=? AND u.data->>'feature' IN ('probe','content','keyword-mining')
+    AND NOT EXISTS (SELECT 1 FROM credit_receipts c WHERE c.id=u.id AND c.customer=u.customer)
+    ORDER BY at DESC, id DESC LIMIT ? OFFSET ?`)
+    .all(customerId, customerId, size + 1, size * (page - 1));
+  return {
+    page, hasMore: records.length > size, net: Number(totals.net), refunded: Number(totals.refunded),
+    pending: Number(totals.pending), reserved: Number(totals.reserved),
+    rows: records.slice(0, size).map(row => ({
+      id: String(row.id), feature: String(row.feature), at: Number(row.at),
+      price: row.price == null ? null : Number(row.price), hosted: Number(row.hosted), personal: Number(row.personal),
+      reserved: row.reserved == null ? null : Number(row.reserved),
+      refunded: row.refunded == null ? null : Number(row.refunded),
+      settled: row.settled == null ? null : Number(row.settled),
+      net: row.refunded == null ? null : Number(row.reserved) - Number(row.refunded),
+    })),
+  };
+}
+
 function decryptGatewaysList(raw: unknown): DistributionGateway[] {
   if (!Array.isArray(raw)) return [];
   const file = dbFilePath();
@@ -194,8 +228,8 @@ export function readSetting<T>(key: string): T | undefined {
 export function writeSetting(key: string, value: unknown) {
   if (key === "creditCosts") {
     const costs = value as Record<string, number>;
-    if (!costs || Object.keys(DEFAULT_CREDIT_COSTS).some((k) => !Number.isFinite(costs[k]) || costs[k] < 0))
-      throw new BusinessError("功能点数须为非负数。");
+    if (!costs || Object.keys(DEFAULT_CREDIT_COSTS).some((k) => !Number.isSafeInteger(costs[k]) || costs[k] < 0))
+      throw new BusinessError("功能点数须为非负整数。");
   }
   if (
     key === "apiUsageRates" &&

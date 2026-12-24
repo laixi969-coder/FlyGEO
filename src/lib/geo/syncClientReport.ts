@@ -66,14 +66,14 @@ export async function syncReport(brandId: string): Promise<ReportHandle | null> 
   const ownerReport = await lookupReport(brandId);
   if (!ownerReport) return null;
   if (active.has(brandId)) return syncReport(brandId);
-  const { brands, prompts, probes } = useGeoStore.getState();
+  const { brands, prompts, probes, articles, actionItems } = useGeoStore.getState();
   const brand = brands.find(b => b.id === brandId);
   if (!brand) throw new Error("找不到当前品牌");
-  const raw = makeClientReport(brand, prompts, probes);
+  const raw = makeClientReport(brand, prompts, probes, articles, actionItems);
   const task = (async () => {
     const response = await productFetch("/api/client-reports/manage", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ brand: brandId, action:"sync",id:ownerReport.id, revision: ownerReport.revision, data: ownerReport.options?forDelivery(raw,ownerReport.options):raw })
+      body: JSON.stringify({ brand: brandId, action:"sync",id:ownerReport.id, revision: ownerReport.revision, data: ownerReport.options?forDelivery(raw,ownerReport.options):forDelivery(raw,{issuer:"",originals:true,notes:true,conversations:true}) })
     });
     const result = await response.json();
     if (!response.ok) {
@@ -125,12 +125,14 @@ export function watchClientReports() {
   window.addEventListener("storage", fromOtherTab);
   window.addEventListener("online", retry);
   const unsubscribe = useGeoStore.subscribe((next, previous) => {
-    if (next.prompts === previous.prompts && next.probes === previous.probes && next.brands === previous.brands) return;
+    if (next.prompts === previous.prompts && next.probes === previous.probes && next.brands === previous.brands && next.articles===previous.articles && next.actionItems===previous.actionItems) return;
+    markRows(next.articles, previous.articles);
+    markRows(next.actionItems, previous.actionItems);
     markRows(next.prompts, previous.prompts);
     markRows(next.probes, previous.probes);
     if (next.brands !== previous.brands) {
-      const names = new Map(previous.brands.map(b => [b.id, b.name]));
-      for (const b of next.brands) if (names.get(b.id) !== b.name) changed.add(b.id);
+      const names = new Map(previous.brands.map(b => [b.id, b]));
+      for (const b of next.brands) if (names.get(b.id) !== b) changed.add(b.id);
     }
     if (!changed.size) return;
     clearTimeout(timer);
