@@ -19,6 +19,7 @@ import {
 import { GeoShell } from "@/components/shell/GeoShell";
 import { syncAccount } from "@/components/shell/CustomerStatement";
 import { getBrandMeasurements } from "@/lib/geo/measurements";
+import { savedLocally, storageStatus, subscribeStorage } from "@/store/workspaceStorage";
 import { useGeoStore } from "@/store/useGeoStore";
 import {
   getActiveMediaGateways,
@@ -51,6 +52,7 @@ export default function MediaDistributionPage() {
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
   const brandProbes = useMemo(() => getBrandMeasurements(probes, brand?.id, brand), [probes, brand]);
+  const storage = React.useSyncExternalStore(subscribeStorage, storageStatus, () => "loading");
   const brandArticles = articles.filter((a) => a.brandId === brand?.id);
   const brandOrders = mediaOrders.filter((o) => o.brandId === brand?.id);
 
@@ -231,6 +233,7 @@ export default function MediaDistributionPage() {
         }
       }
 
+      await savedLocally();
       setDispatchMsg(dispatchNote);
       setSelectedChannel(null);
       setCustomTitle("");
@@ -490,6 +493,13 @@ export default function MediaDistributionPage() {
                         <span>{ord.publishedUrl}</span>
                         <ExternalLink className="h-3 w-3" />
                       </a>
+                    )}
+                    {storage === "ready" && ord.articleId && ord.publishedUrl && brandArticles.some(article =>
+                      orderMatchesArticle(ord, article) && article.publishedUrl === ord.publishedUrl
+                    ) && (
+                      <Link className="ml-3 font-medium text-[var(--accent)] underline" href={"/effect#article-" + encodeURIComponent(ord.articleId)}>
+                        前往复测此稿
+                      </Link>
                     )}
                   </div>
 

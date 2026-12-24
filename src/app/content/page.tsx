@@ -1,5 +1,6 @@
 "use client";
 
+import { savedLocally, storageStatus, subscribeStorage } from "@/store/workspaceStorage";
 import { publishIssue } from "@/lib/geo/publication";
 import { checkPlanBeforeEdit } from "@/lib/geo/retestClient";
 import { confirmedCitation, pageKey } from "@/lib/geo/verification";
@@ -59,6 +60,8 @@ function ContentStudioInner() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeArticleId, setActiveArticleId] = useState<string>(brandArticles[0]?.id || "");
   const [backfillUrl, setBackfillUrl] = useState(brandArticles[0]?.publishedUrl || "");
+  const storage = React.useSyncExternalStore(subscribeStorage, storageStatus, () => "loading");
+  const [savingLink, setSavingLink] = useState<string>();
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -133,6 +136,29 @@ function ContentStudioInner() {
       setGenerating(false);
     }
   };
+
+  async function saveLink(article: GeoArticle) {
+    const url = backfillUrl.trim();
+    if (savingLink) return;
+    if (url && !pageKey(url)) {
+      setErrorMsg("请填写有效的 HTTP 或 HTTPS 发布链接");
+      return;
+    }
+    setSavingLink(article.id);
+    setErrorMsg(null);
+    try {
+      if (url !== article.publishedUrl) await checkPlanBeforeEdit(article);
+      const current = useGeoStore.getState().articles.find(a => a.id === article.id);
+      if (!current || current.revision !== article.revision || current.linkRecordedAt !== article.linkRecordedAt)
+        throw Error("稿件版本或发布页已变化，请重新核对。");
+      updateArticle(article.id, { publishedUrl: url, status: url ? "published" : "draft" });
+      await savedLocally();
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : "发布链接保存失败");
+    } finally {
+      setSavingLink(undefined);
+    }
+  }
 
   const handleCopy = async (text: string) => {
     try {
@@ -284,7 +310,7 @@ function ContentStudioInner() {
                       <div className="truncate font-medium text-[var(--ink-1)]">{art.title}</div>
                       <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">
                         {art.platform} ·{" "}
-                        {art.status === "published"
+                        {art.id === savingLink ? "正在保存发布页…" : storage === "error" ? "本机尚未保存" : art.status === "published"
                           ? "已发布回填"
                           : art.status === "indexed"
                             ? (confirmedCitation(art) ? "服务商同页引用" : "历史或人工标记 · 待核")
@@ -524,31 +550,24 @@ function ContentStudioInner() {
                   </div>
                   <div className="mt-2.5 flex flex-wrap gap-2">
                     <input
+                      disabled={!!savingLink}
                       value={backfillUrl}
                       onChange={(e) => setBackfillUrl(e.target.value)}
                       placeholder="粘贴发布后的知乎 / 小红书 / 公众号 / 官网文章 URL"
                       className="h-9 flex-1 rounded-lg border border-[var(--border-strong)] bg-white px-3 font-mono text-xs outline-none focus:border-[var(--accent)]"
                     />
                     <button
-                      onClick={async () => {
-                        if (backfillUrl.trim() && !pageKey(backfillUrl.trim())) {
-                          setErrorMsg("请填写有效的 HTTP 或 HTTPS 发布链接");
-                          return;
-                        }
-                        if (backfillUrl.trim() !== activeArticle.publishedUrl) {
-                          try { await checkPlanBeforeEdit(activeArticle); }
-                          catch (e) { setErrorMsg((e as Error).message); return; }
-                        }
-                        setErrorMsg(null);
-                        updateArticle(activeArticle.id, {
-                          publishedUrl: backfillUrl.trim(),
-                          status: backfillUrl.trim() ? "published" : "draft",
-                        });
-                      }}
+                      disabled={!!savingLink}
+                      onClick={() => void saveLink(activeArticle)}
                       className="h-9 rounded-lg bg-[var(--accent)] px-4 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
                     >
-                      保存回填链接
+                      {savingLink === activeArticle.id ? "保存中…" : "保存回填链接"}
                     </button>
+                    {!savingLink && storage === "ready" && activeArticle.publishedUrl && backfillUrl.trim() === activeArticle.publishedUrl && (
+                      <Link href={"/effect#article-" + encodeURIComponent(activeArticle.id)} className="font-medium text-[var(--accent)] underline">
+                        前往复测此稿
+                      </Link>
+                    )}
                     <button
                       onClick={() => updateArticle(activeArticle.id, { status: "indexed" })}
                       className="h-9 rounded-lg border border-[var(--border-strong)] bg-white px-3 text-xs font-medium text-[var(--up)] hover:bg-[var(--up-soft)]"

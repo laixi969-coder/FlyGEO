@@ -166,7 +166,7 @@ test("负面序号、人工否决和旧版反馈不得提升渠道得分", () =>
     undefined,
   );
 });
-test("多稿按当前证据更新，换页和删除不沿用旧结论。修改稿件需重审，旧订单可追溯", () => {
+test("多稿按当前证据更新，换页和删除不沿用旧结论。修改稿件需重审，旧订单可追溯", async () => {
   const { getState, setState } = useGeoStore;
   setState({ brands: [brand], probes: [before, after], articles: [], actionItems: [], mediaOrders: [] });
   const store = getState();
@@ -187,17 +187,16 @@ test("多稿按当前证据更新，换页和删除不沿用旧结论。修改�
   const latest = () => getState().articles.find((x) => x.id === a.id)!;
   store.updateArticle(a.id, { publishedUrl: article.publishedUrl });
   assert.equal(status(), "published");
-  const v = verifyArticle(
-    latest(),
-    [before, after],
-    [{ ...after, roundId: "later", createdAt: new Date().toISOString() }],
-  );
-  store.recordArticleVerification(a.id, v);
+  const result = { ...after, id: "new-answer", roundId: "later", createdAt: new Date().toISOString() };
+  const v = verifyArticle(latest(), [before, after], [result]);
+  await store.recordArticleVerification(a.id, v, [result]);
+  assert.equal(getState().probes.filter(p => p.id === result.id).length, 1);
   assert.equal(status(), "verified");
   store.updateArticle(b.id, { publishedUrl: "https://news.example/b" });
   assert.equal(status(), "verified");
   store.updateArticle(a.id, { publishedUrl: "https://news.example/replaced" });
-  store.recordArticleVerification(a.id, v);
+  await store.recordArticleVerification(a.id, v, [result]);
+  assert.equal(getState().probes.filter(p => p.id === result.id).length, 1);
   assert.equal(status(), "published");
   store.deleteArticle(b.id);
   store.updateArticle(a.id, { publishedUrl: "" });

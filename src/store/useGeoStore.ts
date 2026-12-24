@@ -704,7 +704,7 @@ export interface GeoState {
   addReputation: (item: Omit<ReputationItem, "id">) => void;
   addArticle: (article: Omit<GeoArticle, "id" | "createdAt" | "updatedAt">) => GeoArticle;
   updateArticle: (id: string, patch: Partial<GeoArticle>) => void;
-  recordArticleVerification: (id: string, verification: ArticleVerification) => void;
+  recordArticleVerification: (id: string, verification: ArticleVerification, samples: ProbeResult[]) => Promise<void>;
   deleteArticle: (id: string) => void;
 
   addActionItem: (item: Omit<ActionItem, "id" | "createdAt">) => ActionItem;
@@ -1811,21 +1811,25 @@ export const useGeoStore = create<GeoState>()(
           return { articles, actionItems: reconcileAction(s.actionItems, articles, article) };
         }),
 
-      recordArticleVerification: (id, verification) =>
+      recordArticleVerification: async (id, verification, samples) => {
+        // Save answers and the corresponding decision in one workspace transaction.
         set((s) => {
+          const probes = mergeSamples(s.probes, samples);
           const old = s.articles.find(a => a.id === id);
           const e = verification.evidence;
           if (!old || !e || e.targetUrl !== (old.publishedUrl || "") ||
             (e.recordedAt && e.recordedAt !== old.linkRecordedAt) ||
             (e.revision && e.revision !== (old.revision ?? 1)) ||
-            (e.afterRound && [old.verification, ...(old.verificationHistory ?? [])].some(v => v?.evidence?.afterRound === e.afterRound))) return s;
+            (e.afterRound && [old.verification, ...(old.verificationHistory ?? [])].some(v => v?.evidence?.afterRound === e.afterRound))) return { probes };
           const article = { ...old, verification, updatedAt: new Date().toISOString() };
           if (old.verification) article.verificationHistory = [...(old.verificationHistory ?? []), old.verification];
           if (confirmedCitation(article)) article.status = "indexed";
           else if (old.status === "indexed" && old.verification?.evidence) article.status = old.publishedUrl ? "published" : "draft";
           const articles = s.articles.map(a => a.id === id ? article : a);
-          return { articles, actionItems: reconcileAction(s.actionItems, articles, article) };
-        }),
+          return { probes, articles, actionItems: reconcileAction(s.actionItems, articles, article) };
+        });
+        await savedLocally();
+      },
 
       deleteArticle: (id) =>
         set((s) => {

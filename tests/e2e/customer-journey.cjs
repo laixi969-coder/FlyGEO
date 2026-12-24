@@ -1,0 +1,373 @@
+const { before, after, test } = require("node:test");
+const { chromium } = require("playwright");
+const { spawn, execFileSync } = require("node:child_process");
+const { once } = require("node:events");
+const { createServer } = require("node:net");
+const {
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+  existsSync,
+  cpSync,
+  constants,
+} = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join, resolve } = require("node:path");
+const assert = require("node:assert/strict");
+const delay = require("node:timers/promises").setTimeout;
+const question = "上海小办公室买哪款咖啡机比较好，有什么品牌推荐？";
+const target = "https://news.example/office";
+const traceText = "推荐云溪。请核对咖啡机保养成本。";
+const root = mkdtempSync(join(tmpdir(), "fg-journey-build-"));
+const source = resolve(__dirname, "../..");
+
+// Keep the real Next routes and model adapters. Only the test child's outbound transport is replaced.
+// Build outside the checkout so that neither .env.local nor a running development build is touched.
+before(() => {
+  const copy = (from, to) =>
+    cpSync(from, to, { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true });
+  for (const name of [
+    "src",
+    "public",
+    "package.json",
+    "package-lock.json",
+    "tsconfig.json",
+    "postcss.config.mjs",
+    "node_modules",
+  ])
+    copy(join(source, name), join(root, name));
+  copy(join(source, "next.config.mjs"), join(root, "app.config.mjs"));
+  writeFileSync(
+    join(root, "next.config.mjs"),
+    `
+    import config from "./app.config.mjs";
+    export default {...config, serverExternalPackages:[...(config.serverExternalPackages??[]),"undici"]};
+  `,
+  );
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, NEXT_TELEMETRY_DISABLED: "1" };
+  execFileSync(process.execPath, ["node_modules/next/dist/bin/next", "build"], {
+    cwd: root,
+    env,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  copy(join(root, ".next/static"), join(root, ".next/standalone/.next/static"));
+  copy(join(root, "public"), join(root, ".next/standalone/public"));
+});
+after(() => rmSync(root, { recursive: true, force: true }));
+
+async function run(hosted) {
+  const serverDir = join(root, ".next/standalone");
+  const dir = mkdtempSync(join(tmpdir(), "fg-acceptance-"));
+  const trace = join(dir, "trace");
+  const calls = () =>
+    existsSync(trace)
+      ? readFileSync(trace, "utf8")
+          .trim()
+          .split("\n")
+          .map((s) => JSON.parse(s))
+      : [];
+  const socket = createServer().listen(0, "127.0.0.1");
+  await once(socket, "listening");
+  const port = socket.address().port;
+  await new Promise((r) => socket.close(r));
+  const base = "http://127.0.0.1:" + port;
+  const env = {
+    PATH: process.env.PATH,
+    HOME: process.env.HOME,
+    HOSTNAME: "127.0.0.1",
+    PORT: String(port),
+    NODE_ENV: "production",
+    NEXT_TELEMETRY_DISABLED: "1",
+    FLYGEO_BUSINESS_DB: join(dir, "test.sqlite"),
+    FLYGEO_REPORT_DIR: join(dir, "reports"),
+    FLYGEO_ACCESS_MODE: "customers",
+    FLYGEO_RETEST_ENABLED: "0",
+    FLYGEO_CHECK_ENGINES: "deepseek",
+    DEEPSEEK_API_KEY: "fixture-server",
+    JOURNEY_TRACE: trace,
+  };
+  const server = spawn(process.execPath, ["--require", join(__dirname, "provider.cjs"), "server.js"], {
+    cwd: serverDir,
+    env,
+    stdio: ["ignore", "ignore", "inherit"],
+  });
+  let browser, p, stage;
+  const errors = [];
+  const requestErrors = [];
+  const step = (s) => {
+    stage = s;
+    console.log(s);
+  };
+  try {
+    browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH });
+    async function newPage(width) {
+      const ctx = await browser.newContext({ viewport: { width, height: 900 } });
+      await ctx.route("**/*", (route) =>
+        new URL(route.request().url()).origin === base ? route.continue() : route.abort(),
+      );
+      const page = await ctx.newPage();
+      page.setDefaultTimeout(10000);
+      page.on("dialog", (d) => d.accept());
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("response", (r) => {
+        if (r.status() >= 400 && r.url().includes("/api/"))
+          requestErrors.push([r.status(), new URL(r.url()).pathname]);
+      });
+      return page;
+    }
+    p = await newPage(1366);
+    const goto = async (path) => {
+      await p.goto(base + path);
+      await p.locator("main").first().waitFor();
+    };
+    const btn = (name, scope = p) => scope.getByRole("button", { name, exact: typeof name === "string" });
+    const see = (text, scope = p) =>
+      scope
+        .getByText(text, { exact: typeof text === "string" })
+        .first()
+        .waitFor();
+    const click = (name, scope) => btn(name, scope).first().click();
+    const response = (path) =>
+      p.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === "POST");
+    step("访客快检");
+    for (let i = 0; i < 60; i++) {
+      try {
+        if ((await fetch(base + "/login")).ok) break;
+      } catch {}
+      await delay(100);
+    }
+    await goto("/check");
+    await p.waitForLoadState("networkidle");
+    await p.getByLabel("品牌名称").fill("青岚");
+    await p.getByLabel("主营业务").fill("咖啡机");
+    await p.getByLabel("目标地区").fill("上海");
+    await click("看看客户会怎么问");
+    await p.getByLabel("检测问题").fill(question);
+    await click("开始免费检测");
+    await see("查看回答原文");
+    assert.equal(calls().filter((c) => c.kind === "quick").length, 1);
+    await click("自己持续监测");
+    await p.getByLabel("每题抽样").selectOption("3");
+    await click("登录或免费开户");
+    step("注册与接收快检");
+    await p.waitForURL("**/login?from=check", { waitUntil: "networkidle" });
+    await click("免费开户");
+    await p.locator("[name=companyName]").fill("青岚合成测试公司");
+    await p.locator("[name=email]").fill("case@example.test");
+    await p.locator("[name=password]").fill("Fake-journey-7619");
+    await click("免费开户并继续");
+    await p.waitForURL("**/onboard");
+    await p.getByRole("checkbox", { name: /在本机保留/ }).check();
+    await click("确认加入题库");
+    await p.waitForURL("**/probes#question-bank");
+    await p.getByText(/访客快检 · 1 题/).click();
+    await p.locator("details[open] details summary").filter({ hasText: "DeepSeek" }).first().click();
+    await see(traceText);
+    assert.equal(await p.locator('[title="每题每引擎重复抽样次数"]').inputValue(), "3");
+    assert.equal(calls().length, 1);
+    step(hosted ? "切换到合成付费套餐" : "接入自带模型");
+    if (hosted) {
+      execFileSync(
+        process.execPath,
+        [
+          "--import",
+          "tsx",
+          "-e",
+          `
+        const {customers,storeCustomer,writeSetting}=require("./src/lib/business/database");
+        const {CURATED_MEDIA_CHANNELS}=require("./src/data/mediaChannels");
+        const account=customers().find(t=>t.email==="case@example.test");
+        if(!account)throw Error("missing test account");
+        storeCustomer({...account,planId:"cn-pro",credits:500});
+        writeSetting("mediaChannels",[{...CURATED_MEDIA_CHANNELS[0],priceYuan:120,gatewayId:"publisher"}]);
+        writeSetting("distributionGateways",[{id:"publisher",name:"测试出版网关",isDefault:true,enabled:true,scope:"media",
+          preset:"custom_webhook",endpointUrl:"https://publisher.example/orders",authMode:"none"}]);
+      `,
+        ],
+        { env, cwd: root, stdio: "inherit" },
+      );
+    } else {
+      await goto("/settings/api");
+      const key = p.getByPlaceholder("粘贴 DeepSeek 的 API Key");
+      await key.fill("fixture-personal");
+      const [catalog] = await Promise.all([
+        p.waitForResponse((r) => r.url().includes("/api/geo/") && r.request().method() === "POST"),
+        key.blur(),
+      ]);
+      assert.ok(catalog.ok());
+    }
+    await goto("/probes");
+    step("三样本基线、刷新和缺项重试");
+    await click(/已选模型实测/);
+    await see(/1 个失败样本待补/);
+    assert.equal(calls().filter((c) => c.kind === "probe").length, 3);
+    await p.reload();
+    await p.getByText(/1 个失败样本待补/).click();
+    await click("只补这 1 个失败样本");
+    await see(/成功 3\/3/);
+    assert.equal(calls().filter((c) => c.kind === "probe").length, 4);
+    step("人工核验与行动排期");
+    await p.locator('a[href^="#answer-"]').first().click();
+    await click("提及但非推荐");
+    await p.getByPlaceholder(/记录核验依据/).fill("敏感内部注释99");
+    await click("保存核验");
+    await see("已记录");
+    await click(/查看本题行动/);
+    await p.waitForURL("**/actions**");
+    await see(/提及未推荐/);
+    await click(/加入排期/);
+    await click("打开稿件工坊");
+    step("撰稿、审校、登记发布页");
+    await click("生成适配稿件与合规自检");
+    await see(/小办公室选咖啡机要看什么/);
+    assert.equal(calls().filter((c) => c.kind === "article").length, 1);
+    for (let i = 0; i < 5; i++) await click(/点击核对/);
+    await see(/5 \/ 5 已核对/);
+    if (hosted) {
+      await p.getByRole("link", { name: "媒体发稿", exact: true }).last().click();
+      await click("提交发稿单");
+      await p.getByLabel(/执行发稿的 API 网关/).selectOption("publisher");
+      const [sent] = await Promise.all([response("/api/geo/publish-media"), click("确认提交")]);
+      assert.ok(sent.ok());
+      assert.equal(calls().filter((c) => c.kind === "publish").length, 1);
+      await see(/DEMO-PUBLISH-99/);
+    } else {
+      await p.getByPlaceholder(/粘贴发布后/).fill(target);
+      await click("保存回填链接");
+      await see(/已发布回填/);
+    }
+    step("验证发布页持久化");
+    const toRetest = p.getByRole("link", { name: "前往复测此稿" });
+    await toRetest.waitFor();
+    await p.reload();
+    await toRetest.click();
+    step("复用基线复测");
+    await see(/目标问句：/);
+    await see(/每题 3 次 · 共 3 个样本/);
+    if (!hosted) {
+      step("故意减少复测样本，引用不能代替完整可比复测");
+      await p.getByLabel("手动调整复测配置").check();
+      const [observation] = await Promise.all([response("/api/geo/probe"), click("仅观察本轮")]);
+      assert.ok(observation.ok());
+      await see(/不可比 · 抽样数 3 → 1/);
+      await see("仅观察本轮");
+      await goto("/actions");
+      await see("已发布");
+      assert.equal(await p.getByText("已完成可比复测", { exact: true }).count(), 0);
+      await goto("/effect");
+    }
+    const [probe] = await Promise.all([response("/api/geo/probe"), click("按当前条件复测")]);
+    assert.ok(probe.ok());
+    await see(/服务商同页引用/);
+    await see("按当前条件复测");
+    await p.reload();
+    await see(/服务商同页引用/);
+    assert.equal(calls().filter((c) => c.kind === "probe").length, hosted ? 7 : 8);
+    assert.ok(
+      calls()
+        .filter((c) => c.kind === "quick" || c.kind === "probe")
+        .every((c) => c.question === question),
+    );
+    await goto("/actions");
+    await see("已完成可比复测");
+    step("点数与营销报告核对");
+    await goto("/account");
+    const net = hosted ? 50 : 0;
+    await see("已结算净消耗 " + net + " 点");
+    const info = await (await p.request.get(base + "/api/v1/customer/account?includeUsage=1")).json();
+    assert.equal(info.credits, 500 - net);
+    assert.equal(info.creditStatement.refunded, hosted ? 5 : 0);
+    assert.equal(info.creditStatement.reserved, hosted ? 55 : 0);
+    assert.equal(info.creditStatement.rows.length, hosted ? 4 : 5);
+    await goto("/effect");
+    const [report] = await Promise.all([
+      response("/api/geo/marketing-report"),
+      click(hosted ? "生成月度营销报告" : /生成即时营销报告/),
+    ]);
+    assert.ok(report.ok());
+    const doc = await report.json();
+    assert.match(doc.markdownContent, /小办公室选咖啡机要看什么/);
+    assert.match(
+      doc.markdownContent,
+      /建稿 1 篇，登记发布 1 篇，复测 1 篇，其中可比 1 篇，服务商同页引用 1 篇/,
+    );
+    step("分享与客户查证");
+    const panel = p.locator("#client-report-link");
+    await panel.getByLabel(/回答原文和来源/).check();
+    await panel.getByLabel(/稿件标题与复测验收/).check();
+    await click("预览分享内容", panel);
+    await click("确认创建固定快照", panel);
+    await see(/已创建客户链接/, panel);
+    const href = await panel.getByRole("link", { name: /打开报表/ }).getAttribute("href");
+    const owner = p;
+    p = await newPage(390);
+    await p.goto(new URL(href, base).href, { waitUntil: "networkidle" });
+    await p.getByRole("button").filter({ hasText: question }).click();
+    await see(/同条件可比/);
+    await see(/已关联同题行动/);
+    await see(/基线 · 3 份回答/);
+    await see(/复测 · 3 份回答/);
+    await see(/明确推荐 0\/3/);
+    await see(/明确推荐 3\/3/);
+    assert.equal(await p.getByRole("link", { name: "打开发布页" }).getAttribute("href"), target);
+    assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.ok(!(await p.locator("body").textContent()).includes(traceText));
+    assert.doesNotMatch(await p.content(), /敏感内部注释99|fixture-personal|fixture-server/);
+    await see(/人工核验 · 提及但未推荐/);
+    const snapshot = await p
+      .getByRole("link", { name: /本条实测快照/ })
+      .first()
+      .getAttribute("href");
+    assert.equal((await p.request.get(new URL(snapshot, base).href)).status(), 200);
+    const reader = p;
+    p = owner;
+    step("凭据验收与刷新");
+    await click(/刷新有效链接/, panel);
+    await see(/1 个外部浏览器打开/, panel);
+    await see(/已登记验收 0 \/ 已交付 0/, panel);
+    await click("登记已交付", panel);
+    await panel.getByLabel("验收凭据编号").fill("DEMO-RECEIPT-99");
+    await click("登记验收", panel);
+    await see(/已验收 · DEMO-RECEIPT-99/, panel);
+    await p.reload();
+    await see(/已登记验收 1 \/ 已交付 1/, panel);
+    await reader.reload();
+    assert.doesNotMatch(await reader.content(), /DEMO-RECEIPT-99|fixture-personal|fixture-server/);
+    step("撤销报告与历史快照");
+    await click("撤销", panel);
+    await see("链接已撤销。", panel);
+    assert.equal((await reader.request.get(new URL(href, base).href)).status(), 404);
+    assert.equal((await reader.request.get(new URL(snapshot, base).href)).status(), 404);
+    assert.equal(
+      (
+        await reader.request.get(
+          base +
+            "/api" +
+            href.replace("/client-report/", "/client-reports/") +
+            "/evidence?revision=1&question=0",
+        )
+      ).status(),
+      404,
+    );
+    assert.deepEqual(errors, []);
+    assert.deepEqual(requestErrors, []);
+    console.log(hosted ? "托管密钥、网关与月报通过" : "自带密钥、手工回填与即时报告通过");
+  } catch (error) {
+    console.error(
+      "失败步骤",
+      stage,
+      errors,
+      requestErrors,
+      calls().map((c) => c.kind),
+    );
+    throw error;
+  } finally {
+    await browser?.close();
+    server.kill();
+    if (server.exitCode === null && !server.signalCode) await once(server, "exit").catch(() => {});
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+test("快检到验收 · 自带密钥、人工发布和不可比补测", () => run(false));
+test("快检到验收 · 托管密钥、网关和月报", () => run(true));

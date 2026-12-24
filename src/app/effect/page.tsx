@@ -43,7 +43,6 @@ export default function EffectPage() {
     engines,
     creditCosts,
     envConfiguredIds,
-    addProbeResults,
     recordArticleVerification,
   } = useGeoStore();
 
@@ -153,8 +152,7 @@ export default function EffectPage() {
       const newResults = data.results as ProbeResult[];
       if (!newResults.length) throw new Error(data.errors?.[0]?.message || "本轮未取得实测回答，请重试。");
       const verification = verifyArticle(art, brandProbes, newResults, data.errors?.length ?? 0);
-      await addProbeResults(newResults);
-      recordArticleVerification(art.id, verification);
+      await recordArticleVerification(art.id, verification, newResults);
       setNow(Date.now());
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "复测验证失败");
