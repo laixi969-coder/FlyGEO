@@ -94,17 +94,54 @@ test("workspace authentication, report ownership and public tracking survive pro
   const revisions = await Promise.all(["甲", "乙"].map(brand => post(manage,
     { ...payload, revision: 1, data: { ...payload.data, brand } }, { ...auth, cookie })));
   assert.deepEqual(revisions.map(r => r.status).sort(), [200, 409]);
-  assert.equal((await request("/client-report/" + report.id)).status, 200);
+  const dashboard = await request("/client-report/" + report.id);
+  assert.equal(dashboard.status, 200);
+  assert.doesNotMatch(dashboard.headers.get("content-security-policy"), /unsafe-eval/);
   assert.equal((await request("/client-report/" + report.id + "/snapshot/1/0/0")).status, 200);
   const evidence = await request("/api/client-reports/" + report.id + "/evidence?revision=1&question=0");
   assert.equal((await evidence.json()).samples[0].answer, "合成回答");
 
   const fixedBody={...payload,action:"create",mode:"fixed",days:7,issuer:"验收团队"};
   const create=async body=>(await (await post(manage,body,{...auth,cookie})).json()).report;
+  for (const invalid of [
+    { recommendation:"明确推荐", mentioned:false },
+    { recommendation:"明确推荐", mentioned:true, review:{ verdict:"not_recommended", note:"已核实" } },
+    { date:"2025-02-31" },
+  ]) {
+    const data = { ...payload.data, questions:[{ ...question, samples:[{ ...question.samples[0], ...invalid }] }] };
+    assert.equal((await post(manage,{ ...fixedBody, data },{ ...auth,cookie })).status,400);
+  }
   const fixed=await create(fixedBody);
   assert.notEqual(fixed.id,report.id);
   const raw=id=>request("/api/client-reports/"+id+"/evidence?revision=1&question=0");
   assert.equal((await (await raw(fixed.id)).json()).samples[0].answer,"");
+  const international = { ...question.samples[0], platform:"openai", model:"gpt-fixture", answer:"海外样本" };
+  const selected = { ...fixedBody, data: { ...payload.data,
+    questions: [{ ...question, samples:[...question.samples, international] }] }, originals:true };
+  for (const platformIds of [[], ["bad-id"], ["openai","openai"], "openai"]) {
+    assert.equal((await post(manage,{...selected, platformIds},{...auth,cookie})).status,400);
+  }
+  const apiOnly = await create({ ...selected, platformIds:["openai"] });
+  assert.deepEqual(apiOnly.options.platformIds, ["openai"]);
+  assert.deepEqual((await (await raw(apiOnly.id)).json()).samples.map(s => s.answer), ["海外样本"]);
+  const consumerBody = { ...selected, platformIds:["openai"], consumer:true, data:{ ...selected.data, questions:[
+    { ...question, samples:[{...international,channel:"official_web",conversation:"https://chatgpt.com/uc/abc123",providerLinks:["https://example.com/"]},
+      {...international,channel:"official_app",device:"mobile"}] }] } };
+  const withConsumer = await create(consumerBody);
+  const observed = (await (await raw(withConsumer.id)).json()).samples;
+  assert.deepEqual(observed.map(s=>s.channel),["official_web","official_app"]);
+  assert.equal(observed[0].conversation,"");
+  assert.deepEqual(observed[0].providerLinks,[]);
+  const noConsumer = await create({...consumerBody, consumer:false});
+  assert.equal((await (await raw(noConsumer.id)).json()).samples.length,0);
+  const oldScope = await create(selected);
+  assert.deepEqual((await (await raw(oldScope.id)).json()).samples.map(s => s.answer), ["合成回答"]);
+  const scopedLive = await create({ ...selected, brand:"scoped-live", mode:"live", platformIds:["openai"] });
+  const sync = await post(manage, { ...selected, action:"sync", brand:"scoped-live", revision:1,
+    id:scopedLive.id, platformIds:["openai","deepseek"], data:{ ...selected.data, brand:"合成品牌第二版" } }, {...auth,cookie});
+  assert.equal(sync.status, 200);
+  const currentEvidence = await request("/api/client-reports/"+scopedLive.id+"/evidence?revision=2&question=0");
+  assert.deepEqual((await currentEvidence.json()).samples.map(s => s.platform), ["openai"]);
   const checked = { ...question.samples[0], answer:"验收原文", recommendation:"信息有误", mentioned:true,
     providerLinks:["https://news.example/edition"], review:{verdict:"incorrect_info", note:"内部备注"} };
   const pair = { title:"验收稿标题", page:"https://news.example/edition", date:"2026-10-03T00:00:00Z",

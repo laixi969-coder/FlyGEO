@@ -1,3 +1,12 @@
+export function downloadBlob(content: string, filename: string, mime: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: mime }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function csvCell(value: string | number | null | undefined) {
   let text = String(value ?? "");
   if (typeof value === "string" && /^(?:[\t\r\n]|[\s\u0000-\u001f]*[=+@\-＝＋＠－])/.test(text)) text = "'" + text;

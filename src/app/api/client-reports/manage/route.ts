@@ -1,5 +1,5 @@
 import { atomic, db, digest } from "@/lib/business/database";
-import { forDelivery, type DeliveryOptions, type ClientReportData } from "@/lib/geo/clientReport";
+import { forDelivery, parseReportPlatforms, type DeliveryOptions, type ClientReportData } from "@/lib/geo/clientReport";
 import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -133,6 +133,8 @@ export async function POST(req: NextRequest) {
       mode = b.mode;
       days = b.days;
       options = {
+        platformIds: parseReportPlatforms(b.platformIds),
+        consumer: b.consumer === true,
         issuer: typeof b.issuer === "string" ? b.issuer.trim().slice(0, 60) : "",
         originals: b.originals === true,
         notes: b.notes === true,
@@ -236,6 +238,8 @@ export async function POST(req: NextRequest) {
         ...forDelivery(data, options),
         delivery: { ...options, mode: row.mode, expires: row.expires },
       };
+    } else {
+      data = forDelivery(data, options);
     }
     const last = await saveEdition(key, expected, data);
     if (row && getLink(key)?.revoked) throw new RevisionConflict();

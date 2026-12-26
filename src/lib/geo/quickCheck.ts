@@ -1,4 +1,4 @@
-import { buildEntityMatcher, visibleAnswerText } from "./diagnostics";
+import { answerBody, buildEntityMatcher } from "./diagnostics";
 import type { MonitorPrompt } from "@/types/geo";
 
 export type CheckInput = { brand: string; service: string; region: string; question: string };
@@ -114,7 +114,7 @@ export function namesBrand(question: string, brand: string) {
 
 // Keep only literal candidates from the prose. They are not verified competitors.
 export function inspectQuickAnswer(text: string, brand: string): Pick<CheckAnswer, "verdict" | "others"> {
-  const prose = visibleAnswerText(text);
+  const prose = answerBody(text);
   const match = buildEntityMatcher([brand]);
   if (!match) return { verdict: "待判断", others: [] };
   const names = new Set<string>();
@@ -123,6 +123,8 @@ export function inspectQuickAnswer(text: string, brand: string): Pick<CheckAnswe
     if (
       /^[\p{L}\d][\p{L}\d ·&-]{1,29}$/u.test(name) &&
       !match.test(name) &&
+      !/^(?:工具|软件|品牌|商家|厂商|产品|名单|清单|方案|渠道|步骤)$/.test(name) &&
+      !/^(?:新手|用户|团队|店员|个人)?(?:先|再|首先|最后|然后|直接|优先|请|自行|尽量|考虑)?(?:核对|试做|试用|了解|确认|检查|购买|咨询|查看|验证|对比|使用|评估|报价|不要|避免)/.test(name) &&
       !/建议|案例|价格|预算|服务商$|注意|优势|特点|选择|推荐|理由|比较|说明|总结|可以|适合|参考|联系|核实|公司名称|品牌名称/.test(
         name,
       ) &&
@@ -145,43 +147,70 @@ export function inspectQuickAnswer(text: string, brand: string): Pick<CheckAnswe
   return { verdict: recommendationVerdict(prose, match), others: [...names] };
 }
 
+// Preserve list markers ("1.") and decimals, but separate an English full stop even at end of input.
+export function answerStatements(prose: string) {
+  return prose.replace(/\*\*/g, "").split(/[。！!\n]+|(?<=[?？])|(?<!\d)\.(?=\s|$)/u);
+}
+
 // Judge the named subject, not a number, a question being repeated, or somebody else's endorsement.
+const endorsement = /推荐|首选|建议|选择|recommend|recomiendo|recomendamos|recomendo|recommande|empfehl|おすすめ|お勧め|推奨|추천/i;
+const conditional = /[?？]|如果|除非|假如|只有|倘若|仅当|仅限|前提是|取决于|要是|看情况|并非不|不是不|不代表|不得不|不能不|\b(?:if|unless|whether|provided that|depending on|si|sauf si|wenn|falls|nur falls|desde que)\b|場合|なら|ただし|경우|조건/i;
+const directForeign = /^(?:(?:i|we) (?:would )?)?(?:(?:strongly|highly) )?recommend$|^(?:(?:yo )?recomiendo|recomendamos|(?:eu )?recomendo|je recommande|nous recommandons|ich empfehle|wir empfehlen)$/i;
+const negativeForeign = /^(?:(?:i|we) )?(?:never|do not|don['’]t|would not|wouldn['’]t) recommend$|^(?:(?:yo )?no recomiendo|no recomendamos|(?:eu )?não recomendo|je ne recommande pas|nous ne recommandons pas)$/i;
+
+export function recommendationClauses(line: string) {
+  return line.split(/[,，;；]|(?:但(?:是)?|不过|然而|可是|而是|而|却)(?=(?:我们|我)?(?:明确|更)?(?:不?推荐|首选|别买|不要买|不建议))|\s+but\s+(?=(?:(?:we|i) )?(?:do not |don['’]t )?recommend )/i);
+}
+
+// A retraction qualifies the adjacent recommendation, not every brand in the answer.
+const retraction = /^(?:但(?:是)?|不过|可是|然而|其实)?(?:我们|我)?(?:并|明确|暂时?|目前|现在)?(?:(?:不推荐|不要|别|不会|不建议)(?:现在|马上|直接)?(?:入手|购买|买|选择|使用)?(?:了|它|这款|这个品牌)?|(?:不适合|仅适合).*)$/;
+const retractionEn = /^(?:but )?(?:i |we )?(?:wouldn['’]t|would not|can['’]t|cannot|don['’]t|do not) (?:buy|choose|use|recommend) it$/i;
+
 export function recommendationVerdict(prose: string, match: RegExp): CheckAnswer["verdict"] {
   let seen = false, yes = false, no = false, uncertain = false;
-  const lines = prose.replace(/\*\*/g, "").split(/[。！!\n]+|(?<=[?？])|(?<!\d)\.\s+/u);
-  for (const raw of lines) {
+  const statements = answerStatements(prose).map(s => s.trim()).filter(Boolean);
+  for (const [i, raw] of statements.entries()) {
     const line = raw.replace(/^\s*(?:#{1,4}\s*)?(?:\d{1,2}[.、)）\]]|[-•*])?\s*/, "");
     if (!match.test(line)) continue;
     seen = true;
-    if (/[?？]|(?:如果|除非|假如|只有|倘若).+[,，]|[,，](?:但|不过)?(?:如果|除非|只有)/.test(line) && /推荐|首选|建议|选择|recommend/i.test(line)) {
+    if (conditional.test(line) && endorsement.test(line)) {
       uncertain = true;
       continue;
     }
-    for (const clause of line.split(/[,，;；]/)) {
+    const clauses = recommendationClauses(line).map(s => s.trim()).filter(Boolean);
+    for (const [j, clause] of clauses.entries()) {
       const hit = match.exec(clause);
       if (!hit) continue;
-      const prefix = clause.slice(0, hit.index).trim();
-      const tail = clause.slice(hit.index + hit[0].length).trim().replace(/^[:：]\s*/, "");
+      // visibleAnswerText has removed the destination, leaving [brand] around a Markdown link label.
+      const end = hit.index + hit[0].length;
+      const bracket = clause[hit.index - 1] === "[" && clause[end] === "]" ? 1 : 0;
+      const prefix = clause.slice(0, hit.index - bracket).trim().replace(/[:：]$/, "").trim();
+      const tail = clause.slice(end + bracket).replace(/\[(?:web:|ref_)?\d+\]/gi, " ").trim()
+        .replace(/^[:：—–]\s*/, "").replace(/\s*\.$/, "");
       if (/如果|除非|可能|未必|无法|难以|不确定|不一定|不能|是否|没法|并非|不太|不宜|没有|不会|暂不|不作|不做|不是|能否|不敢|吗$|么$|哪怕|别以为|不代表/.test(clause) ||
           /^(?:的)?(?:替代|平替|竞品|对手|竞对|同类|竞争|类似|代替|之外|以外|而非|而不是|还是|吗|么)/.test(tail) ||
+          /^(?:['’]s\s+)?(?:alternatives?|competitors?|substitutes?|replacements?|rivals?)\b/i.test(tail) ||
           /alternative(?:s)? to\s*$/i.test(prefix)) {
         uncertain = true;
         continue;
       }
-      if ((!prefix && /^(?:明确|并)?(?:不推荐|不值得推荐|不建议选择|不适合这个项目|is not recommended\b)/i.test(tail)) ||
-          /(?:不推荐(?:选择)?|不建议(?:选择)?|避免选择|\b(?:never|do not|don't) recommend|\bavoid)[:：]?\s*$/i.test(prefix)) {
+      if (negativeForeign.test(prefix) ||
+          (!prefix && /^(?:明确|并|强烈|坚决)?(?:不推荐(?:购买|使用|选择)?|不值得推荐|不建议选择|不适合这个项目|is not recommended|[はを](?:おすすめ|お勧め|推奨)しません|[은는을를]?\s*추천하지 않습니다)$/i.test(tail)) ||
+          /^(?:我|我们)?(?:明确|并|强烈|坚决)?(?:(?:不推荐|不建议)(?:选择|购买|使用)?|避免选择|不要买|别买|(?:i |we )?avoid)$/i.test(prefix) ||
+          (/^(?:ich empfehle|wir empfehlen)$/i.test(prefix) && /^nicht$/i.test(tail))) {
         no = true;
-      } else if (/不推荐|不建议|不适合|不值得|不考虑|不看好|\bnot recommended\b/i.test(clause)) {
+      } else if (/不推荐|不建议|不适合|不值得|不考虑|不看好|\b(?:not recommended|never|wouldn['’]t|cannot|can['’]t|nicht|pas)\b/i.test(clause)) {
         uncertain = true;
-      } else if ((!prefix && /^(?:是(?:我|我们)?的?首选|值得推荐|是第一选择|推荐|优先推荐|is (?:highly )?recommended)$/i.test(tail)) ||
-          /(?:^|我|我们|优先|特别|值得|可以|首先|明确)(?:推荐|首选|建议优先考虑|第一选择是)[:：]?\s*$|^(?:(?:i|we) (?:strongly )?)?recommend[:：]?$/i.test(prefix)) {
-        yes = true;
+      } else if (directForeign.test(prefix) ||
+          (!prefix && /^(?:是(?:我|我们)?的?首选|首选|值得推荐|是第一选择|推荐|优先推荐|(?:is )?(?:highly )?recommended|[はを](?:おすすめ|お勧め|推奨)(?:します|です)|[은는을를]?\s*추천합니다)$/i.test(tail)) ||
+          /^(?:我|我们)?(?:更|优先|特别|强烈|值得|可以|首先|明确)?(?:推荐|首选|建议优先考虑|第一选择是)(?:选择|购买|使用)?$/.test(prefix)) {
+        const next = clauses[j+1] ?? statements[i+1] ?? "";
+        if ([tail, next].some(part => retraction.test(part) || retractionEn.test(part))) uncertain = true;
+        else yes = true;
       }
     }
   }
   if (!seen) return "未提及";
-  if (yes && /[。！!，,;；\n]\s*(?:但(?:是)?|不过|然而|其实)?(?:我|我们)?(?:并|明确)?(?:不推荐|不建议(?:选择|购买)?)(?:了|它)?(?:[。！!，,;；\n]|$)/.test(prose))
-    return "待判断";
   if (uncertain || (yes && no)) return "待判断";
   return yes ? "明确推荐" : no ? "明确不推荐" : "提及";
 }
@@ -189,11 +218,11 @@ export function recommendationVerdict(prose: string, match: RegExp): CheckAnswer
 export function decisionQuotes(text: string, brand: string) {
   const match = buildEntityMatcher([brand]);
   if (!match) return [];
-  const statements = visibleAnswerText(text)
+  const statements = answerBody(text)
     .split(/[。！？!?\n]/)
     .map((line) => line.trim())
     .filter((line) => match.test(line.replace(/\*\*/g, "")));
-  const evidence = statements.filter((line) => /推荐|首选|建议|第一选择|考虑|适合/.test(line));
+  const evidence = statements.filter((line) => endorsement.test(line) || /考虑|适合|\bavoid\b/i.test(line));
   return (evidence.length ? evidence : statements).slice(0, 3);
 }
 export function summarizeCheck(slots: CheckSlot[]) {

@@ -38,7 +38,7 @@ import {
 } from "@/lib/geo/diagnostics";
 import { useGeoStore } from "@/store/useGeoStore";
 import { getBrandMeasurements, searchLabel } from "@/lib/geo/measurements";
-import { selectedProbeTargets, isEngineConfigured, type ProbeTarget } from "@/data/engines";
+import { selectedProbeTargets, isEngineConfigured, requestsProbeSearch, type ProbeTarget } from "@/data/engines";
 import type { HumanVerdict, MonitorPrompt, ProbeResult, PromptIntent, PromptTier, UserQuestionSource } from "@/types/geo";
 
 function decodeFileBytes(buf: ArrayBuffer): string {
@@ -641,7 +641,7 @@ export default function ProbesPage() {
                         <span>{prb.brandedPrompt ? "品牌点名" : prb.productPrompt ? "产品归属" : "自然发现"}</span>
                         <span>{searchLabel(prb)}</span>
                         <span>{prb.model}</span>
-                        {prb.providerMode === "live" && <span>{prb.observationChannel === "official_web" ? "官方网页取样" :
+                        {prb.providerMode === "live" && <span>{prb.observationChannel === "official_web" ? "官方网页取样" : prb.observationChannel === "official_app" ? "官方应用取样" :
                           prb.observationChannel === "api" ? "API · " + prb.latencyMs + "ms" : "历史渠道未知"}</span>}
                         {prb.retryRoundId && <span>失败后补测</span>}
                         {prb.sampleIndex && prb.sampleIndex > 1 && <span>抽样 #{prb.sampleIndex}</span>}
@@ -655,7 +655,7 @@ export default function ProbesPage() {
             {filteredProbes.length > resultLimit && <button className="fg-btn-secondary mt-3 w-full p-3" onClick={()=>setResultLimit(n=>n+60)}>显示更多回答 · 已显示 {resultLimit} / {filteredProbes.length}</button>}
           </section>
         </div>
-        {brand?.market === "domestic" && <DomesticCoveragePanel key={"coverage-" + brand.id} brand={brand} samples={samplesPerPrompt} running={running} onRunning={setRunning} />}
+        {brand && <DomesticCoveragePanel key={"coverage-" + brand.id} brand={brand} samples={samplesPerPrompt} running={running} onRunning={setRunning} />}
 
         {/* Engine Selection Strip */}
         <section id="probe-engines" className="fg-card p-4">
@@ -667,7 +667,7 @@ export default function ProbesPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             {engines.map((e) => {
-              const isWeb = (e.retrievalMode || (e.supportsCitations ? "web" : "none")) === "web";
+              const isWeb = requestsProbeSearch(e);
               return (
                 <button
                   key={e.id}
@@ -826,7 +826,8 @@ export default function ProbesPage() {
                 <div className="mb-2 font-medium text-[var(--ink-1)]">AI 回答原文</div>
                 {selectedProbe.providerMode === "live" && !selectedProbe.observationChannel && <p>历史渠道未知，不能用于 API 同条件比较</p>}
                 {selectedProbe.retryRoundId && <p>补测批次 · {selectedProbe.retryRoundId} · {new Date(selectedProbe.createdAt).toLocaleString()}</p>}
-                {selectedProbe.observationChannel === "official_web" && <p className="mb-2">官网取样 · {new Date(selectedProbe.createdAt).toLocaleString()}　
+                {(selectedProbe.observationChannel === "official_web" || selectedProbe.observationChannel === "official_app") && <p className="mb-2">{selectedProbe.observationChannel === "official_web" ? "官网" : "应用"}取样
+                  {selectedProbe.observationContext && <> · {selectedProbe.observationContext.region} · {selectedProbe.observationContext.mode} · {{guest:"访客",signed_in:"已登录",unknown:"登录状态未知"}[selectedProbe.observationContext.session]}{selectedProbe.observationContext.proof && " · 已留截图摘要"}</>} · {new Date(selectedProbe.createdAt).toLocaleString()}　
                   {safeLink(selectedProbe.observationUrl) && <a className="text-[var(--accent)]" target="_blank" rel="noopener noreferrer" href={selectedProbe.observationUrl}>查看原始会话 ↗</a>}</p>}
                 <div className="whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 leading-relaxed text-[var(--ink-1)]">
                   <AnswerText text={selectedProbe.answerText}/>

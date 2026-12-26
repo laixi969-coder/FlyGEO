@@ -1,6 +1,6 @@
 import { viewToken } from "@/lib/business/workspaceView";
 import { productAccess } from "@/lib/business/access";
-import { referralDay, referralStats } from "@/lib/business/referrals";
+import { outcomeStats, referralDay, referralStats, validReferralBrand as validBrand, validVisitId, visitEventId } from "@/lib/business/referrals";
 import { atomic, db } from "@/lib/business/database";
 import { randomUUID } from "node:crypto";
 import { classifyReferral } from "@/lib/geo/referrals";
@@ -13,7 +13,6 @@ import { NextResponse } from "next/server";
 import type { AiReferralEvent } from "@/types/geo";
 
 const MAX_EVENTS_PER_BRAND = 2000;
-const validBrand = (id: unknown): id is string => typeof id === "string" && /^[\w-]{1,180}$/.test(id);
 
 function readBrandEvents(brandId: string, first: string, last: string): AiReferralEvent[] {
   return db()
@@ -35,9 +34,11 @@ function readBrandEvents(brandId: string, first: string, last: string): AiReferr
     }));
 }
 
-function recordEvent(event: AiReferralEvent, at: number) {
-  atomic(() => {
+function recordEvent(event: AiReferralEvent, at: number, keyed: boolean) {
+  return atomic(() => {
     const sql = db();
+    // A retry must remain idempotent even after its detailed visit has been pruned.
+    if (keyed && !sql.prepare("INSERT OR IGNORE INTO referral_visit_keys(id) VALUES(?)").run(event.id).changes) return false;
     sql
       .prepare(
         `INSERT INTO referral_events(id, brand_id, source_engine, referrer_domain, landing_path, visitor_hash, created_at, at, verified_source)
@@ -64,6 +65,7 @@ function recordEvent(event: AiReferralEvent, at: number) {
         )`,
       )
       .run(event.brandId, event.brandId, MAX_EVENTS_PER_BRAND);
+    return true;
   });
 }
 
@@ -85,7 +87,7 @@ async function getStats(req: Request, customerId?: string) {
   try {
     const stats = referralStats(brandId, customerId, month);
     const events = readBrandEvents(stats.trackingId, stats.first, stats.last).map(e => ({ ...e, brandId }));
-    return NextResponse.json({ ok: true, ...stats, events });
+    return NextResponse.json({ ok: true, ...stats, events, outcomes: outcomeStats(stats.trackingId, stats.first, stats.last) });
   } catch (error) {
     if (error instanceof BusinessError) return NextResponse.json({ error: error.message }, { status: error.status });
     throw error;
@@ -110,11 +112,12 @@ export async function POST(req: Request) {
       url?: string;
       visitorHash?: string;
       test?: boolean;
+      visitId?: string;
     };
 
     const brandId = body?.brandId;
     if (
-      !validBrand(brandId) || (body.test !== undefined && typeof body.test !== "boolean") ||
+      !validBrand(brandId) || (body.visitId !== undefined && !validVisitId(body.visitId)) || (body.test !== undefined && typeof body.test !== "boolean") ||
       [body.referrer, body.source, body.landingPath, body.url, body.visitorHash].some(
         (value) => value != null && typeof value !== "string",
       )
@@ -144,7 +147,7 @@ export async function POST(req: Request) {
     if (body.test) return NextResponse.json({ ok: true, test: true, sourceEngine, landingPath }, { headers: CORS_HEADERS });
     const now = Date.now();
     const event: AiReferralEvent = {
-      id: "ref-" + randomUUID(),
+      id: body.visitId ? visitEventId(brandId, body.visitId) : "ref-" + randomUUID(),
       brandId,
       sourceEngine,
       referrerDomain,
@@ -154,7 +157,8 @@ export async function POST(req: Request) {
     };
 
     try {
-      recordEvent(event, now);
+      if (!recordEvent(event, now, Boolean(body.visitId)))
+        return NextResponse.json({ ok: true, duplicate: true }, { headers: CORS_HEADERS });
     } catch (err) {
       logEvent("error", "referral.persist_failed", { error: err });
       return NextResponse.json({ ok: false, error: "引流记录未保存，请稍后重试" }, { status: 503, headers: CORS_HEADERS });

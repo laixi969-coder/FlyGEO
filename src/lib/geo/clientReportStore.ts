@@ -1,10 +1,12 @@
 import "server-only";
+import { reviewedVerdicts } from "./analyzeAnswer";
 import { db } from "@/lib/business/database";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { link, mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { officialConversation, validObservationTime } from "./consumerEvidence";
 import { safeLink } from "./sourceLinks";
-import { coverageTotals, reportPlatforms, verdictLabels, type ClientReportData, type PublicSample, type PublicRetest, type ReportUpdate } from "./clientReport";
+import { authorizedReport, coverageTotals, domesticReportIds, reportPlatforms, type ClientReportData, type PublicSample, type PublicRetest, type ReportUpdate } from "./clientReport";
 
 const directory = () => process.env.FLYGEO_REPORT_DIR || path.join(process.cwd(), ".flygeo-client-reports");
 export const validReportId = (id: string) => /^(?:[a-f0-9]{40}|[a-f0-9]{48})$/.test(id);
@@ -25,15 +27,26 @@ function links(v: unknown) {
 }
 function sample(raw: Partial<PublicSample>): PublicSample {
   const platform = reportPlatforms.find(p => p.id === raw?.platform);
-  if (!platform || !["api", "official_web","unknown"].includes(raw.channel || "") ||
+  if (!platform || !["api", "official_web", "official_app", "unknown"].includes(raw.channel || "") ||
       typeof raw.mentioned !== "boolean" || (raw.rank !== null && !(typeof raw.rank === "number" && Number.isInteger(raw.rank) && raw.rank > 0))) throw new Error("实测记录无效");
-  const date = new Date(string(raw.date, 64, true)).toISOString();
-  if (raw.review && !Object.hasOwn(verdictLabels, raw.review.verdict)) throw new Error("核验状态无效");
-  if (raw.device !== undefined && (raw.channel !== "official_web" || !["desktop", "mobile"].includes(raw.device))) throw new Error("取样设备无效");
+  const isConsumer = raw.channel === "official_web" || raw.channel === "official_app";
+  if (platform.id === "openrouter" && raw.channel !== "api") throw Error("聚合入口仅支持 API 样本");
+  if (!domesticReportIds.includes(platform.id) && raw.channel === "unknown") throw Error("取样渠道无效");
+  const conversation = isConsumer && platform.id !== "openrouter" ? officialConversation(platform.id, raw.conversation) : "";
+  if (raw.conversation && !conversation) throw Error("会话链接与采样平台不符");
+  if (!validObservationTime(raw.date)) throw Error("实测时间无效");
+  const date = new Date(raw.date).toISOString();
+  if (raw.review && (!Object.hasOwn(reviewedVerdicts, raw.review.verdict) ||
+      raw.mentioned !== (raw.review.verdict !== "absent") ||
+      (raw.recommendation !== undefined && raw.recommendation !== reviewedVerdicts[raw.review.verdict])))
+    throw new Error("核验状态与推荐判定不符");
+  if (raw.recommendation === "明确推荐" && !raw.mentioned) throw Error("未提及品牌的回答不可计为明确推荐");
+  if (raw.device !== undefined && (!isConsumer || !["desktop", "mobile"].includes(raw.device))) throw new Error("取样设备无效");
   if (raw.recommendation!==undefined && !["未提及","提及","明确推荐","明确不推荐","待判断","信息有误"].includes(raw.recommendation)) throw Error("推荐判定无效");
-  return { recommendation:raw.recommendation, platform: platform.id, model: string(raw.model, 240, true), channel: raw.channel!, date,
+  const gap = raw.gap === "rival" || (raw.gap === "official" && raw.channel === "api" && raw.providerLinks?.length) ? raw.gap : undefined;
+  return { gap, recommendation:raw.review ? reviewedVerdicts[raw.review.verdict] : raw.recommendation, platform: platform.id, model: string(raw.model, 240, true), channel: raw.channel!, date,
     mentioned: raw.mentioned, rank: raw.rank, answer: string(raw.answer, 1000000),
-    conversation: linkUrl(raw.conversation), links: links(raw.links), providerLinks: links(raw.providerLinks),
+    conversation, links: links(raw.links), providerLinks: raw.channel === "api" ? links(raw.providerLinks) : [],
     ...(raw.device ? { device: raw.device } : {}),
     ...(raw.review ? { review: { verdict: raw.review.verdict, note: string(raw.review.note, 50000) } } : {}) };
 }
@@ -53,9 +66,12 @@ export function publicData(raw: ClientReportData): ClientReportData {
   if (!raw || !Array.isArray(raw.questions) || raw.questions.length > 15000) throw new Error("题库格式或大小无效");
   if (raw.activity !== undefined && (!Array.isArray(raw.activity) || raw.activity.length > 100000)) throw new Error("日期统计无效");
   const activity = raw.activity?.map(r => {
-    if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(r.day) || !reportPlatforms.some(p => p.id === r.platform) ||
+    if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(r.day) || !validObservationTime(r.day + "T00:00:00+08:00") ||
+        !reportPlatforms.some(p => p.id === r.platform) ||
         !Number.isSafeInteger(r.total) || !Number.isSafeInteger(r.hits) || r.hits < 0 || r.total < r.hits) throw new Error("每日实测统计无效");
-    return { day: r.day, platform: r.platform, total: r.total, hits: r.hits };
+    if (r.channel && !["api","official_web","official_app"].includes(r.channel)) throw Error("趋势渠道无效");
+    if (r.platform === "openrouter" && r.channel && r.channel !== "api") throw Error("聚合入口仅支持 API 样本");
+    return { channel: r.channel, day: r.day, platform: r.platform, total: r.total, hits: r.hits };
   });
   const texts = new Set<string>();
   return { brand: string(raw.brand, 300, true), questions: raw.questions.map(q => {
@@ -90,7 +106,10 @@ export async function readEdition(id: string, revision?: number): Promise<Editio
         : Number.isSafeInteger(revision) && revision > 0
           ? fileName(revision)
           : undefined;
-    return file ? JSON.parse(await readFile(path.join(folder, file), "utf8")) : null;
+    if (!file) return null;
+    const edition: Edition = JSON.parse(await readFile(path.join(folder, file), "utf8"));
+    edition.data = authorizedReport(edition.data);
+    return edition;
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
@@ -105,7 +124,7 @@ export async function saveEdition(id: string, expected: number, data: ClientRepo
   const hash = createHash("sha256").update(JSON.stringify(data)).digest("hex");
   if (last && old?.hash === hash) return last;
   if (expected !== (last?.revision || 0)) throw new RevisionConflict();
-  const update = { revision: expected + 1, date: new Date().toISOString(), ...coverageTotals(data.questions) };
+  const update = { revision: expected + 1, date: new Date().toISOString(), ...coverageTotals(data.questions, data.platformIds) };
   const folder = path.join(directory(), id);
   await mkdir(folder, { recursive: true, mode: 0o700 });
   const temp = path.join(folder, "." + randomUUID());

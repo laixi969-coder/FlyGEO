@@ -9,7 +9,8 @@ import { actionProgress, checkpoints } from "@/lib/geo/verification";
 import { useRetests } from "@/lib/geo/retestClient";
 import { applyLearning, learnChannels } from "@/lib/geo/strategy";
 import { StrategyPanel } from "./StrategyPanel";
-import { DEMO_BRAND_ID, getBrandMeasurements } from "@/lib/geo/measurements";
+import { RivalEvidence } from "@/components/competitors/RivalEvidence";
+import { DEMO_BRAND_ID } from "@/lib/geo/measurements";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { BrandProfile } from "@/types/geo";
 
@@ -19,13 +20,12 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
   const [scope, setScope] = useState("全部");
   const [stage, setStage] = useState("全部阶段");
   const [limit, setLimit] = useState(10);
-  const rows = useMemo(() => getBrandMeasurements(probes, brand.id, brand), [brand, probes]);
   const manager = useRetests(brand.id);
   const model = useMemo(() => manager.data && !manager.error && brand.id !== DEMO_BRAND_ID
     ? learnChannels(brand.id, articles, manager.data.signals, manager.data.policy) : [],
     [brand.id, articles, manager.data, manager.error]);
-  const diagnostics = useMemo(() => applyLearning(diagnoseQuestions(brand, prompts, rows, questionSources), model),
-    [brand, prompts, rows, questionSources, model]);
+  const diagnostics = useMemo(() => applyLearning(diagnoseQuestions(brand, prompts, probes, questionSources), model),
+    [brand, prompts, probes, questionSources, model]);
   const needs = diagnostics.filter((d) => d.issues.length);
   const open = actionItems.filter(a => a.brandId === brand.id && actionProgress(a, articles) !== "verified");
   const available = needs.filter(
@@ -37,7 +37,11 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
   const total = natural.reduce((n, d) => n + d.samples.length, 0);
   const hits = natural.reduce((n, d) => n + d.hits, 0);
   const [focus, setFocus] = useState("");
-  useEffect(() => setFocus(new URLSearchParams(location.search).get("prompt") || ""), []);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    setFocus(params.get("prompt") || "");
+    if (params.get("scope") === "rivals") setScope("竞品获荐");
+  }, []);
   useEffect(() => {
     if (focus) document.getElementById("question-" + focus)?.scrollIntoView({ block: "center" });
   }, [focus]);
@@ -51,6 +55,7 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
             (scope === "全部" ||
               (scope === "自然发现" && d.natural) ||
               (scope === "提及未推荐" && d.labels.includes("提及未推荐")) ||
+              (scope === "竞品获荐" && d.rivalGaps.length > 0) ||
               (scope === "原话有顾虑" && d.references.length && d.signals.concern) ||
               (scope === "有选择条件" && d.references.length && d.signals.criterion) ||
               (scope === "事实纠偏" && d.labels.some((l) => l === "人工核验有误" || l === "数字待核"))))),
@@ -58,7 +63,7 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
   selected.sort((a, b) => Number(b.prompt.id === focus) - Number(a.prompt.id === focus));
   const themes = new Map<string, number>();
   for (const d of needs) for (const g of d.gaps) if (!g.fact) themes.set(g.topic, (themes.get(g.topic) ?? 0) + 1);
-  const isDemo = rows[0]?.providerMode === "demo";
+  const isDemo = diagnostics.some(d => d.samples.some(row => row.providerMode === "demo"));
   return (
     <section className="fg-card p-6 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -67,7 +72,7 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
             推荐缺口诊断 {isDemo && <span className="text-[var(--warn)]">· 演示样本</span>}
           </h2>
           <p className="mt-1 text-[13.5px] text-[var(--ink-3)]">
-            每个模型、问句取最新批次。仅看启用题，未点名且非产品归属题单列为自然发现。
+            API 按模型和问句取最新批次，官网和应用按会话计数。仅看启用题，未点名且非产品归属题单列为自然发现。
           </p>
         </div>
         <Link className="text-[13.5px] font-medium text-[var(--accent)] hover:underline" href="/sources">
@@ -134,7 +139,7 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {["全部", "自然发现", "提及未推荐", "原话有顾虑", "有选择条件", "事实纠偏", "待测"].map((x) => (
+        {["全部", "自然发现", "竞品获荐", "提及未推荐", "原话有顾虑", "有选择条件", "事实纠偏", "待测"].map((x) => (
           <button
             key={x}
             aria-pressed={scope === x}
@@ -236,6 +241,10 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
                     <p className="mt-2 text-[var(--ink-3)]">
                       以下按问句和竞品所在语句匹配主题，只提供排查方向，无法确认模型推荐原因。
                     </p>
+                    {!!d.rivalGaps.length && <div className="my-3 space-y-4">
+                      <p>竞品获荐与本品信源对照 · 同答链接需核对页面内容后才能作证。</p>
+                      {d.rivalGaps.map(item => <RivalEvidence key={JSON.stringify([item.row.id,item.name])} item={item} />)}
+                    </div>}
                     {d.reference && (
                       <p>
                         渠道参考 · {new URL(d.reference.key).hostname} ·{" "}
@@ -254,7 +263,7 @@ export function RecommendationGaps({ brand }: { brand: BrandProfile }) {
                       <div key={r.id} className="mt-3 break-words bg-[var(--panel-2)] p-3">
                         <p className="font-medium">
                           {r.engineName} · {r.model} ·{" "}
-                          {r.observationChannel === "official_web"
+                          {r.observationChannel === "official_app" ? "官方应用" : r.observationChannel === "official_web"
                             ? "官网"
                             : r.providerMode === "demo"
                               ? "演示"

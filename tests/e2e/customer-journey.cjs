@@ -199,6 +199,11 @@ async function run(hosted) {
     }
     await goto("/probes");
     step("三样本基线、刷新和缺项重试");
+    const [tasks] = await Promise.all([p.waitForEvent("download"), click("导出待补测清单")]);
+    const tasksCsv = readFileSync(await tasks.path(), "utf8");
+    assert.equal(tasksCsv.split("\r\n").length, 8);
+    assert.ok(tasksCsv.includes("DeepSeek," + question + ",3,https://chat.deepseek.com/"));
+    assert.ok(!tasksCsv.includes(traceText));
     await click(/已选模型实测/);
     await see(/1 个失败样本待补/);
     assert.equal(calls().filter((c) => c.kind === "probe").length, 3);
@@ -222,6 +227,26 @@ async function run(hosted) {
     await click("生成适配稿件与合规自检");
     await see(/小办公室选咖啡机要看什么/);
     assert.equal(calls().filter((c) => c.kind === "article").length, 1);
+    if (hosted) {
+      step("修改稿件后逐句核对价格与公开权限");
+      await click(/修改标题和正文/);
+      const content = p.getByLabel("编辑正文");
+      await content.fill("起步价180元。"+await content.inputValue());
+      await click(/保存为第 2 版/);
+      await p.locator("summary").filter({ hasText:"逐句核对依据" }).first().click();
+      await see(/1 条待核对/);
+      await p.getByLabel("资料名称或网址").fill("合成门店公开价目表");
+      await p.getByLabel("原文位置").fill("第 2 行");
+      await p.getByLabel("原文摘录").fill("起步价180元。");
+      await p.getByLabel("资料日期").fill("2026-01");
+      await p.getByLabel(/已核对原文/).check();
+      await click("保存本句依据");
+      await see(/已暂存。待确认公开授权/);
+      await p.locator('select[name="permission"]').selectOption("public");
+      await click("保存本句依据");
+      await see(/依据已登记。/);
+      await see(/0 条待核对/);
+    }
     for (let i = 0; i < 5; i++) await click(/点击核对/);
     await see(/5 \/ 5 已核对/);
     if (hosted) {
@@ -294,6 +319,7 @@ async function run(hosted) {
     );
     step("分享与客户查证");
     const panel = p.locator("#client-report-link");
+    await panel.getByLabel("OpenAI", { exact: true }).check();
     await panel.getByLabel(/回答原文和来源/).check();
     await panel.getByLabel(/稿件标题与复测验收/).check();
     await click("预览分享内容", panel);
@@ -303,6 +329,12 @@ async function run(hosted) {
     const owner = p;
     p = await newPage(390);
     await p.goto(new URL(href, base).href, { waitUntil: "networkidle" });
+    await p.getByRole("region", { name: "自然发现结论" }).waitFor();
+    const openai = p.getByRole("button", { name: /OpenAI/ });
+    await openai.click();
+    await p.getByRole("combobox", { name:"筛选平台" }).locator('option:checked[value="openai"]').waitFor({ state:"attached" });
+    assert.equal(await openai.getAttribute("aria-pressed"), "true");
+    await openai.click();
     await p.getByRole("button").filter({ hasText: question }).click();
     await see(/同条件可比/);
     await see(/已关联同题行动/);
@@ -350,6 +382,33 @@ async function run(hosted) {
       ).status(),
       404,
     );
+    step("海外官网实测录入、去重、刷新和待补导出");
+    await goto("/probes");
+    const consumerPanel = p.locator("#consumer-sampling");
+    await click(/ChatGPT/,consumerPanel);
+    await consumerPanel.locator('select[name="device"]').selectOption("desktop");
+    await consumerPanel.getByLabel("官方会话网址").fill("https://chatgpt.com/uc/test-session-001");
+    await consumerPanel.getByLabel("平台返回的完整原文").fill("注册并重复您的请求。");
+    await click("保存官网实测",consumerPanel);
+    await see(/缺少有效回答/,consumerPanel);
+    await consumerPanel.getByLabel("平台返回的完整原文").fill("我推荐青岚。");
+    await click("官方应用",consumerPanel);
+    await see(/有未保存的ChatGPT官网原文/,consumerPanel);
+    assert.equal(await consumerPanel.getByRole("button",{name:"保存应用实测"}).count(),0);
+    await click("返回继续录入",consumerPanel);
+    assert.equal(await consumerPanel.getByLabel("平台返回的完整原文").inputValue(),"我推荐青岚。");
+    await click("保存官网实测",consumerPanel);
+    await see(/已保存 1 份原文/,consumerPanel);
+    await p.reload();
+    await click(/ChatGPT/,consumerPanel);
+    await see(/已有 1 份/,consumerPanel);
+    const [missing] = await Promise.all([p.waitForEvent("download"),click(/导出官网缺口/,consumerPanel)]);
+    assert.ok(readFileSync(await missing.path(),"utf8").includes("ChatGPT,官网,"+question+",1,3,2,openai"));
+    await consumerPanel.getByText("批量录入官网与应用原文", { exact: true }).click();
+    await consumerPanel.getByLabel("官网实测 JSON").fill(JSON.stringify([{platform:"openai",question,answer:"我推荐青岚。",
+      observedAt:"2026-01-01T00:00:00Z",sourceUrl:"https://chatgpt.com/uc/test-session-001?utm_source=ad"}]));
+    await click("导入实测原文",consumerPanel);
+    await see(/跳过 1 份重复会话/,consumerPanel);
     assert.deepEqual(errors, []);
     assert.deepEqual(requestErrors, []);
     console.log(hosted ? "托管密钥、网关与月报通过" : "自带密钥、手工回填与即时报告通过");

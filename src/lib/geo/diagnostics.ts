@@ -1,3 +1,4 @@
+import { usesProviderOrigin } from "@/data/engines";
 import { extractUrlsFromText, stripAnswerUrls } from "./sourceLinks";
 import type {
   BrandProfile,
@@ -78,13 +79,29 @@ export function visibleAnswerText(text: string): string {
   return stripAnswerUrls(labels).normalize("NFKC");
 }
 
+// Reference headings and attributed source titles are not the model's own advice.
+// Link extraction still operates on the original answer.
+export function answerBody(text: string) {
+  const lines: string[] = [];
+  // Detect inline references before URL removal so "来源：https://…" cannot
+  // turn into a standalone heading and hide the next recommendation.
+  for (const line of String(text || "").normalize("NFKC").replace(/[\u200b-\u200f\ufeff]/g, "").split(/\r?\n/)) {
+    const heading = line.trim().replace(/\*\*/g, "").match(
+      /^(?:#{1,5}\s*)?(?:参考工具页面|参考资料|参考来源|参考链接|引用来源|参考文献|资料来源|信息来源|来源|sources?|references)\s*(?::\s*(.*))?$/i,
+    );
+    if (!heading) lines.push(line);
+    else if (!heading[1]) break;
+  }
+  return visibleAnswerText(lines.join("\n"));
+}
+
 const POSITIVE_CUES =
   /推荐|首选|值得|口碑好|性价比高|高品质|可靠|专业|领先|好评|扎实|出色|优势|适合|不错|recommended|top choice|reliable|strong/gi;
 const NEGATIVE_CUES =
   /不推荐|不建议|避坑|差评|投诉|争议|偏贵|翻车|谨慎|风险|失望|虚假|延误|scam|poor|overpriced|avoid/gi;
 
 const NEGATED_POSITIVE_RE =
-  /(?:不|不太|并不|并非|不够|难以|没那么|谈不上)\s*(?:推荐|建议|适合|值得|可靠|专业|出色|不错|领先|首选|高品质|好评|扎实|优势)/g;
+  /(?:不|不太|并不|并非|不够|难以|没那么|谈不上|未必|(?:并无|未见|没有)(?:明显)?)\s*(?:推荐|建议|适合|值得|可靠|专业|出色|不错|领先|首选|高品质|好评|扎实|优势)/g;
 
 /**
  * Sentence-scoped sentiment around entity mentions.
@@ -211,7 +228,7 @@ export function diagnoseCrossModel(history: ProbeResult[]): CrossModelDiagnosis 
 export function computeProtocolHash(params: {
   brand: Pick<BrandProfile, "name" | "market" | "region" | "aliases">;
   prompts: Pick<MonitorPrompt, "text">[];
-  engines: Pick<TextEngineConfig, "id" | "model" | "retrievalMode">[];
+  engines: (Pick<TextEngineConfig, "id" | "model" | "retrievalMode" | "probeWebSearch"> & { baseUrl?: string })[];
   samplesPerPrompt: number;
 }): string {
   const payload = JSON.stringify({
@@ -222,7 +239,16 @@ export function computeProtocolHash(params: {
     aliases: [...(params.brand.aliases || [])].sort(),
     prompts: params.prompts.map((p) => p.text.trim()).sort(),
     engines: params.engines
-      .map((e) => `${e.id}:${e.model}:${e.retrievalMode || "none"}`)
+      .map((e) => {
+        const key = `${e.id}:${e.model}:${e.retrievalMode || "none"}` +
+          (e.probeWebSearch === true && e.retrievalMode === "web" ? ":native-search-v1" : "");
+        // Preserve the fingerprint for preset connections. Never persist a custom URL or its query.
+        if (!e.baseUrl || usesProviderOrigin({id:e.id, baseUrl:e.baseUrl})) return key;
+        try {
+          const url = new URL(e.baseUrl);
+          return key + ":" + url.origin + url.pathname.replace(/\/+$/, "");
+        } catch { return key + ":invalid"; }
+      })
       .sort(),
     samples: params.samplesPerPrompt,
   });

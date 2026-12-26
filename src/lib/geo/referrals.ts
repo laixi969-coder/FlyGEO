@@ -23,9 +23,12 @@ function engineFor(domain: string) {
 
 export function classifyReferral(referrer: string, source?: string) {
   const referrerDomain = hostname(referrer) || "direct";
+  const observed = engineFor(referrerDomain);
   const label = source?.trim();
-  const sourceEngine = label ? Object.values(sources).find(name => name.toLowerCase() === label.toLowerCase())
-    || engineFor(hostname(label)) || "其他 AI" : engineFor(referrerDomain) || "其他 AI";
+  const declared = label ? Object.values(sources).find(name => name.toLowerCase() === label.toLowerCase())
+    || engineFor(hostname(label)) : undefined;
+  // Legacy integrations may send only a label. A supplied referrer must agree with it.
+  const sourceEngine = (referrer.trim() ? (!label || declared === observed ? observed : undefined) : declared) || "其他 AI";
   return { referrerDomain: referrerDomain.slice(0, 253), sourceEngine };
 }
 
@@ -37,7 +40,9 @@ export function referralSnippet(brandId: string, origin: string) {
     const host = new URL(document.referrer).hostname.toLowerCase();
     const sources = ${literal(Object.keys(sources))};
     if (!sources.some(domain => host === domain || host.endsWith("." + domain))) return;
-    const payload = JSON.stringify({ brandId: ${literal(brandId)}, referrer: host, landingPath: location.pathname });
+    const visitId = window.flygeoVisitId || window.crypto?.randomUUID?.();
+    if (visitId) window.flygeoVisitId = visitId;
+    const payload = JSON.stringify({ visitId, brandId: ${literal(brandId)}, referrer: host, landingPath: location.pathname });
     const target = ${literal(target)};
     if (navigator.sendBeacon && navigator.sendBeacon(target, new Blob([payload], { type: "text/plain" }))) return;
     fetch(target, { method: "POST", body: payload, credentials: "omit", keepalive: true }).catch(() => {});

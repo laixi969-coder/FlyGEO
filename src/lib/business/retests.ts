@@ -58,6 +58,7 @@ export function resolveTargets(targets: RetestTarget[], owner: string): ProbeTar
   );
   const seen = new Set<string>();
   return targets.map((t) => {
+    check(!t.probeWebSearch, "自有密钥的原生联网探测仅支持页面复测。");
     const preset = DEFAULT_TEXT_ENGINES.find((e) => e.id === t.id);
     check(
       preset &&

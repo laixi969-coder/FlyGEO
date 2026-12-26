@@ -1,5 +1,5 @@
 import { assertServerKeyBudget, withReportAllowance } from "@/lib/business/entitlements";
-import { referralStats } from "@/lib/business/referrals";
+import { outcomeCounts, referralStats } from "@/lib/business/referrals";
 import { BusinessError } from "@/lib/business/database";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
@@ -48,6 +48,7 @@ interface MarketingReportRequest {
   };
   referralMonth?: string;
   referralSummary: {
+    outcomes?: ReturnType<typeof outcomeCounts>;
     legacy: number;
     totalVisits: number;
     topEngine: string;
@@ -64,6 +65,11 @@ function reportLink(label: string, raw: string) {
     const href = url.href.replace(/\(/g, "%28").replace(/\)/g, "%29");
     return "[" + label + " · " + url.hostname + "](" + href + ")";
   } catch { return ""; }
+}
+
+function outcomeSummary({ outcomes }: MarketingReportRequest["referralSummary"]) {
+  if (!outcomes || !(outcomes.leads + outcomes.orders)) return "本期暂无已授权的业务登记，独立访客数和成交结果未知。";
+  return `按北京时间和业务发生时间，授权登记有效咨询 ${outcomes.leads} 条，其中关联访问 ${outcomes.linkedLeads} 条。已成交订单 ${outcomes.orders} 笔，其中关联访问 ${outcomes.linkedOrders} 笔。无法归因 ${outcomes.unmatched} 条（咨询与订单合计）。仅统计人工核实登记的业务，关联不能证明 AI 引流促成成交。`;
 }
 
 function measuredReport(body: MarketingReportRequest, evidence: NonNullable<MarketingReportRequest["evidence"]>) {
@@ -88,13 +94,14 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
   const lines = [
     `# ${brand.name} · GEO 优化报告`, "", body.periodLabel, "",
     "## 实测结论", "", executiveSummary, "",
-    reportType === "instant" ? "即时报告按模型和问句选取最近一批成功回答。每个分母均为对应类型的实际回答数。"
+    ...(evidence.unknownChannels ? [`另有 ${evidence.unknownChannels} 份历史回答的取样渠道未知，未纳入本报告统计。`, ""] : []),
+    reportType === "instant" ? "即时报告按模型和问句取最近一批成功的 API 回答，官网和应用按会话计数。每个分母均为对应类型的实际回答数。"
       : "月度报告按所选月份汇总成功回答。每个分母均为对应类型的实际回答数。",
     "自然问句不含品牌名称或已登记别名。点名问句检查品牌识别。仅给产品名的品牌词问句单列，检查产品与所属品牌的关联。失败调用与本地模拟均排除。", "",
     ...(coverage?.length ? ["## 国内七家测评覆盖", "", coverageLabel, "",
       "| 平台 | 达标题数 | API 有回答的题数 | 官网有回答的题数 | 状态 |", "| --- | --- | --- | --- | --- |",
       ...coverage.map((r) => `| ${r.name} | ${r.answeredQuestions}/${r.requiredQuestions} | ${r.apiQuestions} | ${r.webQuestions} | ${r.full ? "已完成" : r.answeredQuestions ? "部分完成" : "未测"} |`), "",
-      "每道题至少取得一次完整回答才计入覆盖。API 栏记录模型接口，官网栏记录官方应用对话。报告仅将已取得的回答纳入提及率分母。产品归属是否回答正确，需要对照原文核验。", ""] : []),
+      "每道题至少取得一次完整回答才计入覆盖。API 栏记录模型接口，官网栏只记录官方网页对话。报告仅将已取得的回答纳入提及率分母。产品归属是否回答正确，需要对照原文核验。", ""] : []),
     "## 品牌与业务", "", brand.factCard?.definition || brand.summary,
     ...(products.length ? ["", ...products.map((p) => `- ${p.name}｜${p.description}`)] : []),
     "", `档案中有 ${publicSources.length} 个同时具备网址和已核验标记的来源。已登记 ${brand.archive?.faqs.length ?? 0} 条品牌问答，${brand.archive?.cases.length ?? 0} 个客户案例。`, "",
@@ -108,7 +115,8 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
     "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ...models.map((m) => {
       const n = m.discovery.total + m.branded.total + m.product.total;
-      return `| ${tableCell(m.model)} | ${fraction(m.discovery.hits, m.discovery.total)} | ${fraction(m.discovery.recommended, m.discovery.total)} · ${fraction(m.discovery.ranked, m.discovery.total)} | ${fraction(m.branded.hits, m.branded.total)} | ${fraction(m.product.hits, m.product.total)} | ${fraction(m.linkedAnswers, n)} | ${fraction(m.citedAnswers, n)} | ${fraction(m.confirmedSearches, n)} |`;
+      const entry = m.channel === "api" ? `${m.connection} API · ${m.model}` : (m.channel === "official_app" ? "应用 · " : "官网 · ") + m.model;
+      return `| ${tableCell(entry)} | ${fraction(m.discovery.hits, m.discovery.total)} | ${fraction(m.discovery.recommended, m.discovery.total)} · ${fraction(m.discovery.ranked, m.discovery.total)} | ${fraction(m.branded.hits, m.branded.total)} | ${fraction(m.product.hits, m.product.total)} | ${fraction(m.linkedAnswers, n)} | ${fraction(m.citedAnswers, n)} | ${fraction(m.confirmedSearches, n)} |`;
     }), "", `服务商返回检索证据的回答为 ${searched}/${total}。仅统计有明确推荐依据的序号。回答中的网址和平台引用需逐条核对品牌、适用条件与有效期。`, "",
     "## 问句明细", "", "| 实测问句 | 类型 | 品牌提及 | 明确推荐 | 有推荐序号 |", "| --- | --- | --- | --- | --- |",
     ...questions.map((q) => `| ${tableCell(q.question)} | ${q.branded ? "点名" : q.product ? "产品归属" : "自然"} | ${fraction(q.hits, q.total)} | ${fraction(q.recommended, q.total)} | ${fraction(q.ranked, q.total)} |`), "",
@@ -130,8 +138,9 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
     "3. 保持问句、地区、模型版本和抽样条件一致复测，分别记录提及和引用。提及变化无法单独证明发稿效果或成交变化。", "",
     ...(articleSummary.published === 0 && reportType === "instant" ? ["本轮记录为优化前基线，发布后复测和可见度变化待记录。", ""] : []),
     body.referralSummary.totalVisits
-      ? `${reportType === "monthly" ? "本月（北京时间）" : "累计"}已记录 ${body.referralSummary.totalVisits} 条 AI 引流事件，主要来源为 ${body.referralSummary.topEngine}，事件最多的落地页为 ${tableCell(body.referralSummary.topLandingPath)}。独立访客数和成交结果未知。`
-      : "未取得本期可识别的 AI 引流事件，独立访客数和成交结果未知。",
+      ? `${reportType === "monthly" ? "本月（北京时间）" : "累计"}已记录 ${body.referralSummary.totalVisits} 条 AI 引流事件，主要来源为 ${body.referralSummary.topEngine}，事件最多的落地页为 ${tableCell(body.referralSummary.topLandingPath)}。`
+      : "未取得本期可识别的 AI 引流事件。",
+    "", outcomeSummary(body.referralSummary),
     ...(body.referralSummary.legacy ? [`另有 ${body.referralSummary.legacy} 条旧记录无法区分测试与访问，已排除。`] : []),
     "", ...(body.keywords?.length ? ["## 逐题回答与来源", "",
       "工作台原文链接可在保存本报告的 FlyGEO 工作区打开。官网会话可能要求登录。回答里的网址需要核对能否证明产品归属。",
@@ -141,7 +150,7 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
             ...r.providerLinks.map((href) => reportLink("服务商引用", href)),
             ...r.links.filter((href) => !r.providerLinks.includes(href)).map((href) => reportLink("回答中的网址", href))].filter(Boolean);
           const recordLink = body.workspaceOrigin ? reportLink("工作台原文", body.workspaceOrigin + "/probes#answer-" + encodeURIComponent(r.id)) : "";
-          const observed = [r.model, r.channel==="api"?"模型 API":r.channel==="official_web"?"官网":"渠道未知", r.date, r.mentioned === undefined ? "" : r.mentioned ? "提及母品牌" : "未提及母品牌"];
+          const observed = [r.model, r.channel==="api"?"模型 API":r.channel==="official_web"?"官网":r.channel==="official_app"?"应用":"渠道未知", r.date, r.mentioned === undefined ? "" : r.mentioned ? "提及母品牌" : "未提及母品牌"];
           return "- " + observed.filter(Boolean).join(" · ") + " · " + (recordLink || r.id) + (refs.length ? " · " + refs.join(" · ") : " · 无来源网址");
         }), ""]), ""] : []),
   ];
@@ -187,6 +196,7 @@ function buildMarkdownReport(
     `| AI 引流事件 | ${referralSummary.totalVisits || "尚无事件记录"} | 主力来源：${referralSummary.topEngine || "待接入"}（Top 落地页：${referralSummary.topLandingPath || "/"}） |`,
     `| 标记为负面的口碑 | ${negativeReputationCount} 条 | 逐条核实原文和处理情况 |`,
     "",
+    outcomeSummary(referralSummary), "",
     "## 三、各 AI 引擎完整排名表",
     `| AI 引擎 | 探测样本 | 品牌提及率 | 平均出现位次 | 最高频来源域名 |`,
     `| :--- | ---: | ---: | ---: | :--- |`,
@@ -318,6 +328,7 @@ async function handlePost(req: Request, customerId?: string) {
     const stats = body.brand.id && (body.reportType !== "monthly" || month)
       ? referralStats(body.brand.id, customerId, month) : undefined;
     body.referralSummary = {
+      outcomes: stats ? outcomeCounts(stats.trackingId, stats.first, stats.last) : undefined,
       totalVisits: stats?.total ?? 0, legacy: stats?.legacy ?? 0,
       topEngine: stats?.byEngine[0]?.engine ?? "", topLandingPath: stats?.byLanding[0]?.path ?? "",
     };

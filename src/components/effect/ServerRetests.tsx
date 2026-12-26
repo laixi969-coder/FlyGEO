@@ -174,7 +174,7 @@ export function PlanToggle({
   if (!slots.length) return null;
   const eligible = targets.filter(
     (t) =>
-      envConfiguredIds.includes(t.id) &&
+      !t.probeWebSearch && envConfiguredIds.includes(t.id) &&
       DEFAULT_TEXT_ENGINES.some(
         (d) => d.id === t.id && d.availableModels.includes(t.model) && d.baseUrl === t.baseUrl,
       ),
@@ -202,7 +202,7 @@ export function PlanToggle({
               article.publishedUrl,
               article.targetPrompt,
               samples,
-              targets.map((t) => [t.id, t.model, t.retrievalMode]),
+              targets.map((t) => [t.id, t.model, t.retrievalMode, t.probeWebSearch]),
             ])}
             article={article}
             now={now}

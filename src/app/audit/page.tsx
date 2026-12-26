@@ -4,9 +4,17 @@ import { hasNumberReference } from "@/lib/geo/factNumbers";
 import { productFetch } from "@/lib/business/client";
 import { scriptSafeJson } from "@/lib/geo/exportText";
 import React, { useEffect, useState } from "react";
-import { AlertTriangle, Check, CheckCircle2, Copy, Globe, Loader2, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, Copy, Globe, Info, Loader2, ShieldCheck, XCircle } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { useGeoStore } from "@/store/useGeoStore";
+
+const CHECK_STATUS = {
+  pass: { label: "通过", icon: CheckCircle2, color: "text-[var(--up)]", badge: "bg-[var(--up-soft)]" },
+  warn: { label: "建议优化", icon: AlertTriangle, color: "text-[var(--warn)]", badge: "bg-[var(--warn-soft)]" },
+  fail: { label: "需修复", icon: XCircle, color: "text-[var(--down)]", badge: "bg-[var(--down-soft)]" },
+  unknown: { label: "无法判定", icon: Info, color: "text-[var(--ink-2)]", badge: "bg-white" },
+  optional: { label: "可选", icon: Info, color: "text-[var(--accent)]", badge: "bg-[var(--accent-soft)]" },
+};
 
 const DOUYIN_CHECKS = [
   {
@@ -37,7 +45,7 @@ const DOUYIN_CHECKS = [
 ];
 
 export default function AuditPage() {
-  const { brands, activeBrandId, siteAudits, updateBrand, saveSiteAudit } = useGeoStore();
+  const { brands, activeBrandId, siteAudits, saveSiteAudit } = useGeoStore();
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
 
   const [tab, setTab] = useState<"site" | "douyin">("site");
@@ -52,6 +60,11 @@ export default function AuditPage() {
     setErrorMsg(null);
   }, [brand?.id, brand?.website]);
 
+  useEffect(() => {
+    setDyChecked({});
+    setCopiedKey(null);
+  }, [brand?.id]);
+
   const report = brand ? siteAudits[brand.id] : undefined;
 
   const handleRunAudit = async (e: React.FormEvent) => {
@@ -61,14 +74,11 @@ export default function AuditPage() {
     setErrorMsg(null);
     try {
       const clean = urlInput.trim();
-      if (clean && clean !== brand.website) {
-        updateBrand(brand.id, { website: clean });
-      }
       const res = await productFetch("/api/geo/site-audit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          brand: { ...brand, website: clean },
+          brand,
           url: clean,
           previousReport: report || null,
         }),
@@ -108,10 +118,10 @@ ${number ? `${number.label} ${number.value}（${number.source}，${number.asOf}�
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)]">
-              官网 AI 体检与抖音主页可读性诊断
+              官网与抖音主页体检
             </h1>
             <p className="mt-1 text-sm text-[var(--ink-3)]">
-              检查 AI 搜索引擎能否顺利抓取、理解并核对官网与抖音号事实口径，自动生成可部署修复代码
+              检查公开网页的抓取规则与正文，或按清单核对抖音主页。体检结果不能预测 AI 推荐或引用。
             </p>
           </div>
 
@@ -145,9 +155,10 @@ ${number ? `${number.label} ${number.value}（${number.source}，${number.asOf}�
               <Globe className="h-4 w-4 text-[var(--ink-3)]" strokeWidth={1.5} />
               <input
                 value={urlInput}
+                aria-label="待检查的网页地址"
                 onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="输入品牌官网地址（如 https://example.com；留空则生成示例体检报告）"
-                className="h-9 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-white"
+                placeholder="输入网页地址，留空查看示例"
+                className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--panel-2)] px-3 font-mono text-xs text-[var(--ink-1)] outline-none focus:border-[var(--accent)] focus:bg-white"
               />
               <button
                 type="submit"
@@ -159,8 +170,9 @@ ${number ? `${number.label} ${number.value}（${number.source}，${number.asOf}�
                 ) : (
                   <ShieldCheck className="h-4 w-4" strokeWidth={1.5} />
                 )}
-                <span>{running ? "实时抓取体检中" : "立即执行官网 AI 体检"}</span>
+                <span>{running ? "检查中" : urlInput.trim() ? "检查网页" : "查看示例"}</span>
               </button>
+              <p className="w-full text-xs text-[var(--ink-3)]">试查其他页面不会修改品牌档案。下方资料模板使用档案中的官网地址。</p>
             </form>
 
             {errorMsg && (
@@ -192,23 +204,36 @@ ${number ? `${number.label} ${number.value}（${number.source}，${number.asOf}�
 
                 <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
                 {/* Checks */}
-                <section className="space-y-4 fg-card p-5 lg:col-span-7">
-                  <div className="flex items-center justify-between border-b border-[var(--border)] pb-4">
-                    <div>
-                      <div className="font-mono text-xs text-[var(--ink-3)]">
-                        {report.url} · {report.mode === "live" ? "实网抓取" : "示例模式"}
+                <section className="min-w-0 space-y-4 fg-card p-5 lg:col-span-7">
+                  <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
+                    <div className="min-w-0">
+                      <div className="break-all font-mono text-xs text-[var(--ink-3)]">
+                        {report.url} · {report.mode === "live" ? "实际检查地址" : "示例模式"}
                       </div>
                       <h2 className="mt-0.5 text-sm font-medium text-[var(--ink-1)]">
                         官网 AI 可读性诊断明细
                       </h2>
                     </div>
-                    <div className="text-right">
-                      <span className="font-mono text-2xl font-medium text-[var(--ink-1)] tabular-nums">
-                        {report.score}
-                      </span>
-                      <span className="ml-1 font-mono text-xs text-[var(--ink-3)]">/ 100</span>
+                    <div className="shrink-0 text-right">
+                      {report.scoreVersion !== 2 || report.score === null ? (
+                        <span className="text-sm font-medium text-[var(--ink-2)]">
+                          {report.scoreVersion !== 2 ? "旧版，建议重测" : report.mode === "demo" ? "示例不评分" : "暂不评分"}
+                        </span>
+                      ) : (
+                        <>
+                          <span className="font-mono text-2xl font-medium text-[var(--ink-1)] tabular-nums">{report.score}</span>
+                          <span className="ml-1 font-mono text-xs text-[var(--ink-3)]">/ 100</span>
+                        </>
+                      )}
                     </div>
                   </div>
+                  {report.mode === "live" && report.scoreVersion === 2 && (
+                    <p className="text-xs text-[var(--ink-2)]">
+                      {report.score === null
+                        ? "网页或抓取规则无法核实，已保留能确认的检查结果。请先处理下方标为「无法判定」的项目。"
+                        : "评分按抓取规则、结构化数据、索引与摘要、直出正文、品牌与品类五项折算。llms.txt 不计分。"}
+                    </p>
+                  )}
 
                   {/* AI Search vs Training Crawler Separation Matrix */}
                   {report.crawlerPolicies && report.crawlerPolicies.length > 0 && (
@@ -218,7 +243,7 @@ ${number ? `${number.label} ${number.value}（${number.source}，${number.asOf}�
                           robots.txt 爬虫用途拆分（搜索访问 ≠ 训练抓取）
                         </span>
                         <span className="text-[11px] text-[var(--ink-3)]">
-                          企业可屏蔽「训练」爬虫，但请勿误杀「搜索」爬虫
+                          这里仅检查文件规则，实际访问需核对日志
                         </span>
                       </div>
                       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -265,44 +290,27 @@ ${number ? `${number.label} ${number.value}（${number.source}，${number.asOf}�
                   )}
 
                   <div className="space-y-3">
-                    {report.checks.map((chk) => (
-                      <div
-                        key={chk.id}
-                        className="rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 font-medium text-[var(--ink-1)]">
-                            {chk.status === "pass" ? (
-                              <CheckCircle2 className="h-4 w-4 text-[var(--up)]" strokeWidth={1.75} />
-                            ) : chk.status === "warn" ? (
-                              <AlertTriangle className="h-4 w-4 text-[var(--warn)]" strokeWidth={1.75} />
-                            ) : (
-                              <XCircle className="h-4 w-4 text-[var(--down)]" strokeWidth={1.75} />
-                            )}
-                            <span>{chk.name}</span>
+                    {report.checks.map((chk) => {
+                      const { label, icon: Icon, color, badge } = CHECK_STATUS[chk.status] ?? CHECK_STATUS.unknown;
+                      return (
+                        <div
+                          key={chk.id}
+                          className="rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 font-medium text-[var(--ink-1)]">
+                              <Icon className={`h-4 w-4 shrink-0 ${color}`} strokeWidth={1.75} />
+                              <span>{chk.name}</span>
+                            </div>
+                            <span className={`shrink-0 rounded px-2 py-0.5 text-[11px] font-medium ${color} ${badge}`}>{label}</span>
                           </div>
-                          <span
-                            className={`rounded px-2 py-0.5 text-[11px] font-medium ${
-                              chk.status === "pass"
-                                ? "bg-[var(--up-soft)] text-[var(--up)]"
-                                : chk.status === "warn"
-                                  ? "bg-[var(--warn-soft)] text-[var(--warn)]"
-                                  : "bg-[var(--down-soft)] text-[var(--down)]"
-                            }`}
-                          >
-                            {chk.status === "pass"
-                              ? "通过"
-                              : chk.status === "warn"
-                                ? "建议优化"
-                                : "需修复"}
-                          </span>
+                          <p className="mt-1.5 text-[var(--ink-2)]">{chk.detail}</p>
+                          <p className="mt-1 text-[11px] text-[var(--accent)]">
+                            {chk.fixSuggestion}
+                          </p>
                         </div>
-                        <p className="mt-1.5 text-[var(--ink-2)]">{chk.detail}</p>
-                        <p className="mt-1 text-[11px] text-[var(--accent)]">
-                          修复动作：{chk.fixSuggestion}
-                        </p>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
 
                   {report.claimSignals && report.claimSignals.length > 0 && (
@@ -333,11 +341,12 @@ ${number ? `${number.label} ${number.value}（${number.source}，${number.asOf}�
                 </section>
 
                 {/* Auto-Generated Deployment Snippets */}
-                <section className="space-y-4 fg-card p-5 lg:col-span-5">
+                <section className="min-w-0 space-y-4 fg-card p-5 lg:col-span-5">
+                  <p className="text-xs text-[var(--ink-2)]">发布前请核对公开范围。结构化数据中的问答应与页面上可见的内容一致。</p>
                   <div>
                     <div className="flex items-center justify-between">
                       <h2 className="text-sm font-medium text-[var(--ink-1)]">
-                        1. 标准 /llms.txt（部署至根目录）
+                        1. 可选资料摘要 /llms.txt
                       </h2>
                       <button
                         onClick={() => handleCopy("llms", report.generatedLlmsTxt)}
@@ -351,7 +360,7 @@ ${number ? `${number.label} ${number.value}（${number.source}，${number.asOf}�
                         <span>{copiedKey === "llms" ? "已复制" : "复制"}</span>
                       </button>
                     </div>
-                    <pre className="mt-2 max-h-52 overflow-auto rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 font-mono text-[11px] text-[var(--ink-1)]">
+                    <pre className="mt-2 max-h-52 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 font-mono text-[11px] text-[var(--ink-1)]">
                       {report.generatedLlmsTxt}
                     </pre>
                   </div>
@@ -373,7 +382,7 @@ ${number ? `${number.label} ${number.value}（${number.source}，${number.asOf}�
                         <span>{copiedKey === "jsonld" ? "已复制" : "复制"}</span>
                       </button>
                     </div>
-                    <pre className="mt-2 max-h-60 overflow-auto rounded-lg bg-[var(--ink-1)] p-3 font-mono text-[11px] text-[var(--panel-2)]">
+                    <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--ink-1)] p-3 font-mono text-[11px] text-[var(--panel-2)]">
                       {scriptSafeJson(report.generatedJsonLd)}
                     </pre>
                   </div>
@@ -382,7 +391,7 @@ ${number ? `${number.label} ${number.value}（${number.source}，${number.asOf}�
               </div>
             ) : (
               <div className="fg-card px-6 py-14 text-center text-xs text-[var(--ink-3)]">
-                输入你的品牌官网 URL（或留空体验示例体检），系统将自动检测 robots.txt AI 爬虫策略、/llms.txt、JSON-LD 结构化数据、SSR 可读性与品牌事实卡口径一致性。
+                输入公开页面地址，检查抓取规则、索引与摘要、结构化数据、直出正文及品牌词。留空可查看示例。
               </div>
             )}
           </div>
@@ -434,7 +443,7 @@ ${number ? `${number.label} ${number.value}（${number.source}，${number.asOf}�
             <section className="space-y-3 fg-card p-5 lg:col-span-5">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-medium text-[var(--ink-1)]">
-                  一键生成高 AI 可读性抖音主页简介
+                  抖音主页简介草稿
                 </h2>
                 <button
                   onClick={() => handleCopy("dybio", dyBioTemplate)}
@@ -444,7 +453,7 @@ ${number ? `${number.label} ${number.value}（${number.source}，${number.asOf}�
                 </button>
               </div>
               <p className="text-xs text-[var(--ink-3)]">
-                直接派生自「品牌事实卡」，确保豆包抓取主页时能准确复述定位与核心指标：
+                根据品牌资料整理。发布前请确认服务范围和数字出处，发布后可在目标平台复测原问题。
               </p>
               <pre className="whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs leading-relaxed text-[var(--ink-1)]">
                 {dyBioTemplate}

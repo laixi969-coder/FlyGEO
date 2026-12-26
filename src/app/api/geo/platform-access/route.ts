@@ -1,10 +1,10 @@
 import { workspaceGet } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
-import { DOMESTIC_PLATFORMS } from "@/lib/geo/domesticCoverage";
+import { consumerPlatforms } from "@/lib/geo/domesticCoverage";
 
 async function handleGet(request: Request) {
   const id = new URL(request.url).searchParams.get("platform");
-  const platform = DOMESTIC_PLATFORMS.find((item) => item.id === id);
+  const platform = consumerPlatforms.find((item) => item.id === id);
   if (!platform) return NextResponse.json({ error: "未知平台" }, { status: 400 });
 
   const timestamp = new Date().toISOString();

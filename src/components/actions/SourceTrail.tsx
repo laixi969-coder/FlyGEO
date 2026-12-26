@@ -143,7 +143,7 @@ export function SourceTrail({ rows, prompts }: { rows: ProbeResult[]; prompts: M
                 <p className="font-medium">{r.promptText}</p>
                 <p>
                   {r.engineName} · {r.model} · {new Date(r.createdAt).toLocaleString()} ·{" "}
-                  {r.observationChannel === "official_web" ? "官网补录" : provider ? "服务商引用" : "回答链接"} ·{" "}
+                  {r.observationChannel === "official_app" ? "官方应用补录" : r.observationChannel === "official_web" ? "官网补录" : provider ? "服务商引用" : "回答链接"} ·{" "}
                   {r.mentioned ? "已提及本品" : "未提及本品"} · 竞品 {r.competitorsMentioned.join("、") || "无"}
                 </p>
                 <p className="max-h-48 overflow-auto whitespace-pre-wrap">{r.answerText}</p>

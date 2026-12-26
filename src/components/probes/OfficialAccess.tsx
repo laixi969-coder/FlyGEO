@@ -2,9 +2,9 @@
 
 import { productFetch } from "@/lib/business/client";
 import { useState } from "react";
-import type { DomesticPlatformId } from "@/types/geo";
+import type { ConsumerPlatformId } from "@/types/geo";
 
-export function OfficialAccess({ id, name, home }: { id: DomesticPlatformId; name: string; home: string }) {
+export function OfficialAccess({ id, name, home }: { id: ConsumerPlatformId; name: string; home: string }) {
   const [checking, setChecking] = useState(false);
   const [status, setStatus] = useState("");
   const check = async () => {

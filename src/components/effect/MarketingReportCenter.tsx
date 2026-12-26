@@ -6,7 +6,7 @@ import { beijingDay } from "@/lib/geo/clientReport";
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import { ADMIN_WORKSPACE_ID } from "@/data/pricing";
 import { syncAccount } from "@/components/shell/CustomerStatement";
-import { csvCell } from "@/lib/geo/exportText";
+import { csvCell, downloadBlob } from "@/lib/geo/exportText";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
@@ -23,7 +23,7 @@ import {
 import { keywordReport } from "@/lib/geo/keywordReport";
 import { domesticCoverage } from "@/lib/geo/domesticCoverage";
 import { answerLinks } from "@/lib/geo/verification";
-import { latestModelBatches, liveAnswers, summarizeProbeEvidence } from "@/lib/geo/measurements";
+import { distinctSamples, hasSamplingChannel, latestModelBatches, liveCandidates, summarizeProbeEvidence } from "@/lib/geo/measurements";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { BrandProfile, MarketingReportRecord, ProbeResult } from "@/types/geo";
 
@@ -35,24 +35,15 @@ function extractDomain(rawUrl: string): string {
   }
 }
 
-function downloadBlob(content: string, filename: string, mime: string) {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 function collectEngineRankings(brandProbes: ProbeResult[]) {
   const map = new Map<
     string,
     { engineName: string; samples: number; hits: number; ranks: number[]; domains: Map<string, number> }
   >();
   for (const p of brandProbes) {
-    const entry = map.get(p.engineName) || {
-      engineName: p.engineName,
+    const engineName = p.apiOrigin === "custom" ? "自定义连接 · " + p.model : p.engineName;
+    const entry = map.get(engineName) || {
+      engineName,
       samples: 0,
       hits: 0,
       ranks: [],
@@ -65,7 +56,7 @@ function collectEngineRankings(brandProbes: ProbeResult[]) {
       const d = extractDomain(c);
       if (d) entry.domains.set(d, (entry.domains.get(d) || 0) + 1);
     }
-    map.set(p.engineName, entry);
+    map.set(engineName, entry);
   }
   return [...map.values()]
     .map((e) => {
@@ -206,10 +197,11 @@ export function MarketingReportCenter() {
   const instantRemaining = Math.max(0, instantQuota - instantReportUsedCount);
   const monthlyIncluded = currentPlan?.monthlyReportIncluded ?? true;
 
-  const measured = useMemo(
-    () => liveAnswers(probes, brand?.id,brand), [probes, brand]
+  const candidates = useMemo(
+    () => liveCandidates(probes, brand?.id, brand), [probes, brand]
   );
-  const brandProbes = useMemo(() => latestModelBatches(measured), [measured]);
+  const latest = useMemo(() => latestModelBatches(candidates), [candidates]);
+  const brandProbes = useMemo(() => latest.filter(hasSamplingChannel), [latest]);
   const brandArticles = useMemo(
     () => articles.filter((a) => a.brandId === brand?.id),
     [articles, brand?.id]
@@ -255,7 +247,7 @@ export function MarketingReportCenter() {
   const handleExportCsv = () => {
     if (!brand) return;
     const coverage = brand.market === "domestic"
-      ? domesticCoverage(brand.id, prompts.filter((p) => p.brandId === brand.id), measured) : [];
+      ? domesticCoverage(brand.id, prompts.filter((p) => p.brandId === brand.id), candidates) : [];
     const rows: string[] = [
       csvCell(`# ${brand.name} - FlyGEO 完整排名与竞对名单导出 (${new Date().toLocaleString("zh-CN", { hour12: false })})`),
       "",
@@ -267,7 +259,7 @@ export function MarketingReportCenter() {
         "",
       ] : []),
       "【一、各 AI 引擎完整排名表】",
-      ["AI引擎", "探测样本数", "品牌提及率(%)", "平均出现位次", "最高频回答链接域名"].join(","),
+      ["AI引擎", "探测样本数", "品牌提及率(%)", "平均推荐位次", "最高频回答链接域名"].join(","),
       ...engineRankings.map((e) =>
         [
           csvCell(e.engineName),
@@ -279,7 +271,7 @@ export function MarketingReportCenter() {
       ),
       "",
       "【二、完整竞对名单与声量格局】",
-      ["排名", "品牌名称", "类型", "提及次数", "声量占比(%)", "平均出现位次"].join(","),
+      ["排名", "品牌名称", "类型", "提及次数", "声量占比(%)", "平均推荐位次"].join(","),
       ...competitorLeaderboard.map((c, idx) =>
         [
           hasPeers ? idx + 1 : "—",
@@ -313,9 +305,10 @@ export function MarketingReportCenter() {
   const handleGenerateReport = async (reportType: "instant" | "monthly") => {
     if (!brand || generatingType) return;
     const inPeriod = (at: string) => reportType === "instant" || localDate(new Date(at)).slice(0, 7) === monthValue;
-    const scopedProbes = reportType === "instant" ? brandProbes : measured.filter((p) => inPeriod(p.createdAt));
+    const periodRows = reportType === "instant" ? latest : distinctSamples(candidates).filter((p) => inPeriod(p.createdAt));
+    const scopedProbes = periodRows.filter(hasSamplingChannel);
     if (!scopedProbes.length) {
-      setFeedback("所选期间没有实测回答。请选择已有实测的月份，或先完成探测。");
+      setFeedback("所选期间没有渠道明确的实测回答。请选择已有实测的月份，或先完成探测。");
       return;
     }
     if (!personal && reportType === "instant" && instantRemaining <= 0) {
@@ -326,7 +319,7 @@ export function MarketingReportCenter() {
     setGeneratingType(reportType);
     setFeedback(null);
     try {
-      const coverage = brand.market === "domestic" ? domesticCoverage(brand.id, prompts.filter((p) => p.brandId === brand.id), scopedProbes) : undefined;
+      const coverage = brand.market === "domestic" ? domesticCoverage(brand.id, prompts.filter((p) => p.brandId === brand.id), candidates.filter(p => inPeriod(p.createdAt))) : undefined;
       const engineRankings = collectEngineRankings(scopedProbes);
       const competitorLeaderboard = collectCompetitors(brand, scopedProbes);
       const topSourceDomains = collectSources(scopedProbes);
@@ -350,7 +343,7 @@ export function MarketingReportCenter() {
           coverage,
           workspaceOrigin: window.location.origin,
           keywords: keywordReport(brand.id, prompts, scopedProbes),
-          evidence: summarizeProbeEvidence(brand, scopedProbes),
+          evidence: summarizeProbeEvidence(brand, periodRows),
           plannedActions: actionItems.filter((a) => a.brandId === brand.id && (a.status === "todo" || a.status === "writing"))
             .map((a) => ({ question: a.promptText, reason: a.reason, status: a.status === "todo" ? "待办" : "撰写中" })),
           openActions: actionItems.filter((a) => a.brandId === brand.id && (a.status === "todo" || a.status === "writing")).map((a) => a.promptText),
@@ -434,7 +427,7 @@ export function MarketingReportCenter() {
             完整排名与竞对名单 · 月度 / 即时营销报告中心
           </h2>
           <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-            即时报告按模型和问句选取最近一批实测，月报按北京时间所选月份汇总，分别统计建稿、登记发布和复测。分别统计自然发现、点名提及、来源链接及服务商检索回执。
+            即时报告按模型和问句取最近一批 API 实测，官网和应用按会话计数，月报按北京时间所选月份汇总，分别统计建稿、登记发布和复测。分别统计自然发现、点名提及、来源链接及服务商检索回执。
           </p>
         </div>
 
@@ -516,6 +509,9 @@ export function MarketingReportCenter() {
         </div>
       )}
 
+      {latest.length > brandProbes.length && (
+        <p className="text-sm text-[var(--ink-2)]">最近批次有 {latest.length - brandProbes.length} 份回答的渠道未知，保留在探测历史，已从排名和营销报告统计中排除。</p>
+      )}
       {!brandProbes.length?<div className="rounded-xl border border-dashed border-[var(--border)] px-5 py-6 text-sm">
         <strong>实测提及率与竞品声量 · 待测</strong>
         <p className="my-2">演示回答不进入正式报告。请先取得至少一份真实回答。</p>
@@ -527,7 +523,7 @@ export function MarketingReportCenter() {
             <span className="font-semibold text-[var(--ink-1)]">
               各 AI 引擎完整排名表（{engineRankings.length} 引擎）
             </span>
-            <span className="text-[11px] text-[var(--ink-3)]">每个模型、问句的最近一批</span>
+            <span className="text-[11px] text-[var(--ink-3)]">API 最新批次及消费者会话</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">

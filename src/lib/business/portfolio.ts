@@ -23,19 +23,15 @@ function metrics(data: Snapshot, now: number) {
         .map((item) => [item.id, item]),
     ).values(),
   ];
-  const probes = liveAnswers(
-    scoped(data.probes).filter(
-      (p) =>
-        typeof p.answerText === "string" &&
-        typeof p.promptText === "string" &&
-        Date.parse(p.createdAt) <= now,
-    ),
-    brand.id,
+  const candidates = (Array.isArray(data.probes) ? data.probes : []).filter(
+    (p) => p?.id && p.brandId === brand.id && typeof p.answerText === "string" &&
+      typeof p.promptText === "string" && Date.parse(p.createdAt) <= now,
   );
+  const probes = liveAnswers(candidates, brand.id);
   const prompts = scoped(data.prompts).filter((p) => typeof p.text === "string");
   const actions = scoped(data.actionItems).filter((a) => typeof a.promptText === "string");
   const articles = scoped(data.articles).filter((a) => typeof a.targetPrompt === "string");
-  const gaps = diagnoseQuestions(brand, prompts, probes).filter((d) => d.issues.length);
+  const gaps = diagnoseQuestions(brand, prompts, candidates).filter((d) => d.issues.length);
   const scheduled = gaps.filter((d) =>
     actions.some((a) => matchesQuestion(a, brand.id, d.prompt.id, d.prompt.text)),
   );

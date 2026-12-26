@@ -8,7 +8,8 @@ import { logEvent } from "@/lib/server/logger";
 import { NextResponse } from "next/server";
 import { dispatchToGateway } from "@/lib/geo/gatewayDispatcher";
 import { signedOff } from "@/lib/geo/publication";
-import type { DistributionGateway, EditorialCheck } from "@/types/geo";
+import { publicationEvidenceIssue, publicTextIssue } from "@/lib/geo/articleEvidence";
+import type { ArticleClaimEvidence, DistributionGateway, EditorialCheck } from "@/types/geo";
 
 interface PublishMediaRequest {
   // New multi-gateway format
@@ -29,10 +30,10 @@ interface PublishMediaRequest {
   priceYuan?: number;
   title?: string;
   content?: string;
-  targetPrompt?: string;
   articleId?: string;
   articleRevision?: number;
   editorialChecks?: EditorialCheck[];
+  claimEvidence?: ArticleClaimEvidence[];
 }
 
 function hydrateMaskedGateway(gw: DistributionGateway): DistributionGateway {
@@ -121,6 +122,13 @@ async function handlePost(req: Request, customerId?: string) {
       !signedOff(body.articleRevision, body.editorialChecks)
     )) return requestError("发稿前需选择稿件并完成当前版本的五项审校", 422);
 
+    if (body.testOnly !== true) {
+      const issue = publicTextIssue(body.title + "\n" + body.content) || publicationEvidenceIssue({
+        title: body.title!, content: body.content!, revision: body.articleRevision, claimEvidence: body.claimEvidence,
+      });
+      if (issue) return requestError(issue, 422);
+    }
+
     const result = await dispatchToGateway({
       gateway: rawGateway,
       kind: body.testOnly ? "test" : "media",
@@ -134,7 +142,6 @@ async function handlePost(req: Request, customerId?: string) {
             priceYuan: body.priceYuan,
             title: body.title || "",
             content: body.content || "",
-            targetPrompt: body.targetPrompt || "",
           },
     });
 

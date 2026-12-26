@@ -1,5 +1,6 @@
+import { unavailableReply } from "@/lib/geo/consumerEvidence";
 import { NextResponse } from "next/server";
-import type { ProbeTarget } from "@/data/engines";
+import { usesProviderOrigin, type ProbeTarget } from "@/data/engines";
 import { ADMIN_WORKSPACE_ID } from "@/data/pricing";
 import { BusinessError } from "@/lib/business/database";
 import { customerPlan } from "@/lib/business/entitlements";
@@ -140,7 +141,7 @@ export async function handleProbe(req: Request, customerId?: string) {
                     signal: req.signal,
                     probeSearch: true,
                   });
-                  if (!res.text.trim()) throw new Error("服务商未返回最终回答，本条未计入统计。");
+                  if (!res.text.trim() || unavailableReply(res.text)) throw new Error("服务商未返回最终回答，本条未计入统计。");
 
                   const analysis = analyzeProbeAnswer(res.text, brand, res.citations);
                   if (charge && platformKey(eng)) charge.succeeded++;
@@ -153,7 +154,9 @@ export async function handleProbe(req: Request, customerId?: string) {
                       promptText: pmt.text,
                       engineId: eng.probeId || eng.id,
                       connectionId: eng.id,
-                      probeConfig: { id: eng.id, model: eng.model, retrievalMode: eng.retrievalMode, probeId: eng.probeId },
+                      apiOrigin: usesProviderOrigin(eng) ? "preset" : "custom",
+                      probeConfig: { id: eng.id, model: eng.model, retrievalMode: eng.retrievalMode, probeId: eng.probeId,
+                        probeWebSearch: eng.probeWebSearch === true && eng.retrievalMode === "web" ? true : undefined },
                       observationChannel: "api",
                       engineName: eng.name,
                       model: res.model,

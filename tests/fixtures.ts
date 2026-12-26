@@ -1,3 +1,13 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after } from "node:test";
+
+// Each test file runs in a worker. Never inherit a live workspace for rate limits or mock usage.
+const workspaceDir = mkdtempSync(join(tmpdir(), "fg-test-workspace-"));
+process.env.FLYGEO_BUSINESS_DB = join(workspaceDir, "test.sqlite");
+after(() => rmSync(workspaceDir, { recursive: true, force: true }));
+
 export const host = "127.0.0.1:3000";
 export const local = "http://" + host;
 export const brand = {

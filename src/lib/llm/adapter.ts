@@ -1,9 +1,10 @@
 import { ownKeysOnly,recordModelUsage } from "@/lib/server/usageReceipt";
 import { modelBaseUrl, outboundFetch } from "@/lib/server/outbound";
-import { extractUrlsFromText } from "@/lib/geo/sourceLinks";
+import { extractUrlsFromText, safeLink } from "@/lib/geo/sourceLinks";
 export { extractUrlsFromText } from "@/lib/geo/sourceLinks";
 import type { TextEngineConfig } from "@/types/geo";
-import { hasModelId, usesPerplexityAgent, usesProviderOrigin } from "@/data/engines";
+import { hasModelId, nativeSearchPreset, usesPerplexityAgent, usesProviderOrigin } from "@/data/engines";
+import { nativeProbeResult } from "./nativeProbe";
 export { analyzeProbeAnswer } from "@/lib/geo/analyzeAnswer";
 
 export function llmBasePath(url: URL): string {
@@ -88,6 +89,10 @@ export async function callTextEngine(params: {
   const timeout = AbortSignal.timeout(timeoutMs);
   const signal = params.signal ? AbortSignal.any([params.signal, timeout]) : timeout;
   const start = Date.now();
+  const native = params.probeSearch === true && engine.retrievalMode === "web" && engine.probeWebSearch === true;
+  if (native && (!nativeSearchPreset(engine) || !engine.apiKey?.trim())) {
+    throw Error("原生联网探测需要使用预设直连地址和自有密钥。");
+  }
 
   if (engine.protocol === "anthropic") {
     address.pathname = (basePath.endsWith("/v1") ? basePath : basePath + "/v1") + "/messages";
@@ -104,6 +109,7 @@ export async function callTextEngine(params: {
         max_tokens: maxTokens,
         ...(/^claude-(?:sonnet|opus|haiku)-(?:4-[789]|[5-9])/.test(model) ? {} : { temperature }),
         ...(systemPrompt ? { system: systemPrompt } : {}),
+        ...(native && { tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 1 }] }),
         messages: [{ role: "user", content: userPrompt }],
       }),
       redirect: "error",
@@ -116,7 +122,12 @@ export async function callTextEngine(params: {
     }
 
     const data = await res.json();
-    recordModelUsage(engine.id, typeof data?.model === "string" ? data.model : model, data?.usage, true);
+    const actualModel = (typeof data?.model === "string" && data.model.trim()) || model;
+    recordModelUsage(engine.id, actualModel, data?.usage, true);
+    if (native) return { ...nativeProbeResult(engine.id, data), model: actualModel, latencyMs: Date.now() - start };
+    if (params.probeSearch && data?.stop_reason && !["end_turn", "stop_sequence"].includes(data.stop_reason)) {
+      throw new Error(`${engine.name} 未返回完整回答（${data.stop_reason}），本条未计入统计。`);
+    }
     const text: string = (data?.content || [])
       .filter((c: { type: string; text?: string }) => c.type === "text")
       .map((c: { text?: string }) => c.text || "")
@@ -125,7 +136,7 @@ export async function callTextEngine(params: {
     return {
       text,
       citations: extractUrlsFromText(text),
-      model,
+      model: actualModel,
       latencyMs: Date.now() - start,
     };
   }
@@ -137,8 +148,21 @@ export async function callTextEngine(params: {
 
   const perplexity = usesPerplexityAgent(engine);
   const agent = perplexity && !/^sonar(?:-|$)/.test(model);
+  const googleSearch = native && engine.id === "gemini";
   let payload: Record<string, unknown>;
-  if (agent) {
+  if (googleSearch) {
+    const name = model.replace(/^models\//, "");
+    if (!/^[a-z0-9][a-z0-9_.-]*$/i.test(name)) throw Error("请使用 Gemini 服务商目录中的文字模型。");
+    address.pathname = "/v1beta/models/" + name + ":generateContent";
+    payload = {
+      ...(systemPrompt && { systemInstruction: { parts: [{ text: systemPrompt }] } }),
+      contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+      tools: [{ google_search: {} }], generationConfig: { maxOutputTokens: maxTokens },
+    };
+  } else if (native) {
+    address.pathname = "/v1/responses";
+    payload = { model, input: messages, tools: [{ type: "web_search" }], store: false, max_output_tokens: maxTokens };
+  } else if (agent) {
     address.pathname = "/v1/agent";
     payload = { model, input: messages.map((message) => ({ type: "message", ...message })), max_output_tokens: maxTokens };
     if (engine.retrievalMode === "web") payload.tools = [{ type: "web_search" }];
@@ -180,7 +204,7 @@ export async function callTextEngine(params: {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
+      ...(googleSearch ? { "x-goog-api-key": apiKey } : { Authorization: `Bearer ${apiKey}` }),
     },
     body: JSON.stringify(payload),
     redirect: "error",
@@ -196,16 +220,44 @@ export async function callTextEngine(params: {
   }
 
   const data = await res.json();
-  recordModelUsage(engine.id, typeof data?.model === "string" ? data.model : model, data?.usage, false);
+  const reported = googleSearch ? data?.modelVersion : data?.model;
+  const actualModel = (typeof reported === "string" && reported.trim()) || model;
+  const meta = data?.usageMetadata;
+  recordModelUsage(engine.id, actualModel, googleSearch ? {
+    input_tokens: meta?.promptTokenCount, output_tokens: typeof meta?.candidatesTokenCount === "number"
+      ? meta.candidatesTokenCount + (Number(meta.thoughtsTokenCount) || 0) : undefined,
+  } : data?.usage, false);
+  if (native) return { ...nativeProbeResult(engine.id, data), model: actualModel, latencyMs: Date.now() - start };
   if (agent) {
+    if (params.probeSearch && data.status && data.status !== "completed") {
+      throw new Error(`${engine.name} 未返回完整回答（${data.status}），本条未计入统计。`);
+    }
     type Output = { type: string; content?: { type: string; text?: string }[]; results?: { id?: number | string; url?: string }[] };
     const output: Output[] = Array.isArray(data.output) ? data.output : [];
-    const text: string = data.output_text || output.filter((item) => item.type === "message")
-      .flatMap((item) => item.content || []).filter((part) => part.type === "output_text").map((part) => part.text).join("\n");
-    const cited = new Set(Array.from(text.matchAll(/\[(\d+)\]/g), (match) => match[1]));
-    const urls = output.filter((item) => item.type === "search_results").flatMap((item) => item.results || [])
-      .filter((hit) => cited.has(String(hit.id))).map((hit) => hit.url).filter((url): url is string => typeof url === "string");
-    return { text, model: data.model || model, citations: [...new Set([...urls, ...extractUrlsFromText(text)])], latencyMs: Date.now() - start };
+    const text: string = (typeof data.output_text === "string" && data.output_text) ||
+      output.filter(item => item?.type === "message" && Array.isArray(item.content))
+        .flatMap(item => item.content ?? []).filter(part => part?.type === "output_text" && typeof part.text === "string")
+        .map(part => part.text).join("\n");
+    const searches = output.filter(item => item?.type === "search_results" && Array.isArray(item.results));
+    const searched = searches.length > 0 || Number(data.usage?.tool_calls_details?.search_web?.invocation) > 0;
+    // All Agent searches share one citation ID space. A conflicting ID cannot identify a page.
+    const byId = new Map<string, string | null>();
+    for (const item of searches) for (const hit of item.results ?? []) {
+      if (!hit?.url || !safeLink(hit.url) || hit.id == null) continue;
+      const id = String(hit.id);
+      byId.set(id, byId.has(id) && byId.get(id) !== hit.url ? null : hit.url);
+    }
+    const cited = new Set<string>();
+    for (const match of text.matchAll(/\[(?:web:)?(\d+)\](?!\()/g)) {
+      const url = byId.get(match[1]);
+      if (url) cited.add(url);
+    }
+    return {
+      text, model: actualModel, latencyMs: Date.now() - start,
+      providerCitations: [...cited],
+      citations: [...new Set([...cited, ...extractUrlsFromText(text)])],
+      searchEvidence: params.probeSearch ? (searched ? "confirmed" : "not_observed") : undefined,
+    };
   }
   const msg = data?.choices?.[0]?.message;
   const text: string = typeof msg?.content === "string" ? msg.content.trim() : "";
@@ -239,7 +291,7 @@ export async function callTextEngine(params: {
     citations: mergedCitations,
     providerCitations,
     searchEvidence,
-    model: data?.model || model,
+    model: actualModel,
     latencyMs: Date.now() - start,
   };
 }

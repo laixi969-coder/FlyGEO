@@ -112,7 +112,7 @@ export interface ArticleVerification {
 export interface SiteAuditCheck {
   id: string;
   name: string;
-  status: "pass" | "warn" | "fail";
+  status: "pass" | "warn" | "fail" | "unknown" | "optional";
   detail: string;
   fixSuggestion: string;
 }
@@ -122,7 +122,8 @@ export interface SiteAuditReport {
   url: string;
   auditedAt: string;
   mode: "live" | "demo";
-  score: number;
+  score: number | null;
+  scoreVersion?: 2;
   checks: SiteAuditCheck[];
   crawlerPolicies?: CrawlerPolicyRow[];
   jsonLdSummary?: { validBlocks: number; invalidBlocks: number; types: string[] };
@@ -140,6 +141,8 @@ export interface TextEngineConfig {
   market: MarketScope;
   protocol: LlmProtocol;
   retrievalMode?: RetrievalMode;
+  /** Explicit consent for potentially billable native search with the user's own key. */
+  probeWebSearch?: boolean;
   baseUrl: string;
   model: string;
   availableModels: string[];
@@ -236,6 +239,15 @@ export interface MonitorPrompt {
   createdAt: string;
 }
 
+export type ConsumerPlatformId = DomesticPlatformId | "openai" | "gemini" | "claude" | "perplexity" | "grok";
+export interface ConsumerContext {
+  session: "guest" | "signed_in" | "unknown";
+  region: string;
+  mode: string;
+  // The internal evidence reference is never included in shareable reports.
+  proof?: string;
+}
+
 export interface ProbeResult {
   retryRoundId?: string;
   id: string;
@@ -244,8 +256,11 @@ export interface ProbeResult {
   promptText: string;
   engineId: string;
   connectionId?: string;
-  probeConfig?: { id: string; model: string; retrievalMode?: RetrievalMode; probeId?: string };
-  observationChannel?: "api" | "official_web";
+  apiOrigin?: "preset" | "custom";
+  probeConfig?: { id: string; model: string; retrievalMode?: RetrievalMode; probeId?: string; probeWebSearch?: boolean };
+  observationChannel?: "api" | "official_web" | "official_app";
+  consumerPlatform?: ConsumerPlatformId;
+  observationContext?: ConsumerContext;
   observationDevice?: "desktop" | "mobile";
   observationUrl?: string;
   domesticPlatform?: DomesticPlatformId;
@@ -637,7 +652,21 @@ export interface AdminAuthState {
   passwordHash: string; // Salted SHA-256 hex; empty until first-time setup
 }
 
+export interface ArticleClaimEvidence {
+  revision: number;
+  position: number;
+  sentence: string;
+  source: string;
+  location: string;
+  quote: string;
+  sourceDate: string;
+  validUntil?: string;
+  permission: "pending" | "internal" | "public";
+  scopeChecked: boolean;
+}
+
 export interface GeoArticle {
+  claimEvidence?: ArticleClaimEvidence[];
   revision?: number;
   baselineRoundId?: string;
   revisions?: Array<Pick<GeoArticle, "title" | "content" | "editorialChecks" | "publishedUrl" | "linkRecordedAt" | "updatedAt"> & { revision: number }>;

@@ -844,6 +844,9 @@ export const useGeoStore = create<GeoState>()(
         const previous = get().engines.find((e) => e.id === id);
         if (!previous) return;
         const next = { ...previous, ...patch };
+        if (next.apiKey !== previous.apiKey || next.baseUrl !== previous.baseUrl) {
+          next.probeWebSearch = undefined;
+        }
         if (patch.baseUrl !== undefined && patch.apiKey === undefined && !sameHttpOrigin(patch.baseUrl, previous.baseUrl)) {
           next.apiKey = "";
         }
@@ -1910,6 +1913,7 @@ export const useGeoStore = create<GeoState>()(
             model: oldTencentDefault ? def.model : found.model ?? def.model,
             apiKey: found.apiKey || "",
             retrievalMode: found.retrievalMode || def.retrievalMode,
+            probeWebSearch: found.apiKey?.trim() && found.probeWebSearch === true ? true : undefined,
             enabledForProbe: found.enabledForProbe ?? def.enabledForProbe,
             additionalProbeModels: Array.isArray(found.additionalProbeModels)
               ? [...new Set(found.additionalProbeModels.filter((m) => typeof m === "string" && m.trim()))] : [],

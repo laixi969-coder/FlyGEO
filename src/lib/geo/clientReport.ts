@@ -1,18 +1,45 @@
-import { DOMESTIC_PLATFORMS, platformOfAnswer } from "./domesticCoverage";
-import { latestModelBatches, liveAnswers } from "./measurements";
+import { DOMESTIC_PLATFORMS, apiPlatforms, consumerEntry, consumerPlatforms, platformOfAnswer } from "./domesticCoverage";
+import { distinctSamples, entrySignature, hasSamplingChannel, latestModelBatches, liveCandidates } from "./measurements";
+import { isConversationPath, officialConversation } from "./consumerEvidence";
+import { rivalRecommendations } from "./analyzeAnswer";
+import { safeLink } from "./sourceLinks";
 import { decisionFor } from "./userQuestions";
 import { answerSources, comparisonIssue, confirmedCitation, pageKey } from "./verification";
 import type { ActionItem, GeoArticle, RecommendationVerdict, BrandProfile, DomesticPlatformId, HumanVerdict, MonitorPrompt, ProbeResult } from "@/types/geo";
 
-export const reportPlatforms = DOMESTIC_PLATFORMS.map(({ id, webName, name }) => ({ id, name: webName || name }));
+// Report scopes are an explicit allow-list. Pre-existing links remain domestic-only.
+export type ReportPlatformId = DomesticPlatformId | (typeof apiPlatforms)[number]["id"];
+export const domesticReportIds: ReportPlatformId[] = DOMESTIC_PLATFORMS.map(p => p.id);
+export const reportPlatforms = [...DOMESTIC_PLATFORMS.map(({ id, name }) => ({ id, name })), ...apiPlatforms];
+
+export function parseReportPlatforms(input: unknown): ReportPlatformId[] {
+  if (input === undefined) return domesticReportIds;
+  if (!Array.isArray(input) || !input.length || input.length > reportPlatforms.length) throw Error("请选择报表平台");
+  const ids = reportPlatforms.map(p => p.id).filter(id => input.includes(id));
+  if (ids.length !== input.length) throw Error("报表平台无效或重复");
+  return ids;
+}
+
+function reportPlatform(row: ProbeResult): ReportPlatformId | undefined {
+  // An aggregator is its own sampling entry, not the vendor's consumer website.
+  if (row.apiOrigin === "custom") return;
+  if (row.observationChannel === "official_web" || row.observationChannel === "official_app")
+    return consumerPlatforms.find(p => p.id === consumerEntry(row))?.id;
+  const connection = row.connectionId ?? row.engineId?.split("/")[0];
+  const api = apiPlatforms.find(p => p.id === connection);
+  if (api) return row.observationChannel === "api" ? api.id : undefined;
+  return platformOfAnswer(row);
+}
+
 export const verdictLabels: Record<HumanVerdict, string> = {
   correct_recommend: "推荐信息准确", mentioned_not_recommended: "提及但未推荐", incorrect_info: "回答信息有误",
   not_recommended: "明确不推荐", absent: "未提及母品牌",
 };
 export interface PublicSample {
-  platform: DomesticPlatformId;
+  gap?: "rival" | "official";
+  platform: ReportPlatformId;
   model: string;
-  channel: "api" | "official_web" | "unknown";
+  channel: "api" | "official_web" | "official_app" | "unknown";
   recommendation?: RecommendationVerdict;
   date: string;
   mentioned: boolean;
@@ -47,8 +74,10 @@ export interface PublicQuestion {
   enabled: boolean;
   samples: PublicSample[];
 }
-export interface DailyCount { day: string; platform: DomesticPlatformId; total: number; hits: number }
+export interface DailyCount { channel?: PublicSample["channel"]; day: string; platform: ReportPlatformId; total: number; hits: number }
 export interface DeliveryOptions {
+  consumer?: boolean;
+  platformIds?: ReportPlatformId[];
   retests?: boolean;
   issuer: string;
   originals: boolean;
@@ -56,6 +85,7 @@ export interface DeliveryOptions {
   conversations: boolean;
 }
 export interface ClientReportData {
+  platformIds?: ReportPlatformId[];
   delivery?: DeliveryOptions & { mode: "fixed" | "live"; expires: number };
   brand: string;
   questions: PublicQuestion[];
@@ -78,16 +108,20 @@ export interface ReportHandle {
   url?: string;
 }
 
-function publicSample(p: ProbeResult, platform: DomesticPlatformId): PublicSample {
+function publicSample(p: ProbeResult, platform: ReportPlatformId): PublicSample {
   return {platform, model:p.model, channel:p.observationChannel ?? "unknown", date:p.createdAt,
     mentioned:p.mentioned, rank:p.rank ?? null, recommendation:p.recommendation, answer:p.answerText,
-    conversation:p.observationUrl || "", ...answerSources(p),
-    ...(p.observationChannel === "official_web" && p.observationDevice ? { device: p.observationDevice } : {}),
+    conversation:consumerEntry(p) ? p.observationUrl || "" : "", ...answerSources(p),
+    ...(consumerEntry(p) && p.observationDevice ? { device: p.observationDevice } : {}),
     ...(p.humanReview ? { review: { verdict: p.humanReview.verdict, note: p.humanReview.note || "" } } : {})};
 }
 
 export function makeClientReport(brand: Pick<BrandProfile, "id" | "name"> & Partial<BrandProfile>, prompts: MonitorPrompt[], probes: ProbeResult[],
-  articles:GeoArticle[] = [], actions:ActionItem[] = []): ClientReportData {
+  articles:GeoArticle[] = [], actions:ActionItem[] = [], platformIds = domesticReportIds): ClientReportData {
+  function selectedPlatform(row: ProbeResult) {
+    const id = reportPlatform(row);
+    return id && platformIds.includes(id) ? id : undefined;
+  }
   const questions = new Map<string, PublicQuestion>();
   for (const p of prompts.filter((p) => p.brandId === brand.id)) {
     const text = p.text.trim();
@@ -100,22 +134,38 @@ export function makeClientReport(brand: Pick<BrandProfile, "id" | "name"> & Part
       core: p.coreKeyword || "", longTail: p.longTailKeyword || "",
       intent: decisionFor(text)?.label ?? p.intent ?? "", enabled: p.enabled, samples: [] });
   }
-  const measured = liveAnswers(probes, brand.id, brand).filter(p => questions.has(p.promptText.trim()));
+  const candidates = liveCandidates(probes, brand.id, brand).filter(p => questions.has(p.promptText.trim()));
+  const measured = distinctSamples(candidates);
   const daily = new Map<string, DailyCount>();
   for (const p of measured) {
-    const platform = platformOfAnswer(p);
-    if (!platform || !Number.isFinite(Date.parse(p.createdAt))) continue;
-    const day = beijingDay(p.createdAt), key = day + "/" + platform;
-    const row = daily.get(key) || { day, platform, total: 0, hits: 0 };
+    const platform = selectedPlatform(p);
+    if (!platform || !hasSamplingChannel(p) || !Number.isFinite(Date.parse(p.createdAt))) continue;
+    const day = beijingDay(p.createdAt), key = day + "/" + platform + "/" + p.observationChannel;
+    const row = daily.get(key) || { day, platform, channel: p.observationChannel, total: 0, hits: 0 };
     row.total++; row.hits += Number(p.mentioned); daily.set(key, row);
   }
-  const latest = latestModelBatches(measured);
+  // Select the latest round before resolving conflicting slots so an invalid new round cannot revive an old win.
+  const latest = latestModelBatches(candidates);
+  const official = safeLink(brand.website)?.hostname.replace(/^www\./, "");
+  const mixedKinds = new Set<PublicQuestion>();
   for (const p of latest) {
     const q = questions.get(p.promptText.trim());
-    const platform = platformOfAnswer(p);
+    const platform = selectedPlatform(p);
     if (!platform || !q) continue;
-    q.kind = p.brandedPrompt ? "品牌点名" : p.productPrompt ? "产品归属" : "自然发现";
-    q.samples.push(publicSample(p,platform));
+    const kind = p.brandedPrompt ? "品牌点名" : p.productPrompt ? "产品归属" : "自然发现";
+    if (q.kind && q.kind !== kind) mixedKinds.add(q);
+    q.kind = mixedKinds.has(q) ? undefined : kind;
+    const sample = publicSample(p,platform);
+    if (p.recommendation !== "明确推荐" && hasSamplingChannel(p)) {
+      if (brand.competitors?.length && rivalRecommendations(p, {
+        name: brand.name, aliases: brand.aliases ?? [], competitors: brand.competitors,
+      }).length) sample.gap = "rival";
+      else if (official && sample.channel === "api" && sample.providerLinks.some(link => {
+        const host = new URL(link).hostname;
+        return host === official || host.endsWith("." + official);
+      })) sample.gap = "official";
+    }
+    q.samples.push(sample);
   }
   const byRound = new Map<string, ProbeResult[]>();
   for (const p of measured) if (p.roundId && p.observationChannel==="api") {
@@ -133,22 +183,23 @@ export function makeClientReport(brand: Pick<BrandProfile, "id" | "name"> & Part
     const rows = (id?:string)=>(byRound.get(id || "")??[]).filter(p=>p.promptText===a.targetPrompt);
     const before = rows(e.beforeRound), after = rows(e.afterRound);
     const shown = (items:ProbeResult[])=>items.flatMap(p=>{
-      const platform = platformOfAnswer(p);
+      const platform = selectedPlatform(p);
       return platform ? [publicSample(p,platform)] : [];
     });
     const prior = shown(before), current = shown(after);
-    if (!current.length) continue;
+    // Never attribute a different platform's outcome to the visible subset.
+    if (!current.length || prior.length !== before.length || current.length !== after.length) continue;
     const matched = new Map(after.map(p => [p.id, p]));
     const complete = e.samples.length === after.length && new Set(e.samples.map(s => s.probeId)).size === after.length &&
       e.samples.every(s => matched.get(s.probeId)?.model === s.model);
     const reason = e.reason || (e.failed || !complete ? "本轮样本未齐" :
-      prior.length!==before.length || current.length!==after.length ? "报告仅含国内平台，原轮次展示不全" :
       !e.beforeRound || e.beforeRound===e.afterRound || before.some(p=>Date.parse(p.createdAt)>=Date.parse(a.linkRecordedAt!)) ||
-        after.some(p=>Date.parse(p.createdAt)<Date.parse(a.linkRecordedAt!)) ? "缺少发布前后独立轮次" :
-      comparisonIssue(before,after,true));
+        after.some(p=>Date.parse(p.createdAt)<Date.parse(a.linkRecordedAt!) ||
+          Date.parse(p.createdAt)>Date.parse(v.verifiedAt)) ? "缺少发布前后独立轮次" :
+      comparisonIssue(before,after,true) || (entrySignature(before)!==entrySignature(after) ? "连接入口已变化" : ""));
     const cited = confirmedCitation(a) && e.samples.some(s => {
       const row = matched.get(s.probeId);
-      return row && platformOfAnswer(row) && s.kind === "provider" && s.url &&
+      return row && selectedPlatform(row) && s.kind === "provider" && s.url &&
         pageKey(s.url) === pageKey(a.publishedUrl!) && answerSources(row).providerLinks.includes(s.url);
     });
     (q.retests ??= []).push({page:a.publishedUrl,title:a.title,
@@ -158,27 +209,83 @@ export function makeClientReport(brand: Pick<BrandProfile, "id" | "name"> & Part
         e.kind==="link" ? "仅正文链接" : e.kind==="domain" ? "同域线索" : "未命中",
       before:prior,after:current});
   }
-  return { brand: brand.name, questions: [...questions.values()], activity: [...daily.values()].sort((a,b) => a.day.localeCompare(b.day) || a.platform.localeCompare(b.platform)) };
+  return { brand: brand.name, platformIds, questions: [...questions.values()], activity: [...daily.values()].sort((a,b) => a.day.localeCompare(b.day) || a.platform.localeCompare(b.platform)) };
 }
 
+const conversationHosts = new Map(consumerPlatforms.flatMap(p=>p.hosts.map(host=>[host,p.id] as const)));
+const printedConversation = new RegExp(
+  "(?<![a-z0-9_.-])(?:https?://)?(?:" + [...conversationHosts.keys()].join("|").replaceAll(".", "\\.") +
+  ")[.]?(?::[0-9]+)?/[^\\s<>\"'\\[\\]()（）。，；！？、：]+", "gi"
+);
 // Apply the same allow-list to preview, initial publication and each live update.
 export function forDelivery(data:ClientReportData,options:DeliveryOptions):ClientReportData{
-  const redact = (s:PublicSample):PublicSample=>({
-    ...s,answer:options.originals?s.answer:"",
-    links:options.originals?s.links:[],providerLinks:options.originals?s.providerLinks:[],
-    conversation:options.originals&&options.conversations?s.conversation:"",
-    review:s.review&&{verdict:s.review.verdict,note:options.notes?s.review.note:""}
+  const platformIds = options.platformIds ?? domesticReportIds;
+  const exposeConversation = options.originals && options.conversations;
+  // Undefined leaves an ordinary reference intact. An empty string removes a private or unverified URL.
+  function conversationLink(value: string) {
+    const url = safeLink(/^https?:/i.test(value) ? value : "https://" + value);
+    if (!url) return;
+    const platform = conversationHosts.get(url.hostname.replace(/\.$/, ""));
+    if (!platform || !isConversationPath(url.pathname)) return;
+    if (!exposeConversation || !platformIds.includes(platform) ||
+        (!options.consumer && !domesticReportIds.includes(platform))) return "";
+    url.protocol = "https:";
+    return officialConversation(platform, url.href);
+  }
+  // Copied model answers and notes sometimes repeat the same conversation URL as a source.
+  const text = (value:string) => (value || "").replace(printedConversation, raw => {
+    const printed = raw.replace(/[.,;:!?`*]+$/, "");
+    const link = conversationLink(printed);
+    return link === undefined ? raw : (link || "（会话链接已隐藏）") + raw.slice(printed.length);
   });
-  return {...data,questions:data.questions.map(({retests,...q})=>({...q,samples:q.samples.map(redact),
-    ...(options.retests && retests?.length ? {retests:retests.map(r=>({...r,
-      page:options.originals?r.page:"",before:r.before.map(redact),after:r.after.map(redact)}))} : {})
-  }))};
+  const links = (values:string[]) => !options.originals ? [] : (values ?? []).flatMap(raw => {
+    const link = conversationLink(raw);
+    return link === undefined ? [raw] : link ? [link] : [];
+  });
+  // Existing live links covered domestic web and selected APIs only.
+  const included = (s: Pick<PublicSample,"platform"> & Partial<Pick<PublicSample,"channel">>) =>
+    platformIds.includes(s.platform) && (options.consumer ||
+      (s.channel !== "official_app" && (s.channel !== "official_web" || domesticReportIds.includes(s.platform))));
+  const redact = (s:PublicSample):PublicSample=>({
+    ...s,model:text(s.model),gap:options.originals?s.gap:undefined,answer:options.originals?text(s.answer):"",
+    links:links(s.links),providerLinks:links(s.providerLinks),
+    conversation:exposeConversation && s.platform !== "openrouter" && (s.channel==="official_web" || s.channel==="official_app")
+      ? officialConversation(s.platform,s.conversation) : "",
+    review:s.review&&{verdict:s.review.verdict,note:options.notes?text(s.review.note):""}
+  });
+  return {
+    brand: text(data.brand),
+    platformIds,
+    activity: data.activity?.filter(included),
+    questions: data.questions.map(({retests, ...q}) => {
+      const visible = options.retests ? retests?.filter(r => r.before.every(included) && r.after.every(included)) : [];
+      return {
+        ...q,
+        text:text(q.text),core:text(q.core),longTail:text(q.longTail),intent:text(q.intent),
+        samples: q.samples.filter(included).map(redact),
+        ...(visible?.length ? { retests: visible.map(r => ({
+          ...r, title:text(r.title), reason:text(r.reason), page: links([r.page])[0] || "",
+          before: r.before.map(redact), after: r.after.map(redact),
+        })) } : {}),
+      };
+    }),
+  };
 }
 
-export function coverageTotals(questions: PublicQuestion[]) {
+/** Reapply the original grant on read, including editions saved before inline URL masking. */
+export function authorizedReport(data: ClientReportData): ClientReportData {
+  return data.delivery ? { ...forDelivery(data, data.delivery), delivery: data.delivery } : data;
+}
+
+function knownChannel(sample: PublicSample) {
+  return sample.channel === "api" || sample.channel === "official_web" || sample.channel === "official_app";
+}
+
+export function coverageTotals(questions: PublicQuestion[], platformIds = domesticReportIds) {
   const enabled = questions.filter(q => q.enabled);
-  const answered = enabled.reduce((n, q) => n + new Set(q.samples.map(s => s.platform)).size, 0);
-  return { answered, target: enabled.length * reportPlatforms.length };
+  const answered = enabled.reduce((n, q) => n + new Set(q.samples
+    .filter(s => knownChannel(s) && platformIds.includes(s.platform)).map(s => s.platform)).size, 0);
+  return { answered, target: enabled.length * platformIds.length };
 }
 
 export function sourceStatus(s: PublicSample) {
@@ -189,8 +296,60 @@ export function sourceStatus(s: PublicSample) {
   return "未附来源";
 }
 
-export function reportIndex(data: ClientReportData) {
+// Rank only evidence visible in this edition. Never include review notes or the tracking list.
+function priorityFinding(data: ClientReportData, ids: ReportPlatformId[]) {
+  const order = ["error", "negative", "rival", "official"] as const;
+  let best: { kind: typeof order[number]; question: number; position: number; date: string } | undefined;
+  for (const [question, q] of data.questions.entries()) {
+    if (!q.enabled) continue;
+    for (const [position, s] of q.samples.entries()) {
+      if (!knownChannel(s) || !ids.includes(s.platform)) continue;
+      const kind = s.review?.verdict === "incorrect_info" ? "error" :
+        s.recommendation === "明确不推荐" ? "negative" :
+        s.answer && s.recommendation !== "明确推荐" ? s.gap : undefined;
+      if (!kind || (best && (order.indexOf(kind) > order.indexOf(best.kind) ||
+          (kind === best.kind && Date.parse(s.date) <= Date.parse(best.date))))) continue;
+      best = { kind, question, position, date: s.date };
+    }
+  }
+  if (!best) return;
+  const s = data.questions[best.question].samples[best.position];
+  const body = data.delivery?.originals === false ? "" : s.answer.trim();
+  return { ...best, platform: s.platform, excerpt: body.slice(0, 150) + (body.length > 150 ? "…" : "") };
+}
+
+export function reportIndex(report: ClientReportData) {
+  const data = authorizedReport(report);
+  const ids = data.delivery?.platformIds ?? data.platformIds ?? domesticReportIds;
+  const active = data.questions.filter(q => q.enabled);
+  const platforms = reportPlatforms.filter(p => ids.includes(p.id)).map(platform => {
+    const all = active.flatMap(q => q.samples.filter(s => s.platform === platform.id && knownChannel(s)));
+    const natural = active.filter(q => q.kind === "自然发现")
+      .flatMap(q => q.samples.filter(s => s.platform === platform.id && knownChannel(s)));
+    return {
+      ...platform,
+      ...(platform.id === "openai" && all.some(s => s.channel !== "api") && {
+        name: all.some(s => s.channel === "api") ? "OpenAI / ChatGPT" : "ChatGPT",
+      }),
+      total: active.length,
+      answered: active.filter(q => q.samples.some(s => s.platform === platform.id && knownChannel(s))).length,
+      api: all.filter(s => s.channel === "api").length,
+      web: all.filter(s => s.channel === "official_web").length,
+      app: all.filter(s => s.channel === "official_app").length,
+      entries: (["api","official_web","official_app"] as const).map(channel => {
+        const observed = natural.filter(s => s.channel === channel);
+        return { channel, total: observed.length, mentions: observed.filter(s => s.mentioned).length,
+          recommendations: observed.filter(s => s.recommendation === "明确推荐").length };
+      }),
+      natural: natural.length,
+      mentions: natural.filter(s => s.mentioned).length,
+      recommended: natural.filter(s => s.recommendation === "明确推荐").length,
+    };
+  });
   return {
+    platforms,
+    coverage: coverageTotals(data.questions, ids),
+    priority: priorityFinding(data, ids),
     ...(data.delivery ? { delivery: data.delivery } : {}),
     brand: data.brand,
     activity: data.activity || [],
@@ -213,13 +372,13 @@ export function reportIndex(data: ClientReportData) {
         sourceStatus: sourceStatus(s),
         verdict: s.review?.verdict,
       })),
-      platforms: reportPlatforms.map(({ id }) => {
-        const rows = samples.filter((s) => s.platform === id);
+      platforms: platforms.map(({ id }) => {
+        const rows = samples.filter((s) => s.platform === id && knownChannel(s));
         return {
           id,
           samples: rows.length,
           mentions: rows.filter((s) => s.mentioned).length,
-          last: rows.reduce((at, s) => (s.date > at ? s.date : at), ""),
+          last: rows.reduce((at, s) => (!at || Date.parse(s.date) > Date.parse(at) ? s.date : at), ""),
         };
       }),
     })),

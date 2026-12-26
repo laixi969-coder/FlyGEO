@@ -20,6 +20,17 @@ export function usesProviderOrigin(engine: EngineAddress) {
   return Boolean(preset && sameHttpOrigin(engine.baseUrl, preset.baseUrl));
 }
 
+export function nativeSearchPreset(engine: TextEngineConfig) {
+  if (!["openai", "gemini", "claude", "grok"].includes(engine.id)) return false;
+  const preset = DEFAULT_TEXT_ENGINES.find(e => e.id === engine.id);
+  return preset?.protocol === engine.protocol && preset.baseUrl === engine.baseUrl?.trim().replace(/\/+$/, "");
+}
+
+export function requestsProbeSearch(engine: TextEngineConfig) {
+  if (nativeSearchPreset(engine)) return engine.probeWebSearch === true && engine.retrievalMode === "web" && !!engine.apiKey?.trim();
+  return (engine.retrievalMode ?? (engine.supportsCitations ? "web" : "none")) === "web";
+}
+
 export function hasModelId(engine: Pick<TextEngineConfig, "model">) {
   return Boolean(engine.model?.trim()) && engine.model.trim() !== "bot-请填入火山应用ID";
 }
@@ -173,7 +184,7 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     availableModels: ["gpt-5.4-mini", "gpt-6.2-sol", "gpt-6.2-astra"],
     apiKey: "",
     enabledForProbe: true,
-    note: "使用支持 Chat Completions 的模型进行品牌探测与撰稿",
+    note: "普通调用使用 Chat Completions，开启联网探测后使用 Responses 网页搜索",
   },
   {
     id: "gemini",
@@ -187,7 +198,7 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     availableModels: ["gemini-3.8-flash", "gemini-2.5-flash"],
     apiKey: "",
     enabledForProbe: true,
-    note: "Google AI Overviews 与海外多语言核心引擎",
+    note: "联网探测使用 Gemini API 的 Google 搜索，不能代表搜索结果页或应用实测",
   },
   {
     id: "claude",
@@ -201,7 +212,7 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     availableModels: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"],
     apiKey: "",
     enabledForProbe: false,
-    note: "支持原生 Anthropic /v1/messages 协议，适合高客观度评测与稿件撰稿",
+    note: "使用 Anthropic Messages，联网探测需模型及组织支持网页搜索",
   },
   {
     id: "perplexity",
@@ -230,7 +241,7 @@ export const DEFAULT_TEXT_ENGINES: TextEngineConfig[] = [
     availableModels: ["grok-4.7", "grok-4.20"],
     apiKey: "",
     enabledForProbe: false,
-    note: "实时 X 社媒口碑与海外热点追踪引擎",
+    note: "联网探测使用 Responses 网页搜索，不启用 X 搜索",
   },
   {
     id: "openrouter",

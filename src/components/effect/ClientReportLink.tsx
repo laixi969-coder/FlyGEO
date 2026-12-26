@@ -9,7 +9,7 @@ import {
   syncReport,
   manageLink,
 } from "@/lib/geo/syncClientReport";
-import { coverageTotals, forDelivery, makeClientReport, type ReportHandle } from "@/lib/geo/clientReport";
+import { coverageTotals, forDelivery, makeClientReport, domesticReportIds, reportPlatforms, type ReportPlatformId, type ReportHandle } from "@/lib/geo/clientReport";
 import { useGeoStore } from "@/store/useGeoStore";
 
 export function ClientReportLink({ brandId }: { brandId: string }) {
@@ -24,21 +24,25 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
     [retests, setRetests] = useState(false),
     [notes, setNotes] = useState(false),
     [conversations, setConversations] = useState(false);
+  const [consumer, setConsumer] = useState(true);
   const [preview, setPreview] = useState(false);
   const activeBrand = brands.find((b) => b.id === brandId);
+  const [platformIds, setPlatformIds] = useState<ReportPlatformId[]>(() => activeBrand?.market === "global"
+    ? reportPlatforms.map(p => p.id).filter(id => !domesticReportIds.includes(id))
+    : domesticReportIds);
   const raw = useMemo(
     () =>
       activeBrand
-        ? makeClientReport(activeBrand, prompts, probes, articles, actionItems)
+        ? makeClientReport(activeBrand, prompts, probes, articles, actionItems, platformIds)
         : { brand: "", questions: [] },
-    [activeBrand, prompts, probes, articles, actionItems],
+    [activeBrand, prompts, probes, articles, actionItems, platformIds],
   );
-  const options = { issuer, originals, notes, retests, conversations: originals && conversations };
+  const options = { platformIds, consumer, issuer, originals, notes, retests, conversations: originals && conversations };
   const delivery = useMemo(
     () => forDelivery(raw, options),
-    [raw, issuer, originals, notes, conversations, retests],
+    [raw, issuer, originals, notes, conversations, retests, consumer, platformIds],
   );
-  const { answered, target } = coverageTotals(raw.questions);
+  const { answered, target } = coverageTotals(delivery.questions, platformIds);
   const delivered = links.filter((l) => l.mode === "fixed" && l.receipt);
   const accepted = delivered.filter((l) => l.receipt?.accepted);
   const live = links.some((l) => l.mode === "live");
@@ -86,6 +90,25 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
       <p>
         固定版保留交付当天的数据。实时版会在本工作台改动时同步题库和实测。持有链接的人均可查看，链接由当前浏览器管理。
       </p>
+      <fieldset className="border-y border-[var(--border)] py-2" onChange={() => setPreview(false)}>
+        <legend className="pr-3 font-medium">报表平台 · 已选 {platformIds.length} 个</legend>
+        <div className="grid grid-cols-2 gap-x-3 md:grid-cols-4 xl:grid-cols-5">
+          {reportPlatforms.map(({id, name}) => (
+            <label key={id} className="inline-flex min-h-11 cursor-pointer items-center gap-2">
+              <input type="checkbox" className="accent-[var(--accent)]" checked={platformIds.includes(id)}
+                onChange={e => setPlatformIds(e.target.checked ? [...platformIds, id] : platformIds.filter(p => p !== id))} />
+              {name}
+            </label>
+          ))}
+        </div>
+        <p className="pb-2 text-xs leading-relaxed text-[var(--ink-2)]">
+          {platformIds.length ? `已测 ${answered} / ${target} 组。` : "请至少选一个平台。"}
+          国内七家官网与模型 API 分开标注。OpenRouter 仅展示 API。自定义域名和本地模型不归入平台。跨平台复测需选齐该轮平台才展示验收记录。
+        </p>
+        <label className="flex min-h-10 items-center gap-2">
+          <input type="checkbox" checked={consumer} onChange={e => setConsumer(e.target.checked)} /> 包含所选平台的官方应用及海外官网回答
+        </label>
+      </fieldset>
       <div className="flex flex-wrap items-center gap-4" onChange={() => setPreview(false)}>
         <label>
           版本{" "}
@@ -137,7 +160,7 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
         )}
       </div>
       <p className="text-[var(--ink-2)]">
-        包含全部问法（含未启用题）、关键词、取样时间、模型、提及与核验结论。仅收录国内平台实测。
+        包含全部问法（含未启用题）、关键词、取样时间、模型、提及与核验结论。渠道未知的历史回答保留在明细，不计入覆盖。
         {mode === "live" && "授权范围也适用于后续新增数据。"}
         {!answered && "暂无已启用题目的实测数据，分享范围仅供核对。"}
       </p>
@@ -149,6 +172,7 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
           <p>
             {raw.questions.length} 道问题 · 已测 {answered} / {target} 个启用问题与平台组合 · {days} 天后失效
           </p>
+          <p>{reportPlatforms.filter(p => platformIds.includes(p.id)).map(p => p.name).join("、")}</p>
           <div className="max-h-64 overflow-y-auto break-words">
             {delivery.questions.map((q) => (
               <details key={q.text}>
@@ -186,7 +210,7 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
                     {[
                       s.platform,
                       s.model,
-                      s.channel === "api" ? "模型 API" : s.channel === "official_web" ? "官网" : "渠道未知",
+                      s.channel === "api" ? "模型 API" : s.channel === "official_web" ? "官网" : s.channel === "official_app" ? "应用" : "渠道未知",
                       s.recommendation,
                       s.date,
                       s.mentioned ? "提及" : "未提及",
@@ -223,7 +247,7 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
       ) : (
         <button
           className="fg-btn-secondary px-4 py-2"
-          disabled={busy || !raw.questions.length}
+          disabled={busy || !raw.questions.length || !platformIds.length}
           onClick={() => setPreview(true)}
         >
           预览分享内容
@@ -247,6 +271,7 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
               </b>
               　{new Date(r.date).toLocaleString("zh-CN")}
               <p className="text-xs text-[var(--ink-2)]">
+                {r.options?.platformIds?.length ?? domesticReportIds.length} 个平台 · {r.options?.consumer ? "含应用及海外官网" : "仅 API 与国内官网"} ·{" "}
                 {r.expires ? new Date(r.expires).toLocaleDateString("zh-CN") + " 到期" : "旧链接 · 长期有效"}{" "}
                 · {r.options?.originals === false ? "隐藏原文" : "含原文"} · {r.opens ?? 0} 个外部浏览器打开 ·{" "}
                 {r.evidence ?? 0} 个查看证据

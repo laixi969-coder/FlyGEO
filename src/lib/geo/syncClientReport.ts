@@ -69,7 +69,7 @@ export async function syncReport(brandId: string): Promise<ReportHandle | null> 
   const { brands, prompts, probes, articles, actionItems } = useGeoStore.getState();
   const brand = brands.find(b => b.id === brandId);
   if (!brand) throw new Error("找不到当前品牌");
-  const raw = makeClientReport(brand, prompts, probes, articles, actionItems);
+  const raw = makeClientReport(brand, prompts, probes, articles, actionItems, ownerReport.options?.platformIds);
   const task = (async () => {
     const response = await productFetch("/api/client-reports/manage", {
       method: "POST", headers: { "Content-Type": "application/json" },

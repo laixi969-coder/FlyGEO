@@ -6,7 +6,11 @@ import React, { useMemo, useState } from "react";
 import { Check, Loader2, Plus, Sparkles, X } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { RankMark, ScopeDot } from "@/components/ui/ScopeMark";
-import { getBrandMeasurements } from "@/lib/geo/measurements";
+import { getBrandMeasurements, hasSamplingChannel } from "@/lib/geo/measurements";
+import { diagnoseQuestions } from "@/lib/geo/opportunities";
+import { rivalRecommendations } from "@/lib/geo/analyzeAnswer";
+import { BlindReview } from "@/components/competitors/BlindReview";
+import { RivalPriorities } from "@/components/competitors/RivalEvidence";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { CompetitorIdentityPair } from "@/types/geo";
 
@@ -15,6 +19,7 @@ export default function CompetitorsPage() {
     brands,
     activeBrandId,
     probes,
+    prompts,
     engines,
     primaryEngineId,
     pricingPlans,
@@ -25,7 +30,10 @@ export default function CompetitorsPage() {
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
   const currentPlan = pricingPlans.find((p) => p.id === currentPlanId) || pricingPlans[0];
   const identityPairLimit = currentPlan?.competitorIdentityPairs ?? 8;
-  const brandProbes = useMemo(() => getBrandMeasurements(probes, brand?.id, brand), [probes, brand]);
+  const brandProbes = useMemo(() => getBrandMeasurements(probes, brand?.id, brand)
+    .filter(p => p.providerMode === "demo" || hasSamplingChannel(p)), [probes, brand]);
+  const diagnostic = useMemo(() => brand ? diagnoseQuestions(brand, prompts,
+    probes.filter(p => p.providerMode === "live")) : [], [brand, prompts, probes]);
 
   const [newComp, setNewComp] = useState("");
   const [mergeSource, setMergeSource] = useState("");
@@ -184,7 +192,7 @@ export default function CompetitorsPage() {
         entry.hits += 1;
         if (p.rank !== null) entry.ranks.push(p.rank);
       }
-      for (const c of p.competitorsMentioned.slice(0, 3)) entry.topComps.add(c);
+      if (brand) for (const item of rivalRecommendations(p, brand)) entry.topComps.add(item.name);
       map.set(p.promptText, entry);
     }
     return [...map.values()].map((q) => ({
@@ -196,7 +204,7 @@ export default function CompetitorsPage() {
           : q.hits ? "提及，无推荐位次" : "未提及",
       topComps: [...q.topComps].slice(0, 4),
     }));
-  }, [brandProbes]);
+  }, [brandProbes, brand]);
 
   const sovList = useMemo(() => {
     if (!brand || !brandProbes.length) return [];
@@ -238,9 +246,13 @@ export default function CompetitorsPage() {
             竞品声量与格局对比
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-3)]">
-            对比「{brand.name}」与核心竞品在相同 AI 问句下的推荐声量份额（SOV）与占位差距　<Link className="text-[var(--accent)]" href="/actions">诊断推荐缺口 →</Link>　<Link className="text-[var(--accent)]" href="/sources">追踪具体页面 →</Link>
+            对比「{brand.name}」与竞品的提及份额和明确推荐。渠道未知的记录不计入。　<Link className="text-[var(--accent)]" href="/actions">诊断推荐缺口 →</Link>　<Link className="text-[var(--accent)]" href="/sources">追踪具体页面 →</Link>
           </p>
         </div>
+
+        <BlindReview key={brand.id} brand={brand} probes={probes} />
+        <div className="space-y-6 peer-open:hidden">
+        <RivalPriorities items={diagnostic} />
 
         {/* Manage Competitors */}
         <section className="fg-card p-5">
@@ -511,7 +523,7 @@ export default function CompetitorsPage() {
           <div className="border-b border-[var(--border)] px-5 py-3.5">
             <h2 className="text-sm font-semibold text-[var(--ink-1)]">问题排名分布</h2>
             <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-              按监测问句查看品牌平均排第几，以及同题中 AI 推荐的头部竞品名单
+              按全部历史回答计算平均推荐位次。同题竞品只列出原句明确推荐的追踪对象，最多展示四个。
             </p>
           </div>
           <div className="overflow-x-auto">
@@ -585,7 +597,7 @@ export default function CompetitorsPage() {
                   <div
                     className="h-full rounded-full"
                     style={{
-                      width: `${Math.max(row.rate, 2)}%`,
+                      width: `${row.rate}%`,
                       backgroundColor: row.isSelf ? "var(--accent)" : "var(--ink-3)",
                     }}
                   />
@@ -642,6 +654,7 @@ export default function CompetitorsPage() {
             </table>
           </div>
         </section>
+        </div>
       </div>
     </GeoShell>
   );

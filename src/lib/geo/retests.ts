@@ -5,7 +5,7 @@ import { classifyQuestion, computeProtocolHash } from "./diagnostics";
 import { effectiveProbe } from "./analyzeAnswer";
 import type { Policy, StrategySignal } from "./strategy";
 
-export type RetestTarget = Pick<ProbeTarget, "id" | "model" | "retrievalMode" | "probeId">;
+export type RetestTarget = Pick<ProbeTarget, "id" | "model" | "retrievalMode" | "probeId" | "probeWebSearch">;
 export type RetestSnapshot = {
   brand: Pick<BrandProfile, "id" | "name" | "aliases" | "competitors" | "market"> & { region?: string };
   article: Pick<
@@ -112,14 +112,16 @@ export function retestSetup(
     const config = row.probeConfig;
     const connection = configured.find(t => (t.probeId || t.id) === key) ??
       (config && configured.find(t => t.id === config.id));
-    if (!connection || (config && (config.id !== connection.id ||
+    if (!connection || (config?.probeWebSearch && (!connection.probeWebSearch || !connection.apiKey?.trim() || connection.retrievalMode !== "web")) ||
+        (config && (config.id !== connection.id ||
         (config.model !== connection.model && !connection.availableModels?.includes(config.model))))) {
       missing.push(config?.model ?? row.model);
       continue;
     }
-    restored.push(config ? {
-      ...connection, model: config.model, probeId: config.probeId, retrievalMode: config.retrievalMode,
-    } : connection);
+    restored.push({
+      ...connection, ...(config && { model: config.model, probeId: config.probeId, retrievalMode: config.retrievalMode }),
+      probeWebSearch: config?.probeWebSearch === true ? true : undefined,
+    });
   }
   const original = Math.max(1, ...baseline.map(p => p.sampleIndex ?? 1));
   const samples = override?.samples ?? ([1, 3, 5].includes(original) ? original : 1);
@@ -164,7 +166,9 @@ export function scheduleInput(
     },
     tier: prompt?.tier,
     questionKind: kind.brandedPrompt ? "brand" : kind.productPrompt ? "product" : "natural",
-    targets: targets.map(({ id, model, retrievalMode, probeId }) => ({ id, model, retrievalMode, probeId })),
+    targets: targets.map(({ id, model, retrievalMode, probeId, probeWebSearch }) => ({
+      id, model, retrievalMode, probeId, ...(probeWebSearch && { probeWebSearch }),
+    })),
     samples,
     days: checkpoints(article, now)
       .filter((c) => !c.done && !c.missed)

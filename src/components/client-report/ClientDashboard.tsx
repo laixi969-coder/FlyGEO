@@ -3,10 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { reportPlatforms, type ClientReportIndex, type PublicSample, type PublicRetest, type ReportUpdate } from "@/lib/geo/clientReport";
+import { type ClientReportIndex, type PublicSample, type PublicRetest, type ReportUpdate } from "@/lib/geo/clientReport";
 import styles from "./ClientDashboard.module.css";
 
 import { SampleAnswer, dateLabel } from "./SampleAnswer";
+import { PriorityFinding } from "./PriorityFinding";
 import { ObservationDetails, ReportActivity } from "./ReportAnalysis";
 import { reportPage, ReportPagination, useReportQuery } from "./ReportPagination";
 
@@ -23,7 +24,7 @@ function RetestEvidence({record:r,platform}:{record:PublicRetest;platform:string
   const groups=[samples(r.before),samples(r.after)];
   if (!groups[1].length) return null;
   return <article><b>复测验收 · {r.title}</b>
-    <p>{dateLabel(r.date)} · {r.linked?"已关联同题行动":"未关联同题行动"} · 本轮整稿证据为{r.citation}
+    <p>{dateLabel(r.date)} · {r.linked?"已关联同题行动":"未关联同题行动"} · {platform && samples(r.after).length < r.after.length ? "跨平台整轮结论（含其他平台）" : "整轮证据"} · {r.citation}
       {r.page && <> · <a href={r.page} target="_blank" rel="noreferrer">打开发布页</a></>}</p>
     <p className={styles.review}>{r.reason ? "仅作观察 · "+r.reason : "同条件可比。变化不能单独归因于发稿。"}</p>
     <div className={styles.pair}>{groups.map((rows,i)=><div key={i}>
@@ -34,7 +35,7 @@ function RetestEvidence({record:r,platform}:{record:PublicRetest;platform:string
   </article>;
 }
 
-function Evidence({ id, revision, question, platform, allowOriginals }: { id: string; revision: number; question: number; platform: string; allowOriginals: boolean }) {
+function Evidence({ id, revision, question, platform, platforms, allowOriginals }: { platforms: ClientReportIndex["platforms"]; id: string; revision: number; question: number; platform: string; allowOriginals: boolean }) {
   const [retests,setRetests] = useState<PublicRetest[]>([]);
   const [rows, setRows] = useState<PublicSample[] | null>(null);
   const [error, setError] = useState(false);
@@ -57,10 +58,10 @@ function Evidence({ id, revision, question, platform, allowOriginals }: { id: st
   if (error) return <button onClick={() => setAttempt(a => a + 1)}>原文载入失败，重试</button>;
   if (!rows) return <p role="status">正在读取原文…</p>;
   const visible = rows.map((sample, position) => ({sample, position})).filter(row => !platform || row.sample.platform === platform);
-  const missing = reportPlatforms.filter(p => (!platform || platform === p.id) && !rows.some(s => s.platform === p.id));
+  const missing = platforms.filter(p => (!platform || platform === p.id) && !rows.some(s => s.platform === p.id && s.channel !== "unknown"));
   return <div className={styles.evidence}>
     {retests.map((r,i)=><RetestEvidence key={i} record={r} platform={platform}/>)}
-    {!!missing.length && <p className={styles.matchCount}>{missing.map(p => p.name).join("、")} · 暂无回答，未计入提及统计</p>}
+    {!!missing.length && <p className={styles.matchCount}>{missing.map(p => p.name).join("、")} · 尚无渠道明确的回答</p>}
     {visible.map(({sample,position}) => <SampleAnswer key={position} s={sample}
     snapshot={allowOriginals ? `/client-report/${id}/snapshot/${revision}/${question}/${position}` : undefined}/>)}</div>;
 }
@@ -71,7 +72,9 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
     record(id, "open");
   }, [id]);
   const { params, href, update } = useReportQuery();
-  const query = params.get("q") || "", platform = params.get("platform") || "";
+  const { platforms, coverage } = data;
+  const query = params.get("q") || "";
+  const platform = platforms.find(p => p.id === params.get("platform"))?.id ?? "";
   const status = params.get("status") || "", core = params.get("core") || "", origin = params.get("origin") || "";
   const [detail, setDetail] = useState<string | null>(null);
   const last = history[history.length - 1];
@@ -82,12 +85,11 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
     const timer = window.setInterval(refresh, 60000);
     return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
   }, [router,pinned,data.delivery?.mode]);
-  const summaries = useMemo(() => reportPlatforms.map(p => {
-    const active = data.questions.filter(q => q.enabled);
-    const count = active.filter(q => q.platforms.some(s => s.id === p.id && s.samples > 0)).length;
-    const hits = active.filter(q => q.platforms.some(s => s.id === p.id && s.mentions > 0)).length;
-    return { ...p, count, hits, total: active.length };
-  }), [data]);
+  const natural = platforms.reduce((sum, p) => sum + p.natural, 0);
+  const mentioned = platforms.reduce((sum, p) => sum + p.mentions, 0);
+  const recommended = platforms.reduce((sum, p) => sum + p.recommended, 0);
+  const errors = data.questions.reduce((n, q) => n + q.observations.filter(s => s.verdict === "incorrect_info").length, 0);
+  const unknown = data.questions.reduce((n, q) => n + q.observations.filter(s => s.channel === "unknown").length, 0);
   const filtered = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
     return data.questions.filter(q => {
@@ -97,6 +99,7 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
       if (origin && origin !== "voice" && origin !== "seed" && (q.origin || "unknown") !== origin) return false;
       if (term && ![q.text, q.core, q.longTail, q.intent].join(" ").toLocaleLowerCase().includes(term)) return false;
       const platforms = q.platforms.filter(p => !platform || p.id === platform);
+      if (status === "natural") return q.enabled && q.kind === "自然发现" && platforms.some(p => p.samples);
       if (status === "pending") return q.enabled && platforms.some(p => !p.samples);
       if (status === "hit") return platforms.some(p => p.mentions);
       if (status === "sampled") return platforms.some(p => p.samples);
@@ -117,25 +120,62 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
       const topic = groups.get(q.core) || { tails: new Set<string>(), questions: 0, answered: 0 };
       if (q.longTail) topic.tails.add(q.longTail);
       topic.questions++;
-      topic.answered += q.platforms.filter(p => p.samples > 0).length;
+      if (q.enabled) topic.answered += q.platforms.filter(p => p.samples > 0).length;
       groups.set(q.core, topic);
     }
     return [...groups].sort((a,b) => b[1].questions - a[1].questions || a[0].localeCompare(b[0],"zh-CN"));
   }, [data.questions]);
-  const coreCount = new Set(data.questions.map(q => q.core).filter(Boolean)).size;
-  const longCount = new Set(data.questions.map(q => q.longTail).filter(Boolean)).size;
   const sampleCount = data.questions.reduce((sum, q) => sum + q.observations.length, 0);
-  const allFilters = { platform:undefined, core:undefined, origin:undefined, status:undefined, q:undefined, page:undefined, evidencePage:undefined, entry:undefined, find:undefined };
+  const allFilters = { platform:undefined, core:undefined, origin:undefined, status:undefined, q:undefined, page:undefined, evidencePage:undefined, entry:undefined, find:undefined, scope:undefined };
   return <main className={styles.page}>
     <header className={styles.mast}><strong>{data.delivery?.issuer||"FlyGEO"}</strong><span>{data.delivery?.mode==="fixed"?"固定快照":"实时看板"}</span>{pinned && <a href={"/client-report/"+id}>第 {last.revision} 版 · 返回最新报表</a>}</header>
-    <section className={styles.intro}><div><h1>{data.brand}</h1><p>品牌在国内 AI 平台的可见度{data.delivery&&" · "+dateLabel(new Date(data.delivery.expires).toISOString())+" 到期"}</p></div><div className={styles.updated}>最近更新<br/><b>{dateLabel(last.date)} 北京时间</b></div></section>
-    <div className={styles.metrics}>{[["核心关键词", coreCount], ["长尾词", longCount], ["场景问法", data.questions.length], ["已测平台与问法组合", last.answered + " / " + last.target]].map(([k,v]) => <div key={k}><span>{k}</span><strong>{v}</strong></div>)}</div>
+    <section className={styles.intro}>
+      <div><h1>{data.brand}</h1><p>品牌可见度 · {platforms.length} 个平台</p></div>
+      <div className={styles.updated}>更新于 {dateLabel(last.date)} 北京时间
+        {data.delivery && <div>有效期至 {dateLabel(new Date(data.delivery.expires).toISOString())}</div>}
+      </div>
+    </section>
+    <section className={styles.finding} aria-label="自然发现结论">
+      <h2>用户没点名时，AI 会推荐吗？</h2>
+      {natural ? <>
+        <p>共 <strong>{natural}</strong> 份回答，<span><strong>{mentioned}</strong> 份提及品牌，</span><span><strong>{recommended}</strong> 份明确推荐。</span></p>
+        <Link href={href({...allFilters, status:"natural"}, "questions")} prefetch={false}>核对自然问法与回答 →</Link>
+      </> : <p>尚无可统计的自然问法回答。请用不含品牌名和产品名的问题建立基线。</p>}
+    </section>
+    {natural > 0 && <div className={styles.entries} aria-label="分入口自然推荐">
+      {([["api","模型 API","api"],["official_web","官网","web"],["official_app","应用","app"]] as const).map(([id,name,entry]) => {
+        const counts = platforms.flatMap(p => p.entries.filter(e => e.channel === id));
+        const total = counts.reduce((n,e)=>n+e.total,0);
+        const hits = counts.reduce((n,e)=>n+e.recommendations,0);
+        return total ? <Link key={id} href={href({...allFilters,view:undefined,scope:"natural",entry}, "evidence")} prefetch={false}>{name}推荐 <b>{hits}/{total}</b> ↗</Link>
+          : <span key={id}>{name}暂无自然样本</span>;
+      })}
+    </div>}
+    {data.priority && <PriorityFinding data={data} id={id} revision={last.revision} />}
     <nav className={styles.jumpLinks} aria-label="报表目录">
       <Link prefetch={false} href={href(allFilters,"questions")}>问法清单 · {data.questions.length} 道</Link>
-      <Link prefetch={false} href={href({...allFilters, view:undefined},"evidence")}>已测回答 · {sampleCount} 份</Link>
-      <Link prefetch={false} href={href({...allFilters, view:"pending"},"evidence")}>待补测 · {last.target-last.answered} 组</Link>
+      <Link prefetch={false} href={href({...allFilters, view:undefined},"evidence")}>回答明细 · {sampleCount} 份</Link>
+      {errors > 0 && <Link prefetch={false} className={styles.notice} href={href({...allFilters, view:"error"},"evidence")}>待纠错 · {errors} 份</Link>}
+      <Link prefetch={false} href={href({...allFilters, view:"pending"},"evidence")}>待补测 · {coverage.target-coverage.answered} 组</Link>
     </nav>
-    <section className={styles.section}><h2>平台实测覆盖</h2><div className={styles.platforms}>{summaries.map(p => <button key={p.id} aria-pressed={platform === p.id} onClick={() => choose(platform === p.id ? "" : p.id)}><b>{p.name}</b><strong>{p.count}<small> / {p.total} 题</small></strong><progress value={p.count} max={p.total || 1}/><span>{p.hits} 题提及母品牌</span></button>)}</div></section>
+    <section className={styles.section}>
+      <div className={styles.coverageHeading}><h2>平台实测覆盖</h2>
+        <span>已测 {coverage.answered} / {coverage.target} 组</span>
+      </div>
+      <p className={styles.matchCount}>仅统计启用问法。API 取每个模型最近一批，官网和应用按独立会话取样。点击平台筛选下方明细。</p>
+      {unknown > 0 && <p className={styles.notice}>{unknown} 份回答渠道未知，仅保留在明细中。</p>}
+      <div className={styles.matrix}>
+        <div className={styles.matrixHead}><span>平台 / 入口</span><span>已测问法</span><span>自然提及</span><span>明确推荐</span></div>
+        {platforms.map(p => <button key={p.id} aria-pressed={platform === p.id}
+          onClick={() => choose(platform === p.id ? "" : p.id)}>
+          <span><b>{p.name}</b><small>{[p.api ? "API " + p.api : "", p.web ? "官网 " + p.web : "", p.app ? "应用 " + p.app : ""].filter(Boolean).join(" · ") || "待测"}</small></span>
+          <span className={styles.coverageBar}>{p.answered}/{p.total}<progress aria-label={p.name+"已测问法"} value={p.answered} max={p.total || 1}/></span>
+          <span>{p.natural ? p.mentions+"/"+p.natural : "—"}</span>
+          <span>{p.natural ? p.recommended+"/"+p.natural : "—"}</span>
+        </button>)}
+      </div>
+      <p className={styles.matchCount}>提及与推荐只统计未点名且不涉及产品归属的回答。“—”表示无自然问法样本。模型 API、官网和应用分别取样，结果可能不同。</p>
+    </section>
     {topics.length > 0 && <section className={styles.section}><details>
       <summary className={styles.directoryTitle}>核心词目录（{topics.length}）</summary>
       <div className={styles.directory}>{topics.map(([name, stats]) =>
@@ -147,22 +187,22 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
       <div className={styles.filters}><input aria-label="搜索关键词与问法" type="search" placeholder="搜索核心词、长尾词、原题…" value={query} onChange={e => filter("q",e.target.value)}/>
       <select aria-label="按核心词查看长尾词和问法" value={core} onChange={e => filter("core",e.target.value)}><option value="">全部核心词</option>{topics.map(([s]) => <option key={s}>{s}</option>)}</select>
       <select aria-label="问法来源" value={origin} onChange={e => filter("origin",e.target.value)}><option value="">全部问法来源</option><option value="quick-check">访客快检</option><option value="voice">有用户原话记录</option><option value="seed">依据原话拓展</option><option value="ai">全部 AI 拓展</option><option value="manual">人工录入</option><option value="import">词表导入</option><option value="template">模板生成</option><option value="unknown">历史未标注</option></select>
-      <select aria-label="筛选平台" value={platform} onChange={e => choose(e.target.value)}><option value="">全部平台</option>{reportPlatforms.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}</select>
-      <select aria-label="筛选实测状态" value={status} onChange={e => filter("status",e.target.value)}><option value="">全部状态</option><option value="sampled">已有实测</option><option value="hit">提及母品牌</option><option value="pending">仍有待测</option><option value="candidate">候选问法</option></select></div>
+      <select aria-label="筛选平台" value={platform} onChange={e => choose(e.target.value)}><option value="">全部平台</option>{platforms.map(p => <option value={p.id} key={p.id}>{p.name}</option>)}</select>
+      <select aria-label="筛选实测状态" value={status} onChange={e => filter("status",e.target.value)}><option value="">全部状态</option><option value="sampled">已有实测</option><option value="natural">已测自然问法</option><option value="hit">提及母品牌</option><option value="pending">仍有待测</option><option value="candidate">候选问法</option></select></div>
       <p className={styles.matchCount}>{filtered.length} 条问法{filtered.length > 0 && " · 第 " + page + " / " + Math.ceil(filtered.length/pageSize) + " 页"}</p>
       <div className={styles.table}><div className={styles.tableHead}><span>核心词 / 长尾词</span><span>场景问法</span><span>实测</span></div>
       {filtered.slice((page - 1) * pageSize, page * pageSize).map(q => {
         const bucket = q.platforms.filter(p => !platform || p.id === platform), measured = bucket.filter(p => p.samples);
         const latest = measured.reduce((d, p) => p.last > d ? p.last : d, "");
         return <div className={styles.row} key={q.text}><button className={styles.question} aria-expanded={detail === q.text} onClick={() => setDetail(detail === q.text ? null : q.text)}><span><b>{q.core || "待补核心词"}</b><small>{q.longTail || "待补长尾词"}</small></span><span>{q.text}<small>{q.kind && q.kind+" · "}{q.intent}{q.retestCount>0 && " · "+q.retestCount+" 篇复测验收"}{!q.enabled && " · 候选"}{Boolean(q.originalCount) && " · 有原话记录 " + q.originalCount + " 条"}{Boolean(q.seedCount) && " · 依据原话拓展，待验证"}</small></span>
-          <span><b>{platform ? measured.length ? bucket[0].mentions + "/" + bucket[0].samples + " 份提及" : "待测" : measured.length + "/7 家有回答"}</b><small>{latest ? dateLabel(latest) : "尚无取样时间"}</small></span></button>
-          {detail === q.text && <Evidence key={last.revision} id={id} revision={last.revision} question={q.index} platform={platform} allowOriginals={data.delivery?.originals !== false}/>}</div>;
+          <span><b>{platform ? measured.length ? bucket[0].mentions + "/" + bucket[0].samples + " 份提及" : "待测" : measured.length + "/" + platforms.length + " 个平台已测"}</b><small>{latest ? dateLabel(latest) : "尚无取样时间"}</small></span></button>
+          {detail === q.text && <Evidence key={last.revision} id={id} revision={last.revision} question={q.index} platform={platform} platforms={platforms} allowOriginals={data.delivery?.originals !== false}/>}</div>;
       })}{!filtered.length && <p className={styles.empty}>没有匹配的问法，可更换关键词或筛选条件。</p>}</div>
       <ReportPagination count={filtered.length} size={pageSize} page={page} pageKey="page" section="questions" label="问法"/>
     </section>
-    <ReportActivity data={data} platform={platform} asOf={pinned ? last.date : undefined} />
+    <ReportActivity data={data} platform={platform} asOf={pinned || data.delivery?.mode === "fixed" ? last.date : undefined} />
     <ObservationDetails data={data} id={id} revision={last.revision} platform={platform} core={core} />
-    <section className={styles.section}><h2>更新记录</h2><ol className={styles.history}>{history.slice(-12).reverse().map(h => <li key={h.revision}><span>{dateLabel(h.date)}</span><b>已测 {h.answered} / {h.target} 组</b><a className="underline" href={"?version="+h.revision}>查看第 {h.revision} 版</a></li>)}</ol></section>
+    <section className={styles.section}><h2>更新记录</h2>{last.answered !== coverage.answered && <p className={styles.matchCount}>历史版本保留当时的覆盖数。当前明细已扣除渠道未知的回答。</p>}<ol className={styles.history}>{history.slice(-12).reverse().map(h => <li key={h.revision}><span>{dateLabel(h.date)}</span><b>已测 {h.answered} / {h.target} 组</b><a className="underline" href={"?version="+h.revision}>查看第 {h.revision} 版</a></li>)}</ol></section>
     <footer>覆盖按启用问法逐平台去重。问法记录不代表搜索量或购买结果。{data.delivery?.originals===false?"此版未授权公开原文与来源。":"点击问法可核对取样入口、原文、来源和时间。"} <a href="/check?utm_source=客户报表" className="underline">预约品牌解读 ↗</a></footer>
   </main>;
 }

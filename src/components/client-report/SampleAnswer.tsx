@@ -6,7 +6,8 @@ export const dateLabel = (d: string) => formatter.format(new Date(d));
 export function entryLabel(s: {channel: string; device?: string}) {
   if (s.channel === "unknown") return "渠道未知";
   if (s.channel === "api") return "模型 API";
-  return s.device === "desktop" ? "官网 · 电脑端" : s.device === "mobile" ? "官网 · 移动端" : "官网 · 设备未记录";
+  const channel = s.channel === "official_app" ? "应用" : "官网";
+  return channel + " · " + (s.device === "desktop" ? "电脑端" : s.device === "mobile" ? "移动端" : "设备未记录");
 }
 export function SampleAnswer({ s, snapshot }: { s: PublicSample; snapshot?: string }) {
   return <article><b>{reportPlatforms.find(p => p.id === s.platform)?.name} · {s.model}</b>

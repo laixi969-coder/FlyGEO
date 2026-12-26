@@ -1,11 +1,18 @@
-import { db, digest, BusinessError } from "./database";
+import { atomic, db, digest, BusinessError } from "./database";
 
 const DAY = 86_400_000;
 export const referralDay = (at: number) => new Date(at + 8 * 3600_000).toISOString().slice(0, 10);
 
+export const referralTrackingId = (brand: string, customer?: string) => customer ? digest(JSON.stringify([customer, brand])) : brand;
+export const validReferralBrand = (id: unknown): id is string => typeof id === "string" && /^[\w-]{1,180}$/.test(id);
+export const validVisitId = (id: unknown): id is string => typeof id === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+export const visitEventId = (trackingId: string, visit: string) =>
+  "ref-" + digest(JSON.stringify([trackingId, visit.toLowerCase()]));
+
 export function referralStats(brand: string, customer?: string, month?: string, now = Date.now()) {
   if (month && !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month)) throw new BusinessError("引流统计月份无效。");
-  const trackingId = customer ? digest(JSON.stringify([customer, brand])) : brand;
+  const trackingId = referralTrackingId(brand, customer);
   const first = month ? month + "-01" : "0000-01-01";
   const last = month ? month + "-31" : referralDay(now);
   const sql = db();
@@ -41,5 +48,77 @@ export function referralStats(brand: string, customer?: string, month?: string, 
     byLanding,
     first,
     last,
+  };
+}
+
+function reference(value: unknown) {
+  if (typeof value !== "string" || !/^[a-z][a-z0-9_-]{2,47}$/i.test(value.trim()) || /\d{11}/.test(value))
+    throw new BusinessError("请输入脱敏业务编号，字母开头，3–48 位，仅含字母、数字、短横线或下划线，请勿填写联系电话。");
+  return value.trim().toUpperCase();
+}
+
+/** An operator may confirm a visit by its receipt or by a previously linked consultation, never by proximity. */
+export function registerOutcome(input: unknown, customer?: string, now = Date.now()) {
+  if (!input || typeof input !== "object") throw new BusinessError("请提供登记信息。");
+  const { brandId, kind, authorized, test, visitId, leadRef, occurredAt, reference: raw } = input as Record<string, unknown>;
+  if (!validReferralBrand(brandId) || (kind !== "lead" && kind !== "order"))
+    throw new BusinessError("品牌或登记类型无效。");
+  if (authorized !== true) throw new BusinessError("请先取得授权并核实业务记录。", 403);
+  if (test === true) return { result: "test", linked: false };
+  if (test !== undefined && test !== false) throw new BusinessError("测试标记无效。");
+  const tracking = referralTrackingId(brandId, customer);
+  const ref = reference(raw);
+  const lead = leadRef == null || leadRef === "" ? null : reference(leadRef);
+  if (lead && (kind !== "order" || visitId)) throw new BusinessError("订单只能选择一个依据，访问编号或已登记的咨询编号。");
+  const visit = visitId ?? "";
+  if (typeof visit !== "string" || (visit && !validVisitId(visit) && !/^ref-(?:[a-f0-9]{64}|[a-f0-9-]{36})$/i.test(visit)))
+    throw new BusinessError("请填写访问编号，缺少依据时留空。");
+  const eventId = validVisitId(visit) ? visitEventId(tracking, visit) : visit;
+  const at = occurredAt === undefined ? now : occurredAt;
+  if (typeof at !== "number" || !Number.isSafeInteger(at) || at <= 0 || at > now)
+    throw new BusinessError("请核对实际发生时间，不可登记未来事件。");
+  return atomic(() => {
+    const sql = db();
+    const existing = sql.prepare("SELECT event_id, at FROM referral_outcomes WHERE brand_id=? AND kind=? AND reference=?")
+      .get(tracking, kind, ref);
+    const time = Number(existing?.at ?? at);
+    const source = lead ? sql.prepare(`SELECT event_id, engine, path FROM referral_outcomes
+      WHERE brand_id=? AND kind='lead' AND reference=? AND at<=? AND event_id IS NOT NULL`).get(tracking, lead, time)
+      : eventId ? sql.prepare(`SELECT id AS event_id, source_engine AS engine, landing_path AS path FROM referral_events
+        WHERE brand_id=? AND id=? AND verified_source=1 AND at<=?`).get(tracking, eventId, time) : undefined;
+    if (existing?.event_id && (eventId || lead) && existing.event_id !== (source?.event_id ?? eventId))
+      throw new BusinessError("该编号已关联其他访问，不可覆盖原始依据。", 409);
+    if (existing && (existing.event_id || !source)) return { result: "duplicate", linked: Boolean(existing.event_id) };
+    sql.prepare(`INSERT INTO referral_outcomes(brand_id,kind,reference,at,authorized_at,event_id,engine,path,lead_ref)
+      VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(brand_id,kind,reference) DO UPDATE SET
+      authorized_at=excluded.authorized_at,event_id=excluded.event_id,engine=excluded.engine,path=excluded.path,lead_ref=excluded.lead_ref
+      WHERE referral_outcomes.event_id IS NULL`)
+      .run(tracking, kind, ref, time, now, source?.event_id ?? null, source?.engine ?? null, source?.path ?? null, source ? lead : null);
+    return { result: existing ? "linked" : "recorded", linked: Boolean(source) };
+  });
+}
+
+const outcomeRange = "FROM referral_outcomes WHERE brand_id=? AND date(at/1000,'unixepoch','+8 hours') BETWEEN ? AND ?";
+export function outcomeCounts(tracking: string, first: string, last: string) {
+  const counts = db().prepare(`SELECT
+    COUNT(*) FILTER (WHERE kind='lead') AS leads, COUNT(*) FILTER (WHERE kind='order') AS orders,
+    COUNT(*) FILTER (WHERE kind='lead' AND event_id IS NOT NULL) AS linked_leads,
+    COUNT(*) FILTER (WHERE kind='order' AND event_id IS NOT NULL) AS linked_orders,
+    COUNT(*) FILTER (WHERE event_id IS NULL) AS unmatched ${outcomeRange}`).get(tracking, first, last)!;
+  return {
+    leads: Number(counts.leads), orders: Number(counts.orders), linkedLeads: Number(counts.linked_leads),
+    linkedOrders: Number(counts.linked_orders), unmatched: Number(counts.unmatched),
+  };
+}
+
+export function outcomeStats(tracking: string, first: string, last: string) {
+  const records = db().prepare(`SELECT kind,reference,at,event_id,engine,path,lead_ref ${outcomeRange}
+    ORDER BY at DESC, reference, kind LIMIT 50`).all(tracking, first, last);
+  return {
+    ...outcomeCounts(tracking, first, last),
+    recent: records.map(r => ({
+      kind: String(r.kind), reference: String(r.reference), at: Number(r.at),
+      eventId: String(r.event_id ?? ""), engine: String(r.engine ?? ""), path: String(r.path ?? ""), lead: String(r.lead_ref ?? ""),
+    })),
   };
 }

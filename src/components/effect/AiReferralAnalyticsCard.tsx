@@ -5,14 +5,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, Check, Copy, RefreshCw, Send } from "lucide-react";
 import { useGeoStore } from "@/store/useGeoStore";
 import { referralSnippet } from "@/lib/geo/referrals";
-import type { referralStats } from "@/lib/business/referrals";
+import { ReferralOutcomes } from "./ReferralOutcomes";
+import type { outcomeStats, referralStats } from "@/lib/business/referrals";
 
 export function AiReferralAnalyticsCard() {
   const { brands, activeBrandId } = useGeoStore();
   const brand = brands.find(b => b.id === activeBrandId) || brands[0];
   const brandId = brand?.id;
   const [month, setMonth] = useState("");
-  const [data, setData] = useState<ReturnType<typeof referralStats> & {brandId: string}>();
+  const [data, setData] = useState<ReturnType<typeof referralStats> & {brandId: string; outcomes: ReturnType<typeof outcomeStats>}>();
   const [failure, setFailure] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [simulating, setSimulating] = useState(false);
@@ -84,7 +85,7 @@ export function AiReferralAnalyticsCard() {
             </h2>
           </div>
           <p className="mt-0.5 text-xs text-[var(--ink-3)]">
-            按北京时间汇总已识别来源的访问事件，同一访客多次访问会重复计数。独立访客、询盘和成交需要另外核对。
+            按北京时间统计访问，带访问编号的重复上报只计一次。不同访问可能来自同一访客，旧版无编号上报无法去重。
           </p>
         </div>
 
@@ -149,6 +150,9 @@ export function AiReferralAnalyticsCard() {
         </div>
       </div>
 
+      {current.outcomes && <ReferralOutcomes key={brandId + "/" + month} brandId={brand.id}
+        month={month} stats={current.outcomes} refresh={syncFromServer} />}
+
       {/* Breakdown by Engine + Top Landing Pages */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div className="space-y-2.5 rounded-xl border border-[var(--border)] p-4 text-xs">
@@ -202,12 +206,13 @@ export function AiReferralAnalyticsCard() {
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span className="font-medium text-[var(--ink-2)]">
-            官网 1 行 AI 引流归因代码（支持跨域 CORS + sendBeacon，复制粘贴至官网 &lt;head&gt;）
+            官网访问代码 · 取得授权后部署至 &lt;head&gt;，更新旧版后可按访问编号关联
           </span>
           <button
             type="button"
-            onClick={() => {
-              navigator.clipboard?.writeText(snippet).catch(() => undefined);
+            onClick={async () => {
+              try { await navigator.clipboard.writeText(snippet); }
+              catch { setStatusNote("未能写入剪贴板，请手动复制下方代码。"); return; }
               setCopied(true);
               setTimeout(() => setCopied(false), 2200);
             }}

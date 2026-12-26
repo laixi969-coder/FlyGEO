@@ -8,6 +8,9 @@ import { GeoShell } from "@/components/shell/GeoShell";
 import { MarketingReportCenter } from "@/components/effect/MarketingReportCenter";
 import { RetentionPanel } from "@/components/effect/RetentionPanel";
 import { ClientReportLink } from "@/components/effect/ClientReportLink";
+import { QuestionStability } from "@/components/effect/QuestionStability";
+import { ConsumerStability } from "@/components/effect/ConsumerStability";
+import { completeRun } from "@/lib/geo/probeRuns";
 import { AiReferralAnalyticsCard } from "@/components/effect/AiReferralAnalyticsCard";
 import { ServerRetests, PlanToggle } from "@/components/effect/ServerRetests";
 import { hostedSamples } from "@/lib/geo/creditQuote";
@@ -15,10 +18,11 @@ import { retestSetup } from "@/lib/geo/retests";
 import { useRetests, matchesPlan } from "@/lib/geo/retestClient";
 import { VerificationEvidence } from "@/components/effect/VerificationEvidence";
 import { checkpoints, comparisonIssue, confirmedCitation, pageKey, roundsByTime, verifyArticle } from "@/lib/geo/verification";
+import { effectiveProbe } from "@/lib/geo/analyzeAnswer";
 import { getBrandMeasurements } from "@/lib/geo/measurements";
 import { isEngineConfigured, selectedProbeTargets } from "@/data/engines";
 import { useGeoStore } from "@/store/useGeoStore";
-import type { GeoArticle, ProbeResult } from "@/types/geo";
+import type { GeoArticle, MonitorPrompt, ProbeResult } from "@/types/geo";
 
 const NINE_STEP_SOP = [
   { num: "01", title: "用对话建立品牌档案", href: "/new-brand", desc: "确认市场、身份、品类词与生意简介" },
@@ -44,9 +48,12 @@ export default function EffectPage() {
     creditCosts,
     envConfiguredIds,
     recordArticleVerification,
+    addProbeResults,
   } = useGeoStore();
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
+  const apiRounds = useMemo(() => brand ? probes.filter(p => p.brandId === brand.id &&
+    p.providerMode === "live" && p.observationChannel === "api").map(p => effectiveProbe(p, brand)) : [], [brand, probes]);
   const brandProbes = useMemo(() => getBrandMeasurements(probes, brand?.id, brand), [brand, probes]);
   const brandArticles = articles.filter((a) => a.brandId === brand?.id);
   React.useEffect(() => {
@@ -123,23 +130,17 @@ export default function EffectPage() {
         throw new Error("请在模型配置中接入并启用至少一个实测引擎。");
       }
 
+      const source = prompts.find(p => p.brandId === brand.id && p.text === art.targetPrompt);
+      const question: MonitorPrompt = {
+        id: "verify-" + art.id, brandId: brand.id, text: art.targetPrompt, intent: "品类推荐",
+        tier: source?.tier, questionKind: source?.questionKind, enabled: true, createdAt: new Date().toISOString(),
+      };
       const { response: res, data } = await fetchBrandUsage(brand.id, "/api/geo/probe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           brand,
-          prompts: [
-            {
-              id: `verify-${art.id}`,
-              brandId: brand.id,
-              text: art.targetPrompt,
-              intent: "品类推荐",
-              tier: prompts.find(p=>p.brandId===brand.id && p.text===art.targetPrompt)?.tier,
-              questionKind: prompts.find(p=>p.brandId===brand.id && p.text===art.targetPrompt)?.questionKind,
-              enabled: true,
-              createdAt: new Date().toISOString(),
-            },
-          ],
+          prompts: [question],
           engines: targetEngines,
           samplesPerPrompt: samples,
           mode: "live",
@@ -150,7 +151,11 @@ export default function EffectPage() {
       }
 
       const newResults = data.results as ProbeResult[];
-      if (!newResults.length) throw new Error(data.errors?.[0]?.message || "本轮未取得实测回答，请重试。");
+      if (!newResults.length) {
+        const failed = completeRun(brand, [question], targetEngines, samples, data);
+        await addProbeResults([], failed.run);
+        throw new Error(data.errors?.[0]?.message || "本轮未取得实测回答，请重试。");
+      }
       const verification = verifyArticle(art, brandProbes, newResults, data.errors?.length ?? 0);
       await recordArticleVerification(art.id, verification, newResults);
       setNow(Date.now());
@@ -177,6 +182,8 @@ export default function EffectPage() {
         </div>
         <ClientReportLink key={"share-" + brand.id} brandId={brand.id} />
         <MarketingReportCenter />
+        <QuestionStability key={"stability-" + brand.id} brandId={brand.id} samples={apiRounds} />
+        <ConsumerStability key={"consumer-stability-" + brand.id} brand={brand} samples={probes} />
         <RetentionPanel now={now}/>
 
         {/* Summary KPI Strip */}
@@ -219,7 +226,7 @@ export default function EffectPage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 font-medium text-[var(--ink-1)]">
                 <ShieldCheck className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.5} />
-                <span>评测条件可比性校验（防止假阳性复盘）</span>
+                <span>最近两轮有回答的整批对比</span>
               </div>
               {roundComparison.ready && (
                 <span

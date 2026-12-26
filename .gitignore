@@ -19,3 +19,6 @@ next-env.d.ts
 apps/admin/.next/
 apps/admin/.env*.local
 .finesse/
+
+# Local plans may contain user questions
+/flygeo-plan*.json

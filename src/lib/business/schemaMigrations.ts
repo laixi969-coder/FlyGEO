@@ -226,6 +226,27 @@ export const MIGRATIONS: Migration[] = [
       sql.exec("DROP TABLE brand_comments; DROP TABLE brand_reviewers; DROP TABLE brand_snapshots; DROP TABLE deleted_brand_versions; DROP TABLE report_receipts;");
     },
   },
+  {
+    version: 5,
+    name: "authorized_referral_outcomes",
+    up(sql) {
+      sql.exec(`
+        CREATE TABLE referral_visit_keys (id TEXT PRIMARY KEY);
+        CREATE TABLE referral_outcomes (
+          brand_id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('lead','order')),
+          reference TEXT NOT NULL, at INTEGER NOT NULL, authorized_at INTEGER NOT NULL,
+          event_id TEXT, engine TEXT, path TEXT, lead_ref TEXT,
+          PRIMARY KEY(brand_id,kind,reference)
+        );
+        CREATE INDEX referral_outcomes_at ON referral_outcomes(brand_id, at DESC);
+      `);
+    },
+    down(sql) {
+      if (sql.prepare("SELECT 1 FROM referral_outcomes UNION ALL SELECT 1 FROM referral_visit_keys LIMIT 1").get())
+        throw new Error("存在引流去重或授权记录，请从升级前备份恢复。");
+      sql.exec("DROP TABLE referral_outcomes; DROP TABLE referral_visit_keys;");
+    },
+  },
 ];
 
 export function applyMigrations(sql: DatabaseSync) {

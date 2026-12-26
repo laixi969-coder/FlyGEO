@@ -94,6 +94,22 @@ console.log(f.caseId, "PASS")
 | GEO-13 · FG-07 | [全失败与补测](../../tests/probe-runs.test.ts) 重载后按原样本序号补测 | 只补失败项，同轮有序，跨发布不回填 |
 | GEO-14 · FG-18、19 | [跨月与版本](../../tests/report-delivery.test.ts) 和 [报表接口](../../tests/workspace.integration.cjs) | 隐藏原文时复测样本也需脱敏。验收凭据不能公开，浏览不能代替验收 |
 | GEO-15 · FG-20、25 | [点数与引流](../../tests/credits-referrals.test.ts)、[同步与审阅](../../tests/brand-sync.test.ts)、[交付统计](../../tests/portfolio.test.ts) | 相同操作不重扣。测试访问不入账。旧版本不能覆盖，审阅权限可撤销，指标按账户和品牌去重 |
+| GEO-16 · FG-08、18、19 | [平台范围与补测](../../tests/platform-report.test.ts)、[接口](../../tests/workspace.integration.cjs) | 未知渠道不填覆盖，聚合连接不重复归入模型厂商，停用题和点名题不计自然推荐。旧链接不增权，混合范围复测不外泄 |
+| GEO-17 · FG-07、09 | [推荐](../../tests/answer-accuracy.test.ts)、[模型引用](../../tests/provider-evidence.test.ts) | 不借用其他品牌序号。尾注不遮挡推荐，普通网址不算平台引用，Claude 截断不入账为有效样本 |
+| GEO-18 · FG-14 | [稿件](../../tests/editorial-quality.test.ts) | 同金额不同项目、新单位、错误出处或月份不能命中，否定条款和 FAQ 问句不能授权承诺 |
+| GEO-19 · FG-16 | [静态体检](../../tests/site-audit-quality.test.ts) | 页面和 robots 临时不可判时不打分。llms.txt 不计分，按最终落地页判断路径规则 |
+| GEO-20 · FG-04、07、08 | [消费者入口](../../tests/consumer-sampling.test.ts)、[原生搜索](../../tests/native-search.test.ts) | 登录拦截与截断排除，链接和截图排重。API、网页与应用分开。搜索、普通链接和平台引用分开 |
+| GEO-21 · FG-14、15 | [凭据](../../tests/article-evidence.test.ts)、[预标注挑战集](../../tests/article-evidence-challenge.test.ts)、[成稿](../../tests/article-reader.test.ts) | 过期、错出处、改稿、漏条件不能通过媒体校验。核对合法改写、问答冲突、窄屏预览和公开范围 |
+| GEO-22 · FG-09、10、19 | [判定和复核](../../tests/review-evaluation.test.ts)、[授权与优先顺序](../../tests/platform-report.test.ts) | 双人分歧未裁定不计对错。摘要只显示授权样本。优先级从人工误答开始，明细与分入口自然推荐一致 |
+| GEO-23 · FG-18 | [消费者条件](../../tests/consumer-stability.test.ts)、[API 连续轮次](../../tests/stability-outcomes.test.ts) | 未知条件逐条呈现。失败和条件变化断开趋势，未改题只作对照 |
+| GEO-24 · FG-18、19 | [业务证据与排重](../../tests/stability-outcomes.test.ts)、[生产 HTTP](../../tests/workspace.integration.cjs)、[浏览器旅程](../../tests/e2e/customer-journey.cjs) | 自测、错来源、未授权和重复记录不计。新表有记录时禁止降表，客户链接不能扩大分享范围 |
+| GEO-25 · FG-07、08 | [计划与恢复](../../tests/sampling-plan.test.ts) · [离线站点](../../tests/e2e/consumer-browser.cjs) · [界面](../../tests/e2e/consumer-plan.cjs) | 同题原文、访客隔离、会话来源、验证阻断和提交前排重。见[现场记录](consumer-automation.md) |
+| GEO-26 · FG-10、14 | [候选语境](../../tests/rival-editorial.test.ts) · [场景稿](../../tests/editorial-scenarios.test.ts) | 来源和候选分开。外部推荐不为自身能力背书，选用核查维度后生成可执行示例 |
+| GEO-27 · FG-14、15 | [稿件阅读](../../tests/article-reader.test.ts) | 标题只出现一次，表格在手机可读，导出与原稿证据隔离 |
+| GEO-28 · FG-07 至 10 | [会话](../../tests/consumer-sampling.test.ts) · [采集](../../tests/e2e/consumer-browser.cjs) · [原生检索](../../tests/native-search.test.ts) · [推荐边界](../../tests/recommendation-boundaries.test.ts) | 编码别名、冲突原文、跨轮完成信号、复述、无效时间和错位引用均不可放大结果。真实讨论登录问题时不触发重发 |
+| GEO-29 · FG-14、15、18、19 | [成稿与发布](../../tests/article-publication-consistency.test.ts) · [客户报表](../../tests/platform-report.test.ts) · [稳定性](../../tests/consumer-stability.test.ts) · [样本与授权](../../tests/measurement-integrity.test.ts) | 反向主张、错版、非公开材料和错误计价单位不能作为发布依据。按授权过滤客户可见内容，冲突样本不计入推荐率 |
+
+[升级验收与回退](geo-upgrade-acceptance.md)记录合成数据、官网原话与未验证项。不得将私有会话地址、客户资料或含原文的产物纳入测试夹具。
 
 ## 5. 验证与交接
 
@@ -103,6 +119,8 @@ console.log(f.caseId, "PASS")
 | --- | --- |
 | `npm test` | 现有业务、账户、网关、导入导出、计价及请求边界等单元测试 |
 | `npm run test:http` | 产品与后台生产构建，临时实例验证角色隔离、额度、报表管理、迁移与会话 |
+| `npm run test:consumer` | 离线合成页面检验十二站发题、取文、验证拦截与计划导入。实际站点状态需单独记录 |
+| `npm run test:e2e` | 独立临时生产构建，验证浏览器内建档、审稿、分享、撤回、取样和重复导入。避免和另一轮生产构建争抢资源 |
 | `git diff --check` | 跟踪文件的空白错误，新增文件另查 `git status --short` |
 
 **基线记录**　2026-12-12，`3ca5f39`，Node 25.8.0。33 项单元测试和 7 项 HTTP 测试通过。未接真实模型、真实发稿服务或线上客户数据。测试数量只描述此基线。

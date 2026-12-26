@@ -1,6 +1,7 @@
 import { hasNumberReference } from "@/lib/geo/factNumbers";
 import { BusinessError } from "@/lib/business/database";
 import { consumeSiteAuditQuota } from "@/lib/business/entitlements";
+import { safeLink } from "@/lib/geo/sourceLinks";
 import { scriptSafeJson } from "@/lib/geo/exportText";
 import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
@@ -64,17 +65,15 @@ function matchRobotsPath(targetPath: string, rulePath: string): boolean {
 function evaluateRobotsPolicies(
   robotsText: string,
   robotsStatus: number | null,
-  targetPath: string
+  targetPath: string,
+  problem: string
 ): CrawlerPolicyRow[] {
-  const known =
-    robotsStatus !== null && ((robotsStatus >= 200 && robotsStatus < 300) || robotsStatus === 404 || robotsStatus === 410);
-
-  if (!known) {
+  if (problem) {
     return CRAWLER_CATALOG.map((c) => ({
       ...c,
       status: "unknown",
       line: null,
-      detail: "未能获取有效的 robots.txt，无法判定允许或禁止。",
+      detail: problem,
     }));
   }
 
@@ -145,11 +144,19 @@ function evaluateRobotsPolicies(
       line: bestMatch?.line || null,
       detail: blocked
         ? `robots.txt 第 ${bestMatch?.line} 行禁止访问此路径。${
-            c.purpose === "搜索" ? "将直接影响该引擎的实时检索引用。" : "属于训练爬虫限制（不影响搜索引用）。"
+            c.purpose === "搜索" ? "可能限制该爬虫读取本页。" : "此条是训练爬虫规则，搜索爬虫需另行确认。"
           }`
         : "robots.txt 规则未拦截此路径。",
     };
   });
+}
+
+function tagAttributes(tag: string) {
+  const attrs = new Map<string, string>();
+  for (const [, key, double, single, bare] of tag.matchAll(/\s([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))/g)) {
+    attrs.set(key.toLowerCase(), (double ?? single ?? bare).trim());
+  }
+  return attrs;
 }
 
 function parseJsonLdBlocks(html: string): {
@@ -157,7 +164,7 @@ function parseJsonLdBlocks(html: string): {
   invalidBlocks: number;
   types: string[];
 } {
-  const re = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  const re = /(<script\b[^>]*>)([\s\S]*?)<\/script>/gi;
   let validBlocks = 0;
   let invalidBlocks = 0;
   const types = new Set<string>();
@@ -165,7 +172,8 @@ function parseJsonLdBlocks(html: string): {
 
   while ((match = re.exec(html)) !== null) {
     try {
-      const parsed = JSON.parse(match[1].trim());
+      if (tagAttributes(match[1]).get("type")?.toLowerCase() !== "application/ld+json") continue;
+      const parsed = JSON.parse(match[2].trim());
       if (!parsed || typeof parsed !== "object") throw new Error("not object");
       validBlocks += 1;
       const stack: unknown[] = [parsed];
@@ -208,7 +216,7 @@ function generateLlmsTxt(brand: BrandProfile, targetUrl: string): string {
 - Brand Name: ${brand.name}${brand.aliases.length ? ` (Aliases: ${brand.aliases.join(", ")})` : ""}
 - Market & Region: ${brand.market === "global" ? "Global" : "China Domestic"} / ${brand.region}
 - Core Categories: ${brand.categories.join(", ")}
-- Official Website: ${targetUrl || brand.website || "N/A"}
+- Official Website: ${targetUrl || "未在品牌档案中登记"}
 
 ## Metrics with Sources
 ${nums || "- No dated metrics provided"}
@@ -235,7 +243,7 @@ function generateBrandJsonLd(brand: BrandProfile, targetUrl: string): string {
           "@type": "Organization",
           name: brand.name,
           alternateName: brand.aliases,
-          url: targetUrl || brand.website || undefined,
+          url: targetUrl || undefined,
           description: fc?.definition || brand.summary,
           areaServed: brand.region,
           knowsAbout: brand.categories,
@@ -261,39 +269,50 @@ function generateBrandJsonLd(brand: BrandProfile, targetUrl: string): string {
   ));
 }
 
-async function safePublicFetch(
-  targetUrl: string,
-  headers: Record<string, string>,
-  timeoutMs: number
-): Promise<Response> {
-  let currentUrl = targetUrl;
+async function safePublicFetch(url: URL, timeoutMs: number) {
   const signal = AbortSignal.timeout(timeoutMs);
-  for (let hop = 0; hop < 3; hop++) {
-    const parsed = publicUrl(currentUrl);
-    const res = await outboundFetch(parsed, {
-      auditPage: true,
-      headers,
-      redirect: "manual",
-      signal,
-    });
-    if (res.status >= 300 && res.status < 400) {
+  try {
+    for (let hop = 0; hop < 3; hop++) {
+      const res = await outboundFetch(url, {
+        auditPage: true,
+        headers: { "User-Agent": "FlyGEO-SiteAuditor/2.1 (+https://localhost)" },
+        redirect: "manual",
+        signal,
+      });
       const loc = res.headers.get("location");
-      if (!loc) return res;
-      currentUrl = new URL(loc, parsed).toString();
-      continue;
+      if (res.status >= 300 && res.status < 400 && loc) {
+        url = publicUrl(new URL(loc, url));
+        continue;
+      }
+      return { url, res, problem: res.ok ? "" : `HTTP ${res.status}` };
     }
-    return res;
+    return { url, res: null, problem: "重定向次数过多" };
+  } catch (err) {
+    if (err instanceof DestinationError) throw err;
+    return { url, res: null, problem: signal.aborted ? "请求超时" : "网络请求失败" };
   }
-  throw new Error("重定向次数过多");
+}
+
+function siteFiles(url: URL) {
+  return Promise.all([
+    safePublicFetch(new URL("/robots.txt", url), 6000),
+    safePublicFetch(new URL("/llms.txt", url), 6000),
+  ]);
+}
+
+function looksLikeHtml(res: Response | null, body: string) {
+  return /(?:text\/html|application\/xhtml\+xml)/i.test(res?.headers.get("content-type") || "") ||
+    /<(?:!doctype\s+html|html|head|body|title|script|meta|link|main|div|h[1-6]|form|p)\b/i.test(body);
 }
 
 function buildAuditDiff(
   prev: SiteAuditReport | null | undefined,
   next: Omit<SiteAuditReport, "previousDiff">
 ): Array<{ label: string; before: string; after: string }> {
-  if (!prev || prev.url !== next.url) return [];
+  if (!prev || prev.brandId !== next.brandId || prev.url !== next.url || prev.mode !== next.mode ||
+    prev.scoreVersion !== next.scoreVersion || !Array.isArray(prev.checks)) return [];
   const diffs: Array<{ label: string; before: string; after: string }> = [];
-  if (prev.score !== next.score) {
+  if (prev.score !== null && next.score !== null && prev.score !== next.score) {
     diffs.push({ label: "AI 可读性评分", before: `${prev.score} 分`, after: `${next.score} 分` });
   }
   const prevChecks = new Map(prev.checks.map((c) => [c.id, c]));
@@ -321,42 +340,46 @@ async function handlePost(req: Request, customerId?: string) {
       return NextResponse.json({ error: "缺少品牌档案" }, { status: 400 });
     }
 
-    const cleanUrl = (rawUrl || brand.website || "").trim();
-    const generatedLlmsTxt = generateLlmsTxt(brand, cleanUrl);
-    const generatedJsonLd = generateBrandJsonLd(brand, cleanUrl);
-
-    if (!cleanUrl || cleanUrl.includes(".example.com")) {
+    // A trial URL is not evidence of the brand's official website.
+    const cleanUrl = (rawUrl ?? brand.website ?? "").trim();
+    const normalize = (url: string) => /^https?:\/\//i.test(url) ? url : `https://${url}`;
+    const website = brand.website?.trim();
+    const officialUrl = website ? safeLink(normalize(website))?.href || "" : "";
+    const generatedLlmsTxt = generateLlmsTxt(brand, officialUrl);
+    const generatedJsonLd = generateBrandJsonLd(brand, officialUrl);
+    const parsed = cleanUrl ? publicUrl(normalize(cleanUrl)) : null;
+    if (!parsed || /(?:^|\.)example\.com$/i.test(parsed.hostname)) {
       const demoCrawlers: CrawlerPolicyRow[] = CRAWLER_CATALOG.map((c) => ({
         ...c,
         status: c.agent === "Bytespider" ? "blocked" : "allowed",
         line: c.agent === "Bytespider" ? 8 : null,
         detail:
           c.agent === "Bytespider"
-            ? "示例规则：训练爬虫已限制（不影响 AI 搜索引用）。"
+            ? "示例规则：训练爬虫已限制。"
             : "示例规则：允许访问。",
       }));
 
       const demoChecks: SiteAuditCheck[] = [
         {
           id: "robots",
-          name: "AI 搜索 vs 训练爬虫分离策略（robots.txt）",
+          name: "搜索爬虫访问规则（robots.txt）",
           status: "pass",
           detail: "AI 搜索爬虫（OAI-SearchBot / PerplexityBot / Claude-SearchBot / Googlebot）均放行，仅示例性限制训练爬虫。",
-          fixSuggestion: "建议仅按需限制训练爬虫，务必放行搜索类 AI 爬虫。",
+          fixSuggestion: "按页面是否需要公开索引，分别核对搜索与训练爬虫规则。",
         },
         {
           id: "llms",
-          name: "AI 事实清单文件（/llms.txt）",
-          status: "fail",
-          detail: "未检测到 /llms.txt，大模型抓取官网时缺乏精炼的权威品牌口径摘要。",
-          fixSuggestion: "直接复制下方自动生成的 llms.txt 上传至官网根目录。",
+          name: "品牌资料摘要（/llms.txt）",
+          status: "optional",
+          detail: "示例站点未提供此文件，不影响体检评分。",
+          fixSuggestion: "如需维护此文件，先核对内容是否可公开。",
         },
         {
           id: "schema",
           name: "结构化数据语法与类型（JSON-LD Schema）",
           status: "warn",
-          detail: "建议嵌入合法的 Organization + FAQPage 双重 JSON-LD，帮助 AI 搜索引擎准确抽取实体属性。",
-          fixSuggestion: "复制下方「AI 数据单元」JSON-LD 代码粘贴进官网 <head>。",
+          detail: "示例页未检测到结构化数据，可以先整理页面已有的企业信息。",
+          fixSuggestion: "仅添加与可见内容一致的结构化数据。",
         },
         {
           id: "directives",
@@ -367,21 +390,22 @@ async function handlePost(req: Request, customerId?: string) {
         },
         {
           id: "fact-alignment",
-          name: "官网口径与「品牌事实卡」一致性",
+          name: "品牌名与品类词",
           status: brand.factCard?.definition ? "pass" : "warn",
           detail: brand.factCard?.definition
-            ? "已配置品牌事实卡，填入真实官网 URL 后将自动核对官网是否一致呈现关键数字。"
+            ? "填入真实网址后可检查页面中是否出现品牌名与品类词。"
             : "尚未填写品牌事实卡，建议先前往「知识库」补齐 5 项权威口径。",
-          fixSuggestion: "保持官网首页、关于我们页与品牌事实卡定义句和关键数字完全一致。",
+          fixSuggestion: "核对品牌名称和品类词，并检查数字是否有对应出处。",
         },
       ];
 
       const baseReport: Omit<SiteAuditReport, "previousDiff"> = {
         brandId: brand.id,
-        url: cleanUrl || "（未配置真实官网 · 演示体检报告）",
+        url: cleanUrl || "未检查实际网站",
         auditedAt: new Date().toISOString(),
         mode: "demo",
-        score: 72,
+        score: null,
+        scoreVersion: 2,
         checks: demoChecks,
         crawlerPolicies: demoCrawlers,
         jsonLdSummary: { validBlocks: 0, invalidBlocks: 0, types: [] },
@@ -397,106 +421,79 @@ async function handlePost(req: Request, customerId?: string) {
       return NextResponse.json({ report });
     }
 
-    const normalized = /^https?:\/\//i.test(cleanUrl) ? cleanUrl : `https://${cleanUrl}`;
-    const parsed = publicUrl(normalized);
     if (customerId) consumeSiteAuditQuota(customerId);
-    const origin = parsed.origin;
-    const headers = { "User-Agent": "FlyGEO-SiteAuditor/2.1 (+https://localhost)" };
-
-    const [htmlRes, robotsRes, llmsRes] = await Promise.allSettled([
-      safePublicFetch(parsed.toString(), headers, 10000),
-      safePublicFetch(`${origin}/robots.txt`, headers, 6000),
-      safePublicFetch(`${origin}/llms.txt`, headers, 6000),
-    ]);
-
-    for (const result of [htmlRes, robotsRes, llmsRes]) {
-      if (result.status === "rejected" && result.reason instanceof DestinationError) throw result.reason;
-    }
+    const [page, initialFiles] = await Promise.all([safePublicFetch(parsed, 10000), siteFiles(parsed)]);
+    const [robots, llms] = page.url.origin === parsed.origin ? initialFiles : await siteFiles(page.url);
     const checks: SiteAuditCheck[] = [];
     let score = 0;
 
-    let htmlText = "";
-    let xRobotsTag = "";
-    if (htmlRes.status === "fulfilled" && htmlRes.value.ok) {
-      xRobotsTag = htmlRes.value.headers.get("x-robots-tag") || "";
-      htmlText = await htmlRes.value.text();
-    }
-
-    // 1. robots.txt Search vs Training Crawler separation
-    let robotsText = "";
-    let robotsStatus: number | null = null;
-    if (robotsRes.status === "fulfilled") {
-      robotsStatus = robotsRes.value.status;
-      if (robotsRes.value.ok) {
-        robotsText = await robotsRes.value.text();
-      }
-    }
-    const crawlerPolicies = evaluateRobotsPolicies(robotsText, robotsStatus, parsed.pathname || "/");
-    const blockedSearchBots = crawlerPolicies.filter(
-      (c) => c.purpose === "搜索" && c.status === "blocked"
+    const robotsText = robots.res?.ok ? await robots.res.text() : "";
+    const robotsStatus = robots.res?.status ?? null;
+    const missingRobots = robotsStatus === 404 || robotsStatus === 410;
+    const robotsProblem = missingRobots ? "" : robots.problem ||
+      (looksLikeHtml(robots.res, robotsText) ? "返回了 HTML 页面" :
+        robotsText.trim() && !/^\s*(?:user-agent|sitemap)\s*:\s*\S/im.test(robotsText) ? "未识别到有效规则" : "");
+    const crawlerPolicies = evaluateRobotsPolicies(
+      robotsText, robotsStatus, page.url.pathname + page.url.search, robotsProblem
     );
-
-    if (blockedSearchBots.length > 0) {
+    const blocked = crawlerPolicies.filter(c => c.purpose === "搜索" && c.status === "blocked");
+    const policy = { id: "robots", name: "搜索爬虫访问规则（robots.txt）" };
+    if (robotsProblem) {
       checks.push({
-        id: "robots",
-        name: "AI 搜索爬虫放行策略（robots.txt）",
-        status: "fail",
-        detail: `检测到 robots.txt 拦截了搜索类爬虫：${blockedSearchBots.map((b) => b.agent).join("、")}，将直接影响 AI 搜索实时引用。`,
-        fixSuggestion: "建议放行 OAI-SearchBot / PerplexityBot / Claude-SearchBot / Googlebot（如需防训练，可仅单独限制 GPTBot / ClaudeBot）。",
+        ...policy, status: "unknown",
+        detail: `robots.txt ${robotsProblem}，无法判断当前路径的访问规则。`,
+        fixSuggestion: "检查站点根目录的 /robots.txt 和访问限制，恢复后再测。",
       });
-    } else if (robotsStatus !== null && robotsStatus >= 200 && robotsStatus < 300) {
+    } else if (blocked.length) {
+      checks.push({
+        ...policy, status: "fail",
+        detail: `robots.txt 禁止 ${blocked.map(b => b.agent).join("、")} 访问本页。`,
+        fixSuggestion: "如需公开本页，请核对对应行的路径范围。训练爬虫规则可单独管理。",
+      });
+    } else {
       score += 20;
       checks.push({
-        id: "robots",
-        name: "AI 搜索爬虫放行策略（robots.txt）",
-        status: "pass",
-        detail: "robots.txt 正常可访问，所有主流 AI 搜索类爬虫均未受阻。",
-        fixSuggestion: "保持搜索爬虫放行，并可按需单独管理训练爬虫策略。",
-      });
-    } else {
-      score += 12;
-      checks.push({
-        id: "robots",
-        name: "AI 搜索爬虫放行策略（robots.txt）",
-        status: "warn",
-        detail: "未检测到独立的 robots.txt（默认允许抓取，建议显式声明 Sitemap）。",
-        fixSuggestion: "创建 /robots.txt 并指向 sitemap.xml。",
+        ...policy, status: "pass",
+        detail: missingRobots ? `robots.txt 返回 HTTP ${robotsStatus}，未发现文件级抓取限制。` :
+          "robots.txt 未限制表中搜索爬虫访问当前路径。",
+        fixSuggestion: "如需确认实际抓取，请核对网站和 CDN 的访问日志。",
       });
     }
 
-    // 2. llms.txt
-    if (llmsRes.status === "fulfilled" && llmsRes.value.ok) {
-      const llmsContent = await llmsRes.value.text();
-      if (llmsContent.trim().length > 40 && !llmsContent.includes("<html")) {
-        score += 15;
-        checks.push({
-          id: "llms",
-          name: "AI 事实清单文件（/llms.txt）",
-          status: "pass",
-          detail: `已部署 /llms.txt（约 ${llmsContent.length} 字符），AI 引擎可直接读取标准品牌摘要。`,
-          fixSuggestion: "随事实卡关键数字更新同步维护 /llms.txt。",
-        });
-      } else {
-        checks.push({
-          id: "llms",
-          name: "AI 事实清单文件（/llms.txt）",
-          status: "fail",
-          detail: "/llms.txt 返回非纯文本或内容过短。",
-          fixSuggestion: "复制下方生成的标准 llms.txt 部署至站点根目录。",
-        });
+    const llmsContent = llms.res?.ok ? await llms.res.text() : "";
+    checks.push({
+      id: "llms", name: "品牌资料摘要（/llms.txt）", status: "optional",
+      detail: (llms.problem ? `/llms.txt 返回${llms.problem}。` :
+        !llmsContent.trim() || looksLikeHtml(llms.res, llmsContent) ? "未读取到有效的文本摘要。" :
+        `读取到约 ${llmsContent.length} 个字符，内容需人工核对。`) + "此项不计分。",
+      fixSuggestion: "如需维护此文件，先核对资料的公开范围和更新时间。",
+    });
+
+    const base = {
+      brandId: brand.id, url: page.url.href, auditedAt: new Date().toISOString(),
+      mode: "live" as const, scoreVersion: 2 as const, checks, crawlerPolicies, generatedLlmsTxt, generatedJsonLd,
+    };
+    const htmlText = page.res?.ok ? await page.res.text() : "";
+    const problem = page.problem || (!htmlText.trim() ? "返回空内容" :
+      !looksLikeHtml(page.res, htmlText) ? "未返回 HTML" : "");
+    if (problem) {
+      for (const [id, name] of [
+        ["schema", "结构化数据语法与类型（JSON-LD）"],
+        ["directives", "索引与摘要声明（noindex / nosnippet / canonical）"],
+        ["ssr", "直出正文与标题"],
+        ["fact-alignment", "品牌名与品类词"],
+      ]) {
+        checks.push({ id, name, status: "unknown", detail: `无法读取目标页的有效 HTML（${problem}）。`,
+          fixSuggestion: "请核对网址和站点访问限制，待页面可正常读取后再测。" });
       }
-    } else {
-      checks.push({
-        id: "llms",
-        name: "AI 事实清单文件（/llms.txt）",
-        status: "fail",
-        detail: "站点尚未部署 /llms.txt。",
-        fixSuggestion: "直接复制下方基于「品牌事实卡」生成的 llms.txt 部署至根目录。",
-      });
+      const report = { ...base, score: null };
+      return NextResponse.json({ report: { ...report, previousDiff: buildAuditDiff(previousReport, report) } });
     }
+    const xRobotsTag = page.res?.headers.get("x-robots-tag") || "";
 
     // 3. Deep JSON-LD syntax & nested @type validation
-    const jsonLdSummary = parseJsonLdBlocks(htmlText);
+    const markup = htmlText.replace(/<!--[\s\S]*?-->/g, " ");
+    const jsonLdSummary = parseJsonLdBlocks(markup);
     if (jsonLdSummary.invalidBlocks > 0) {
       checks.push({
         id: "schema",
@@ -505,13 +502,13 @@ async function handlePost(req: Request, customerId?: string) {
         detail: `发现 ${jsonLdSummary.invalidBlocks} 段无法解析的 JSON-LD 语法错误（有效 ${jsonLdSummary.validBlocks} 段）。`,
         fixSuggestion: "修复官网 JSON-LD 语法错误，避免搜索引擎完全丢弃结构化实体。",
       });
-    } else if (jsonLdSummary.validBlocks > 0) {
+    } else if (jsonLdSummary.types.length) {
       score += 20;
       checks.push({
         id: "schema",
         name: "结构化数据语法与类型（JSON-LD）",
         status: "pass",
-        detail: `检测到 ${jsonLdSummary.validBlocks} 段合法 JSON-LD，实体类型：${jsonLdSummary.types.join("、") || "已声明"}。`,
+        detail: `可解析 ${jsonLdSummary.validBlocks} 段 JSON-LD，检测到实体类型 ${jsonLdSummary.types.join("、")}。`,
         fixSuggestion: "核对实体描述是否与「品牌事实卡」保持一致。",
       });
     } else {
@@ -519,20 +516,22 @@ async function handlePost(req: Request, customerId?: string) {
         id: "schema",
         name: "结构化数据语法与类型（JSON-LD）",
         status: "warn",
-        detail: htmlText
-          ? "首页 HTML 中未检测到 JSON-LD 结构化数据。"
-          : "无法抓取首页 HTML，请检查网站连通性或 WAF 限制。",
-        fixSuggestion: "将下方自动生成的「AI 数据单元」JSON-LD 代码粘贴至官网 <head>。",
+        detail: jsonLdSummary.validBlocks ? "JSON 可解析，但未检测到 @type 实体类型。" : "本页 HTML 中未检测到 JSON-LD 结构化数据。",
+        fixSuggestion: "仅添加与页面可见内容相符的结构化数据，发布前请核对。",
       });
     }
 
     // 4. Meta robots / X-Robots-Tag / Canonical directives (attribute-order independent)
-    const metaTags = htmlText.match(/<meta\b[^>]*>/gi) || [];
+    const staticHtml = markup.replace(/<script\b[\s\S]*?<\/script>/gi, " ").replace(/<style\b[\s\S]*?<\/style>/gi, " ");
     const metaRobotsContents: string[] = [];
-    for (const tag of metaTags) {
-      if (/\bname=["']robots["']/i.test(tag)) {
-        const cm = tag.match(/\bcontent=["']([^"']+)["']/i);
-        if (cm?.[1]) metaRobotsContents.push(cm[1]);
+    let canonical = "";
+    for (const [tag, kind] of staticHtml.matchAll(/<(meta|link)\b[^>]*>/gi)) {
+      const attrs = tagAttributes(tag);
+      if (kind.toLowerCase() === "meta" && attrs.get("name")?.toLowerCase() === "robots") {
+        metaRobotsContents.push(attrs.get("content") || "");
+      }
+      if (kind.toLowerCase() === "link" && attrs.get("rel")?.toLowerCase().split(/\s+/).includes("canonical")) {
+        canonical ||= attrs.get("href") || "";
       }
     }
     const combinedDirectives = `${metaRobotsContents.join(",")},${xRobotsTag}`.toLowerCase();
@@ -540,25 +539,13 @@ async function handlePost(req: Request, customerId?: string) {
     const nosnippet = /(?:^|[\s,])nosnippet(?:$|[\s,])|max-snippet\s*:\s*0(?:$|[\s,])/.test(
       combinedDirectives
     );
-    const linkTags = htmlText.match(/<link\b[^>]*>/gi) || [];
-    let canonical = "";
-    for (const tag of linkTags) {
-      if (/\brel=["'][^"']*\bcanonical\b[^"']*["']/i.test(tag)) {
-        const hm = tag.match(/\bhref=["']([^"']+)["']/i);
-        if (hm?.[1]) {
-          canonical = hm[1];
-          break;
-        }
-      }
-    }
-
     if (noindex || nosnippet) {
       checks.push({
         id: "directives",
         name: "索引与摘要声明（noindex / nosnippet / canonical）",
         status: "fail",
-        detail: `${noindex ? "检测到 noindex/none 禁止收录声明；" : ""}${nosnippet ? "检测到 nosnippet/max-snippet:0 禁止摘要声明。" : ""}`,
-        fixSuggestion: "公开品牌页面请移除 noindex 与 nosnippet，否则 AI 搜索引擎无法摘录引用。",
+        detail: `${noindex ? "检测到 noindex 或 none，限制索引。" : ""}${nosnippet ? "检测到 nosnippet 或 max-snippet:0，限制摘要。" : ""}`,
+        fixSuggestion: "若希望本页被索引或展示摘要，请核对这些限制是否符合发布意图。",
       });
     } else {
       score += 15;
@@ -566,21 +553,20 @@ async function handlePost(req: Request, customerId?: string) {
         id: "directives",
         name: "索引与摘要声明（noindex / nosnippet / canonical）",
         status: "pass",
-        detail: `未发现 noindex/nosnippet 限制；Canonical：${canonical || "未显式声明"}。`,
+        detail: canonical ? `未发现索引或摘要限制。规范地址为 ${canonical}。` : "未发现索引或摘要限制，未声明规范地址。",
         fixSuggestion: canonical ? "保持规范地址一致。" : "建议添加 <link rel='canonical'> 避免重复 URL 权重分散。",
       });
     }
 
     // 5. SSR Readability & Webpage Claim Signals
-    const plainText = htmlText
-      .replace(/<script[\s\S]*?<\/script>/gi, " ")
-      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    const plainText = staticHtml
+      .replace(/<head\b[\s\S]*?<\/head>/gi, " ")
       .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, "\n\n")
       .replace(/<[^>]+>/g, " ")
       .replace(/[ \t]+/g, " ")
       .trim();
-    const hasTitle = /<title[^>]*>[^<]{2,}<\/title>/i.test(htmlText);
-    const hasH1 = /<h1[^>]*>[\s\S]*?<\/h1>/i.test(htmlText);
+    const hasTitle = /<title[^>]*>[^<]{2,}<\/title>/i.test(staticHtml);
+    const hasH1 = /<h1[^>]*>[\s\S]*?<\/h1>/i.test(staticHtml);
     const claimSignals = inspectClaimSignals(plainText);
 
     if (plainText.length >= 250 && hasTitle && hasH1) {
@@ -611,56 +597,26 @@ async function handlePost(req: Request, customerId?: string) {
       });
     }
 
-    // 6. Fact-Card Consistency
-    const fc = brand.factCard;
-    if (!fc?.definition) {
-      score += 6;
-      checks.push({
-        id: "fact-alignment",
-        name: "官网口径与「品牌事实卡」一致性",
-        status: "warn",
-        detail: "尚未在知识库补齐「品牌事实卡」，暂无法执行口径一致性核验。",
-        fixSuggestion: "前往「知识库 → 品牌事实卡」填写定义句与关键数字后重新体检。",
-      });
-    } else {
-      const hitsBrand = plainText.toLowerCase().includes(brand.name.toLowerCase());
-      const hitsCategory = brand.categories.some((c) =>
-        plainText.toLowerCase().includes(c.toLowerCase())
-      );
-      if (hitsBrand && hitsCategory) {
-        score += 15;
-        checks.push({
-          id: "fact-alignment",
-          name: "官网口径与「品牌事实卡」一致性",
-          status: "pass",
-          detail: "官网直出文本已包含品牌名与核心品类词，与事实卡方向一致。",
-          fixSuggestion: "将事实卡中的「关键数字（附时间口径）」同步展示在官网首页。",
-        });
-      } else {
-        score += 6;
-        checks.push({
-          id: "fact-alignment",
-          name: "官网口径与「品牌事实卡」一致性",
-          status: "warn",
-          detail: "官网直出文本未完整覆盖事实卡中的品牌名或核心品类词，AI 易产生定位偏差。",
-          fixSuggestion: "在官网首屏与关于页面显式写入事实卡「定义句」和核心品类词。",
-        });
-      }
-    }
+    // Term overlap is observable. It cannot establish agreement with the entire fact card.
+    const bodyText = plainText.toLowerCase();
+    const hitsBrand = bodyText.includes(brand.name.toLowerCase());
+    const hitsCategory = brand.categories.some(c => c.trim() && bodyText.includes(c.trim().toLowerCase()));
+    score += hitsBrand && hitsCategory ? 15 : hitsBrand || hitsCategory ? 6 : 0;
+    checks.push({
+      id: "fact-alignment", name: "品牌名与品类词",
+      status: hitsBrand && hitsCategory ? "pass" : "warn",
+      detail: hitsBrand && hitsCategory ? "本页正文包含品牌名与品类词，定义和数字仍需人工核对。" :
+        `本页正文未匹配到${!hitsBrand && !hitsCategory ? "品牌名和品类词" : hitsBrand ? "品类词" : "品牌名"}。`,
+      fixSuggestion: "核对档案中的品牌名和品类，确认页面用语与实际业务相符。",
+    });
 
     const baseReport: Omit<SiteAuditReport, "previousDiff"> = {
-      brandId: brand.id,
-      url: parsed.toString(),
-      auditedAt: new Date().toISOString(),
-      mode: "live",
-      score: Math.min(100, score),
-      checks,
-      crawlerPolicies,
+      ...base,
+      // Preserve the relative weights of robots, schema, directives, rendered text and brand terms.
+      score: robotsProblem ? null : Math.round(score * 100 / (20 + 20 + 15 + 15 + 15)),
       jsonLdSummary,
       directives: { noindex, nosnippet, canonical },
       claimSignals,
-      generatedLlmsTxt,
-      generatedJsonLd,
     };
 
     const report: SiteAuditReport = {

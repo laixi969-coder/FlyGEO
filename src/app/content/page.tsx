@@ -11,7 +11,11 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, Check, Copy, ExternalLink, Link2, Loader2, Newspaper, Trash2 } from "lucide-react";
 import { GeoShell } from "@/components/shell/GeoShell";
-import { EDITORIAL_DIMENSIONS, inspectClaimSignals } from "@/lib/geo/diagnostics";
+import { ArticleReader } from "@/components/content/ArticleReader";
+import { ArticleEvidencePanel } from "@/components/content/ArticleEvidencePanel";
+import { EditorialEvidence } from "@/components/competitors/EditorialEvidence";
+import { editorialBrief, editorialEvidence } from "@/lib/geo/opportunities";
+import { EDITORIAL_DIMENSIONS } from "@/lib/geo/diagnostics";
 import { PUBLISH_PORTALS } from "@/data/mediaChannels";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { EditorialCheck, EditorialDimensionKey, GeoArticle, GeoContentPlatform } from "@/types/geo";
@@ -33,6 +37,7 @@ function ContentStudioInner() {
     brands,
     activeBrandId,
     prompts,
+    probes,
     articles,
     actionItems,
     creditCosts,
@@ -53,6 +58,11 @@ function ContentStudioInner() {
   const primaryEngine = engines.find((e) => e.id === primaryEngineId) || engines[0];
 
   const [targetPrompt, setTargetPrompt] = useState(brandPrompts[0]?.text || "");
+  const subject = JSON.stringify([brand?.id, targetPrompt.trim()]);
+  const [choice, setChoice] = useState({subject:"", check:""});
+  const selectedCheck = choice.subject===subject ? choice.check : "";
+  const entries = React.useMemo(() => brand ? editorialEvidence(brand,targetPrompt,probes) : [],[brand,targetPrompt,probes]);
+  const suggestion = editorialBrief(entries,selectedCheck);
   const [platform, setPlatform] = useState<GeoContentPlatform>("知乎深度评测");
   const [skillId, setSkillId] = useState("geo-zhihu-authority");
   const [extraNotes, setExtraNotes] = useState("");
@@ -105,7 +115,7 @@ function ContentStudioInner() {
           platform,
           skill,
           extraNotes: extraNotes.trim(),
-          actionBrief,
+          actionBrief: editorialBrief(entries,selectedCheck,actionBrief),
           primaryEngine,
         }),
       });
@@ -224,6 +234,7 @@ function ContentStudioInner() {
               )}
             </label>
 
+            <EditorialEvidence key={subject} entries={entries} selection={suggestion?selectedCheck:""} onSelect={check=>setChoice({subject,check})}/>
             <label className="block space-y-1.5 text-xs">
               <span className="font-medium text-[var(--ink-1)]">发布目标平台</span>
               <select
@@ -336,7 +347,7 @@ function ContentStudioInner() {
           </form>
 
           {/* Right Preview, Compliance & Link Backfill */}
-          <section className="flex flex-col fg-card p-6 lg:col-span-7">
+          <section className="flex min-w-0 flex-col break-words fg-card p-4 sm:p-6 lg:col-span-7">
             {!activeArticle ? (
               <div className="flex flex-1 items-center justify-center py-20 text-xs text-[var(--ink-3)]">
                 在左侧选择问句与平台，生成你的第一篇 GEO 优化稿件
@@ -350,9 +361,6 @@ function ContentStudioInner() {
                       <span>·</span>
                       <span className="font-mono">{activeArticle.modelUsed}</span>
                     </div>
-                    <h2 className="mt-1 text-base font-semibold text-[var(--ink-1)]">
-                      {activeArticle.title}
-                    </h2>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
@@ -365,7 +373,7 @@ function ContentStudioInner() {
                       ) : (
                         <Copy className="h-3.5 w-3.5 text-[var(--ink-3)]" strokeWidth={1.5} />
                       )}
-                      <span>{copied ? "已复制" : "复制全文"}</span>
+                      <span>{copied ? "已复制" : "复制原稿"}</span>
                     </button>
                     {(() => {
                       const portal = PUBLISH_PORTALS.find((p) => p.platform === activeArticle.platform);
@@ -381,7 +389,7 @@ function ContentStudioInner() {
                           className="fg-btn-primary flex h-8 items-center gap-1.5 px-3 text-xs font-medium"
                         >
                           <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.6} />
-                          <span>复制并前往{portal.shortLabel}发布</span>
+                          <span>复制原稿并前往{portal.shortLabel}发布</span>
                         </button>
                       ) : null;
                     })()}
@@ -394,6 +402,9 @@ function ContentStudioInner() {
                     </Link>
                   </div>
                 </div>
+
+                <ArticleReader key={"reader-" + activeArticle.id + "-" + (activeArticle.revision ?? 1)} article={activeArticle} />
+                <ArticleEditor key={activeArticle.id + "-" + (activeArticle.revision ?? 1)} article={activeArticle} />
 
                 {/* 核对台：Fact-Card Hits + Forbidden Words + Ad-Law Compliance */}
                 <div className="space-y-2">
@@ -434,38 +445,10 @@ function ContentStudioInner() {
                     </div>
                   )}
 
-                  {/* Claim Source-Gap Scanner (inspired by echogeo claim-signals) */}
-                  {(() => {
-                    const claims = inspectClaimSignals(activeArticle.title + "\n" + activeArticle.content);
-                    const unsourced = claims.filter((c) => !c.hasSourceUrl);
-                    if (unsourced.length === 0) return null;
-                    return (
-                      <div className="rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 text-xs">
-                        <div className="font-medium text-[var(--ink-1)]">
-                          {unsourced.length} 处表述缺少可查出处，请核对原始材料，无法确认时收窄或删除该说法
-                        </div>
-                        <ul className="mt-1.5 space-y-1 text-[11px] text-[var(--ink-2)]">
-                          {unsourced.slice(0, 4).map((c, idx) => (
-                            <li key={idx} className="truncate">
-                              <span className="mr-1.5 rounded bg-[var(--panel-3)] px-1.5 py-0.5 text-[11px] text-[var(--ink-1)]">
-                                {c.kind}
-                              </span>
-                              <span>{c.excerpt}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    );
-                  })()}
+                  <ArticleEvidencePanel key={activeArticle.id + "-" + (activeArticle.revision ?? 1)} article={activeArticle} brand={brand} />
                 </div>
 
                 {linkedAction && <p className="text-xs leading-5 text-[var(--ink-2)]">内部行动建议 · {linkedAction.reason}</p>}
-                <ArticleEditor key={activeArticle.id + "-" + (activeArticle.revision ?? 1)} article={activeArticle} />
-                {/* Article Content */}
-                <div className="max-h-[420px] overflow-y-auto whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--panel-2)] p-4 text-xs leading-relaxed text-[var(--ink-1)]">
-                  {activeArticle.content}
-                </div>
-
                 {/* Optional JSON-LD Schema */}
                 {activeArticle.schemaJsonLd && (
                   <div className="space-y-1.5">

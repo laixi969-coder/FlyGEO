@@ -9,7 +9,7 @@ import { Check, Download, Globe, Loader2, PlugZap, Plus, Trash2, Upload, X } fro
 import { useGeoStore } from "@/store/useGeoStore";
 import { getActiveCreatorGateways, getActiveMediaGateways } from "@/data/gatewayTemplates";
 import type { MediaAccount, RetrievalMode, TextEngineConfig, WebSearchProvider } from "@/types/geo";
-import { hasModelId, isEngineConfigured, usesArkBotId, usesProviderOrigin } from "@/data/engines";
+import { hasModelId, isEngineConfigured, usesArkBotId, usesProviderOrigin, nativeSearchPreset, requestsProbeSearch } from "@/data/engines";
 import { EngineModelPicker } from "./EngineModelPicker";
 import { Api5118ConfigCard } from "@/components/admin/Api5118ConfigCard";
 import { ScopeDot } from "@/components/ui/ScopeMark";
@@ -87,8 +87,8 @@ export function LlmHubModal({ asPage = false, initialProvider = "" }: { asPage?:
   if (!asPage && !llmModalOpen) return null;
 
   const enabledEngines = engines.filter((e) => e.enabledForProbe);
-  const hasWebProbe = enabledEngines.some((e) => (e.retrievalMode || "none") === "web");
-  const hasNoneProbe = enabledEngines.some((e) => (e.retrievalMode || "none") === "none");
+  const hasWebProbe = enabledEngines.some(requestsProbeSearch);
+  const hasNoneProbe = enabledEngines.some((e) => !requestsProbeSearch(e));
 
   const handleExportBackup = () => {
     const json = exportWorkspaceBackup();
@@ -548,7 +548,7 @@ export function LlmHubModal({ asPage = false, initialProvider = "" }: { asPage?:
                   <div className="flex flex-wrap items-center gap-2">
                     <ScopeDot live={Boolean(configured)} />
                     <span className="text-sm font-medium text-[var(--ink-1)]">{eng.name}</span>
-                    {!asPage && <button
+                    {!asPage && !nativeSearchPreset(eng) && <button
                       type="button"
                       onClick={() =>
                         updateEngine(eng.id, {
@@ -607,6 +607,17 @@ export function LlmHubModal({ asPage = false, initialProvider = "" }: { asPage?:
                 </div>
 
                 {!asPage && <p className="mt-1 text-xs text-[var(--ink-3)]">{eng.note}</p>}
+                {nativeSearchPreset(eng) && (
+                  <label className="mt-2 flex items-start gap-2 text-xs leading-5 text-[var(--ink-2)]">
+                    <input type="checkbox" className="mt-1 accent-[var(--accent)]" checked={requestsProbeSearch(eng)}
+                      disabled={!eng.apiKey.trim()} onChange={event => updateEngine(eng.id, {
+                        retrievalMode: event.target.checked ? "web" : "none", probeWebSearch: event.target.checked,
+                      })} />
+                    <span>启用原生联网探测（仅自有密钥，服务商可能另收费）
+                      <span className="block text-[var(--ink-3)]">适用于该连接的页面探测和复测，含追加模型。实际是否搜索及引用以响应为准。</span>
+                    </span>
+                  </label>
+                )}
 
                 <div className={asPage ? "mt-3 grid gap-3" : "mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2"}>
                   <ApiKeyField engine={eng} onCommit={finishConnectionEdit} />

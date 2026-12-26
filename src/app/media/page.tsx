@@ -108,6 +108,7 @@ export default function MediaDistributionPage() {
     const art = selectedArticle;
     const proof = art && {
       articleId: art.id, articleRevision: art.revision ?? 1,
+      claimEvidence: art.claimEvidence?.filter(e => e.revision === (art.revision ?? 1)),
       editorialChecks: art.editorialChecks?.map(({key, status, revision, checkedAt}) => ({key, status, revision, checkedAt})),
     };
     const source = {

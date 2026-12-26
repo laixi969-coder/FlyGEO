@@ -1,21 +1,24 @@
 import { additionalProbeTarget, isEngineConfigured, selectedProbeTargets, usesProviderOrigin, type ProbeTarget } from "@/data/engines";
 import type { DomesticPlatformId, MonitorPrompt, ProbeResult, TextEngineConfig } from "@/types/geo";
-import { latestModelBatches } from "./measurements";
+import { latestModelBatches, liveCandidates } from "./measurements";
+import { csvCell } from "./exportText";
 
-type Platform = { id: DomesticPlatformId; name: string; webName?: string; home: string; hosts: string[]; model: RegExp };
+export const apiPlatforms = [
+  { id: "openai", name: "OpenAI" }, { id: "gemini", name: "Gemini" },
+  { id: "claude", name: "Claude" }, { id: "perplexity", name: "Perplexity" },
+  { id: "grok", name: "Grok" }, { id: "openrouter", name: "OpenRouter" },
+] as const;
 
-export const DOMESTIC_PLATFORMS: Platform[] = [
-  { id: "doubao", name: "豆包", home: "https://www.doubao.com/chat/", hosts: ["www.doubao.com", "doubao.com"], model: /^(?:doubao(?:-|$)|seed[-.]?\d)/i },
-  { id: "glm", name: "智谱 GLM", home: "https://chatglm.cn/", hosts: ["chatglm.cn", "www.chatglm.cn"], model: /^(?:chat)?glm[-.\d]/i },
-  { id: "hunyuan", name: "腾讯元宝 / 混元", webName: "腾讯元宝", home: "https://yuanbao.tencent.com/", hosts: ["yuanbao.tencent.com"], model: /^(?:hunyuan(?:[-.\d]|$)|hy[-.]?\d)/i },
-  { id: "qwen", name: "千问", home: "https://www.qianwen.com/", hosts: ["www.qianwen.com", "qianwen.com", "tongyi.aliyun.com"], model: /^(?:qwen(?:[-.\d]|$)|qwq[-\d])/i },
-  { id: "ernie", name: "百度文心", home: "https://wenxin.baidu.com/", hosts: ["wenxin.baidu.com", "yiyan.baidu.com"], model: /^ernie[-.\d]/i },
-  { id: "kimi", name: "Kimi", home: "https://www.kimi.com/", hosts: ["www.kimi.com", "kimi.com", "kimi.moonshot.cn"], model: /^(?:kimi|moonshot)[-.\d]/i },
-  { id: "deepseek", name: "DeepSeek", home: "https://chat.deepseek.com/", hosts: ["chat.deepseek.com"], model: /^deepseek[-.\d]/i },
-];
+function outsideDomestic(id?: string) {
+  const connection = id?.split("/")[0];
+  return connection === "ollama" || apiPlatforms.some(p => p.id === connection);
+}
+
+import { DOMESTIC_PLATFORMS } from "./consumerEvidence";
+export { DOMESTIC_PLATFORMS, consumerEntry, consumerPlatforms } from "./consumerEvidence";
 
 export function modelPlatform(model: string, connectionId?: string): DomesticPlatformId | undefined {
-  if (connectionId === "ollama" || connectionId?.startsWith("ollama/")) return;
+  if (outsideDomestic(connectionId)) return;
   const id = (model || "").split("/").pop()!.replace(/^cmaas-/i, "");
   if (/embedding|rerank|distill|seedance|seedream|(?:^|[-_.])(?:image|video|audio|ocr|asr|tts|coder|code|vl)(?:[-_.\d]|$)/i.test(id)) return;
   if ((connectionId === "doubao" || connectionId === "doubao-web") && /^(?:ep|bot)-[\w-]+$/i.test(id)) return "doubao";
@@ -23,21 +26,13 @@ export function modelPlatform(model: string, connectionId?: string): DomesticPla
 }
 
 export function platformOfAnswer(row: ProbeResult) {
-  return row.observationChannel === "official_web" ? row.domesticPlatform
-    : modelPlatform(row.model, row.connectionId ?? row.engineId);
-}
-
-/** Strip navigation tracking while retaining parameters that identify the conversation. */
-export function conversationUrl(raw: string) {
-  try {
-    const url = new URL(raw);
-    url.hash = "";
-    for (const name of [...url.searchParams.keys()]) {
-      if (/^(?:utm_.+|from|from_logout|enter_type)$/i.test(name)) url.searchParams.delete(name);
-    }
-    url.searchParams.sort();
-    return url.href;
-  } catch { return ""; }
+  if (row.apiOrigin === "custom") return;
+  if (row.observationChannel === "official_web" || row.observationChannel === "official_app") {
+    const platform = row.consumerPlatform ?? row.domesticPlatform;
+    if (row.domesticPlatform && platform !== row.domesticPlatform) return;
+    return DOMESTIC_PLATFORMS.find(p => p.id === platform)?.id;
+  }
+  return modelPlatform(row.model, row.connectionId ?? row.engineId);
 }
 
 // Only use a key on its saved connection. The provider's live catalog supplies every
@@ -45,8 +40,8 @@ export function conversationUrl(raw: string) {
 export function domesticRoutes(engines: TextEngineConfig[], envIds: string[], catalogs: Partial<Record<string, { ids: string[] }>>) {
   const routes = new Map<DomesticPlatformId, ProbeTarget[]>();
   function add(engine: ProbeTarget) {
-    if (!isEngineConfigured(engine, envIds) || engine.id === "ollama") return;
-    const family = modelPlatform(engine.model, usesProviderOrigin(engine) ? engine.id : undefined);
+    if (outsideDomestic(engine.id) || !usesProviderOrigin(engine) || !isEngineConfigured(engine, envIds)) return;
+    const family = modelPlatform(engine.model, engine.id);
     if (!family) return;
     const list = routes.get(family) ?? [];
     if (!list.some((candidate) => candidate.id === engine.id && candidate.model === engine.model)) list.push(engine);
@@ -54,8 +49,8 @@ export function domesticRoutes(engines: TextEngineConfig[], envIds: string[], ca
   }
   selectedProbeTargets(engines).forEach(add);
   for (const engine of engines) {
-    if (!isEngineConfigured(engine, envIds) || engine.id === "ollama") continue;
-    if (usesProviderOrigin(engine)) add(engine);
+    if (outsideDomestic(engine.id) || !usesProviderOrigin(engine) || !isEngineConfigured(engine, envIds)) continue;
+    add(engine);
     const ranked = (catalogs[engine.id]?.ids ?? []).filter((model) => modelPlatform(model))
       .map((model, index) => ({ model, index, priority: /preview|experimental|highspeed|prime/i.test(model) ? 2 : /flash/i.test(model) ? 0 : 1 }))
       .sort((a, b) => a.priority - b.priority || a.index - b.index);
@@ -75,31 +70,43 @@ export interface PlatformCoverage {
   missing: string[];
 }
 
+export function enabledQuestions<T extends Pick<MonitorPrompt, "text" | "enabled">>(prompts: T[]) {
+  const questions = new Map<string, T>();
+  for (const p of prompts) {
+    const text = p.text.trim();
+    if (p.enabled && text && !questions.has(text)) questions.set(text, p);
+  }
+  return [...questions.values()];
+}
+
+export function coverageTasksCsv(coverage: PlatformCoverage[], samples: number) {
+  const tasks = [...coverage].sort((a, b) => b.missing.length - a.missing.length)
+    .flatMap(row => row.missing.map(q => [row.name, q, samples, DOMESTIC_PLATFORMS.find(p => p.id === row.id)!.home]));
+  return "\uFEFF" + [["待补平台", "原始问句", "单一入口目标样本数", "官网入口"], ...tasks]
+    .map(row => row.map(csvCell).join(",")).join("\r\n");
+}
+
 export function domesticCoverage(brandId: string, prompts: Pick<MonitorPrompt, "text" | "enabled">[], answers: ProbeResult[], samples = 1): PlatformCoverage[] {
-  const required = [...new Set(prompts.filter((p) => p.enabled).map((p) => p.text.trim()).filter(Boolean))];
+  const required = enabledQuestions(prompts).map(p => p.text.trim());
   const allowed = new Set(required);
-  const valid = answers.filter((p) => p.providerMode === "live" && p.brandId === brandId && p.answerText?.trim() && allowed.has(p.promptText.trim()));
-  const latest = latestModelBatches(valid.filter((p) => p.observationChannel === "api"));
+  const latest = latestModelBatches(liveCandidates(answers, brandId).filter(p => allowed.has(p.promptText.trim())));
   return DOMESTIC_PLATFORMS.map(({ id, name }) => {
     const api = new Map<string, Map<string, Set<number>>>();
-    for (const p of latest.filter((p) => platformOfAnswer(p) === id)) {
+    for (const p of latest.filter(p => p.observationChannel === "api" && platformOfAnswer(p) === id)) {
       const q = p.promptText.trim();
       const groups = api.get(q) ?? new Map<string, Set<number>>();
-      const key = JSON.stringify([p.engineId, p.model, p.roundId]);
+      const key = JSON.stringify([p.connectionId || p.engineId.split("/")[0], p.engineId, p.model, p.roundId || p.createdAt]);
       const observations = groups.get(key) ?? new Set<number>();
       observations.add(p.sampleIndex || 1);
       groups.set(key, observations);
       api.set(q, groups);
     }
-    const web = new Map<string, Set<string>>();
-    for (const p of valid.filter((p) => p.observationChannel === "official_web" && platformOfAnswer(p) === id)) {
+    const web = new Map<string, number>();
+    for (const p of latest.filter(p => p.observationChannel === "official_web" && platformOfAnswer(p) === id)) {
       const q = p.promptText.trim();
-      const sessions = web.get(q) ?? new Set<string>();
-      const session = conversationUrl(p.observationUrl || "");
-      if (session) sessions.add(session);
-      web.set(q, sessions);
+      web.set(q,(web.get(q) ?? 0) + 1);
     }
-    const missing = required.filter((q) => Math.max(0, web.get(q)?.size || 0,
+    const missing = required.filter((q) => Math.max(0, web.get(q) || 0,
       ...[...(api.get(q)?.values() ?? [])].map((group) => group.size)) < samples);
     return { id, name, answeredQuestions: required.length - missing.length, requiredQuestions: required.length,
       apiQuestions: api.size, webQuestions: web.size, full: required.length > 0 && missing.length === 0, missing };
