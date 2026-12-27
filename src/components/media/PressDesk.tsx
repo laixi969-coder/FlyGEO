@@ -1,4 +1,6 @@
 "use client";
+import { SourceTrends } from "./SourceTrends";
+import type { SourceSample } from "@/lib/geo/sourceTrends";
 import { useState, useEffect } from "react";
 import { creatorSites, pressSites, type Listing, type Creator, type Portal } from "@/data/press";
 import snapshot from "@/data/pressSnapshot.json";
@@ -34,6 +36,11 @@ function SourceSummary({ signal, vendor }: { signal: PressSignal; vendor?: strin
         {signal.host}
       </div>
       <div>{signalLabel(signal)}</div>
+      {signal.recurring && (
+        <div>
+          同一核心词下，{signal.recurring.name} 关联 {signal.recurring.questions} 道原题
+        </div>
+      )}
       {!!signal.rivals.length && (
         <div className="font-medium text-[var(--accent)]">
           {signal.rivals.map((r) => r.name + " · " + r.attitude).join("，")}
@@ -50,9 +57,10 @@ type Props = {
   id: string;
   pick: (id: string) => void;
   first: FirstPlacements;
+  samples: SourceSample[];
   impacts: Impact[];
 };
-export function PressDesk({ brand, articles, ready, id, pick, first, impacts }: Props) {
+export function PressDesk({ samples, brand, articles, ready, id, pick, first, impacts }: Props) {
   const [news, setNews] = useState(false);
   const [site, choose] = useState<Target>("baijiahao");
   const [portal, setPortal] = useState<Portal | "">("");
@@ -192,6 +200,16 @@ export function PressDesk({ brand, articles, ready, id, pick, first, impacts }: 
           </button>
         </div>
       </div>
+      <SourceTrends
+        articleId={id}
+        local={samples}
+        choose={(site) => {
+          chooseFree(site);
+          requestAnimationFrame(() =>
+            document.getElementById("creator-channels")?.scrollIntoView({ block: "center" }),
+          );
+        }}
+      />
       <select
         className={field}
         aria-label="按稿件匹配目标问题"
@@ -295,7 +313,7 @@ export function PressDesk({ brand, articles, ready, id, pick, first, impacts }: 
                       </strong>
                       {s.rivals.map((r) => (
                         <p className="font-medium" key={r.platform + r.name + r.attitude}>
-                          来源标题或相邻链接关联 · {platformLabel(r.platform)} · {r.name} · {r.attitude} ·{" "}
+                          {r.basis}关联 · {platformLabel(r.platform)} · {r.name} · {r.attitude} ·{" "}
                           {r.reason || r.quote}
                         </p>
                       ))}
@@ -490,7 +508,7 @@ export function PressDesk({ brand, articles, ready, id, pick, first, impacts }: 
           </p>
         </div>
       ) : (
-        <div className="flex flex-wrap gap-2">
+        <div id="creator-channels" className="flex flex-wrap gap-2">
           {first.free.map(({ site: key }) => (
             <button
               key={key}

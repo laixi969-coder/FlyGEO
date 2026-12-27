@@ -17,6 +17,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { PressDesk } from "@/components/media/PressDesk";
+import { sourceSamples, sourceTrends } from "@/lib/geo/sourceTrends";
 import { firstPlacements } from "@/lib/geo/firstPlacement";
 import { pressImpacts } from "@/lib/geo/pressImpact";
 import { PublisherPanel } from "@/components/media/PublisherPanel";
@@ -36,6 +37,7 @@ export default function MediaDistributionPage() {
     brands,
     activeBrandId,
     probes,
+    prompts,
     articles,
     integrations,
     distributionGateways,
@@ -56,15 +58,21 @@ export default function MediaDistributionPage() {
 
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
   const brandProbes = useMemo(() => getBrandMeasurements(probes, brand?.id, brand), [probes, brand]);
+  const sourceRows = useMemo(
+    () => brand ? sourceSamples(brand, prompts, brandProbes) : [], [brand, prompts, brandProbes]
+  );
   const storage = React.useSyncExternalStore(subscribeStorage, storageStatus, () => "loading");
   const brandArticles = useMemo(() => articles.filter((a) => a.brandId === brand?.id), [articles, brand?.id]);
   const [pressId, pickPress] = useState("");
   React.useEffect(() => pickPress(new URLSearchParams(location.search).get("article") || ""), [brand?.id]);
   const topic = brandArticles.find((a) => a.id === pressId)?.targetPrompt;
-  const first = useMemo(
-    () => brand ? firstPlacements(brand, topic, brandProbes, brandArticles) : null,
-    [brand, topic, brandProbes, brandArticles]
-  );
+  const first = useMemo(() => {
+    if (!brand) return null;
+    const keyword = sourceRows.find(row => row.question === topic?.trim())?.keyword;
+    const related = keyword ? sourceRows.filter(row => row.keyword === keyword) : [];
+    const repeats = new Map(sourceTrends(related, []).map(row => [row.host, row.rivals]));
+    return firstPlacements(brand, topic, brandProbes, brandArticles, Date.now(), repeats);
+  }, [brand, topic, brandProbes, brandArticles, sourceRows]);
   const brandOrders = mediaOrders.filter((o) => o.brandId === brand?.id);
 
   const [typeFilter, setTypeFilter] = useState<"全部" | "自媒体" | "新闻媒体" | "海外媒体">("全部");
@@ -260,7 +268,7 @@ export default function MediaDistributionPage() {
 
         </div>
 
-        <PressDesk id={pressId} pick={pickPress} first={first} key={"press-"+brand.id} brand={brand} articles={brandArticles} ready={storage === "ready"} impacts={impacts} />
+        <PressDesk samples={sourceRows} id={pressId} pick={pickPress} first={first} key={"press-"+brand.id} brand={brand} articles={brandArticles} ready={storage === "ready"} impacts={impacts} />
         <PublisherPanel id={pressId} pick={pickPress} first={first} impacts={impacts} key={brand.id} brand={brand} articles={brandArticles} ready={storage === "ready"} />
         <div className="space-y-1">
           <h2 className="text-base font-semibold text-[var(--ink-1)]">参考目录与自定义网关</h2>

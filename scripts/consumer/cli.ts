@@ -11,6 +11,7 @@ import { runBatch, type Run } from "./batch";
 async function main() {
   const { values } = parseArgs({
     options: {
+      survey: { type: "boolean" },
       daily: { type: "string" },
       city: { type: "string" },
       station: { type: "string" },
@@ -33,6 +34,9 @@ async function main() {
       : [values.at, values.city, values.station].some((v) => v !== undefined)
   )
     throw Error("每日访客任务独立运行，不能与登录、专用档案或单题计划混用。");
+  if (values.survey && [values.daily, values.login, values.plan].some((v) => v !== undefined))
+    throw Error("行业抽样不能与登录、每日或单题计划混用。");
+  if (!/^[\w-]{1,40}$/.test(values.round)) throw Error("轮次仅允许数字、字母、横线和下划线，最多 40 位。");
   const device = values.interface;
   if (device !== undefined && (process.platform !== "darwin" || !/^en\d+$/.test(device)))
     throw Error("请指定可用的 macOS 网卡，如 en0。");
@@ -61,8 +65,20 @@ async function main() {
     );
     return;
   }
-  const execute: Run = (task,mark)=>executeTask(task,mark,device,values.profile);
+  const execute: Run = (task, mark) => executeTask(task, mark, device, values.profile);
   const root = join("output", "consumer-sampling");
+  if (values.survey) {
+    const { surveyPlan, runSurvey } = await import("./survey");
+    const plan = surveyPlan();
+    console.log(plan[0].map((t) => t.platform).join("、"), values.profile ? "专用登录目录" : "访客", values.round);
+    console.log(plan.map((tasks) => tasks[0].question).join("\n"));
+    if (!values.run) return console.log("预检通过，未联网。确认公开原题后追加 --run。");
+    const result = await runSurvey(root, values.round, !!values.profile, device);
+    console.log("近 30 天有效回答", result.samples.length, "目录", result.dir);
+    for (const x of result.statuses) console.log(x.platform, x.status, "已暂停", x.question);
+    if (result.statuses.length) process.exitCode = 2;
+    return;
+  }
   if (values.daily) {
     const plan = parseDailyPlan(JSON.parse(readFileSync(values.daily, "utf8").replace(/^\uFEFF/, "")));
     const { city = "", station = "local", at } = values;
@@ -100,7 +116,6 @@ async function main() {
     throw Error(
       "使用 --plan flygeo-plan.json 预检，追加 --run 后发送。或使用 --login hunyuan,kimi,deepseek 登录。",
     );
-  if (!/^[\w-]{1,40}$/.test(values.round)) throw Error("轮次仅允许数字、字母、横线和下划线，最多 40 位。");
   const data = JSON.parse(readFileSync(values.plan, "utf8").replace(/^\uFEFF/, ""));
   const tasks = parsePlan(data);
   console.log(

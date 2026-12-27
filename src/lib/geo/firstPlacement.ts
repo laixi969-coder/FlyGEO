@@ -17,8 +17,27 @@ export const freeHosts: Record<Creator, string[]> = {
   rednote: ["www.xiaohongshu.com", "xiaohongshu.com"],
   csdn: ["blog.csdn.net", "bbs.csdn.net"],
   douyin: ["www.douyin.com", "douyin.com"],
+  wechat: ["mp.weixin.qq.com"],
+  smzdm: ["post.smzdm.com", "post.m.smzdm.com"],
+  cnblogs: ["www.cnblogs.com", "cnblogs.com"],
+  juejin: ["juejin.cn"],
+  jianshu: ["www.jianshu.com"],
+  cto: ["blog.51cto.com"],
+  bilibili: ["www.bilibili.com"],
+  netease: ["www.163.com", "m.163.com"],
+  yidian: ["www.yidianzixun.com"],
 };
 export const freeSites = Object.keys(creatorSites) as Creator[];
+// A video or an editorial article is not evidence for the creator editor.
+export function matchesCreator(site: Creator, card: SourceCard) {
+  if (!freeHosts[site].includes(card.host)) return false;
+  if (site === "bilibili" || site === "netease") {
+    if (!card.url) return false;
+    const path = new URL(card.url).pathname;
+    return site === "bilibili" ? /^\/read\/(?:cv|mobile)/.test(path) : /^\/dy\/article(?:_mip)?\//.test(path);
+  }
+  return true;
+}
 export const hostOf = (url?: string) => pressHost(safeLink(url)?.hostname) || "";
 export const platformLabel = (id: DomesticPlatformId) => DOMESTIC_PLATFORMS.find((p) => p.id === id)?.name || id;
 export function apiCards(r: ProbeResult) {
@@ -37,6 +56,7 @@ type Recommendation = {
   reason?: string;
   attitude: ReturnType<typeof toolEvidence>[number]["attitude"];
   platform: DomesticPlatformId;
+  basis?: "来源标题" | "同句链接" | "行内引用";
 };
 function addRival(list: Recommendation[], rec: Recommendation) {
   if (!list.some((r) => r.name === rec.name && r.platform === rec.platform && r.attitude === rec.attitude))
@@ -49,6 +69,7 @@ export type PressSignal = {
   references: SourceCard[];
   rivals: Recommendation[];
   trial?: TrialEvidence;
+  recurring?: { name: string; questions: number };
 };
 export const signalLabel = (s: PressSignal) =>
   s.platforms.map(platformLabel).join("、") +
@@ -57,12 +78,44 @@ export const signalLabel = (s: PressSignal) =>
   " 条同题回答 · " +
   s.references.length +
   " 条来源";
+// A visible, validated reference marker may follow the claim on its own line.
+// In a wrapped table cell only join a short name followed by an alias and a tab.
+function inlineRivals(text: string, brand: BrandProfile, cards: SourceCard[]) {
+  const entities = [brand.name, ...brand.aliases, ...brand.competitors].map((name) => ({
+    name,
+    match: buildEntityMatcher([name]),
+  }));
+  const hosts = new Set(cards.filter((c) => c.url).map((c) => c.host));
+  const result = new Map<string, Set<string>>();
+  const lines = text
+    .normalize("NFKC")
+    .split(/\r?\n/)
+    .map((line) => line.trim());
+  for (let i = 1; i < lines.length; i++) {
+    const host = lines[i].toLowerCase();
+    if (!hosts.has(host)) continue;
+    let claim = lines[i - 1]
+      .split(/[。!?;]/)
+      .filter(Boolean)
+      .at(-1);
+    if (!claim || claim.length > 240 || /不推荐|不建议|劝退|避雷|不值得/.test(claim)) continue;
+    if (i >= 2 && /^\([^()\n]{1,40}\)\t/.test(claim) && /^[\p{L}\d .-]{2,32}$/u.test(lines[i - 2]))
+      claim = lines[i - 2] + " " + claim;
+    const names = entities.filter((x) => x.match?.test(claim!));
+    if (names.length === 1) {
+      if (!result.has(host)) result.set(host, new Set());
+      result.get(host)!.add(names[0].name);
+    }
+  }
+  return result;
+}
 export function firstPlacements(
   brand: BrandProfile,
   prompt: string | undefined,
   probes: ProbeResult[],
   articles: GeoArticle[],
   now = Date.now(),
+  repeats?: Map<string, Map<string, Set<string>>>,
 ) {
   const question = prompt?.trim();
   const previous = new Set(
@@ -77,11 +130,8 @@ export function firstPlacements(
   let samples = 0;
   const own = buildEntityMatcher([brand.name, ...brand.aliases]);
   if (question && brand.id !== DEMO_BRAND_ID) {
-    for (const p of distinctSamples(
-      probes.filter(
-        (p) => p.brandId === brand.id && p.providerMode === "live" && p.promptText.trim() === question,
-      ),
-    )) {
+    for (const p of distinctSamples(probes.filter((p) => p.brandId === brand.id && p.providerMode === "live"))) {
+      if (p.promptText?.trim() !== question) continue;
       const platform = platformOfAnswer(p),
         age = now - Date.parse(p.createdAt);
       if (
@@ -109,6 +159,7 @@ export function firstPlacements(
         .map((e) => ({ ...e, platform }));
       for (const r of recommendations) addRival(rivals, r);
       const cards = api ? apiCards(p) : sourceCards(p.references);
+      const inline = api || !cards.length ? undefined : inlineRivals(p.answerText, brand, cards);
       for (const card of cards) {
         if (!signals.has(card.host))
           signals.set(card.host, {
@@ -122,8 +173,7 @@ export function firstPlacements(
         if (!s.platforms.includes(platform)) s.platforms.push(platform);
         s.answers.add(key);
         if (!s.references.some((c) => (c.url || c.title) === (card.url || card.title))) s.references.push(card);
-        // Only attribute a competitor when the card itself names them, or the
-        // provider URL is adjacent to the recommendation in the actual answer.
+        // Never stamp every competitor onto all sources of the same answer.
         for (const rec of recommendations) {
           const named = buildEntityMatcher([rec.name])?.test(card.title.normalize("NFKC"));
           const linked =
@@ -139,16 +189,31 @@ export function firstPlacements(
                   line.length <= 350 &&
                   recommendations.filter((other) => line.includes(other.name)).length === 1,
               );
-          if (named || linked) addRival(s.rivals, rec);
+          const basis = named
+            ? "来源标题"
+            : linked
+              ? "同句链接"
+              : inline?.get(card.host)?.has(rec.name)
+                ? "行内引用"
+                : undefined;
+          if (basis) addRival(s.rivals, { ...rec, basis });
         }
         if (p.pressSeal && !s.trial && !previous.has(card.host))
           s.trial = { seal: p.pressSeal, platform, host: card.host };
       }
     }
   }
+  // Other questions can break a tie, never add a host or authorize an order.
+  for (const [host, signal] of signals) {
+    for (const rec of signal.rivals) {
+      const qs = repeats?.get(host)?.get(rec.name);
+      if (qs?.has(question!) && qs.size > (signal.recurring?.questions ?? 1))
+        signal.recurring = { name: rec.name, questions: qs.size };
+    }
+  }
   const ranked = [...signals.values()].sort(compareSignal);
   const free = freeSites
-    .map((site) => ({ site, signal: ranked.find((s) => freeHosts[site].includes(s.host)) }))
+    .map((site) => ({ site, signal: ranked.find((s) => s.references.some((card) => matchesCreator(site, card))) }))
     .sort((a, b) => compareSignal(a.signal, b.signal));
   return { ranked, signals, free, samples, platforms, rivals, previous };
 }
@@ -163,6 +228,7 @@ export function compareSignal(a?: PressSignal, b?: PressSignal) {
     Number(!!b) - Number(!!a) ||
     (b?.platforms.length ?? 0) - (a?.platforms.length ?? 0) ||
     strongestLink(b) - strongestLink(a) ||
+    (b?.recurring?.questions ?? 0) - (a?.recurring?.questions ?? 0) ||
     (b?.answers.size ?? 0) - (a?.answers.size ?? 0) ||
     (b?.references.length ?? 0) - (a?.references.length ?? 0)
   );

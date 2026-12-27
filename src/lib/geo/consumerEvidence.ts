@@ -101,7 +101,7 @@ export function conversationId(href: string) {
   return url.search ? [...url.searchParams.values()][0] : url.pathname.split("/").at(-1)!;
 }
 
-export function consumerReceipt(p: ProbeResult) {
+export function consumerSession(p: ProbeResult) {
   const platform = consumerEntry(p);
   if (!platform || !consumerPlatforms.some(site => site.id === platform) ||
       (p.domesticPlatform && p.domesticPlatform !== platform) ||
@@ -115,5 +115,10 @@ export function consumerReceipt(p: ProbeResult) {
   } else if (!p.observationUrl && p.observationChannel === "official_app" && proof && /^sha256:[0-9a-f]{64}$/.test(proof)) {
     ref = proof;
   }
-  return ref ? JSON.stringify([platform, p.promptText.trim(), ref]) : "";
+  return ref;
+}
+
+export function consumerReceipt(p: ProbeResult) {
+  const ref = consumerSession(p);
+  return ref ? JSON.stringify([consumerEntry(p), p.promptText.trim(), ref]) : "";
 }

@@ -29,6 +29,51 @@ export const creatorSites = {
     url: "https://creator.douyin.com/creator-micro/content/upload",
     note: "按账号可用的图文入口上传素材，核对音乐、话题及商业声明后发布。",
   },
+  wechat: {
+    name: "微信公众号",
+    url: "https://mp.weixin.qq.com/",
+    note: "用已有图文发布权限的公众号。可在下方发文接口连接自己的账号并保存草稿。",
+  },
+  smzdm: {
+    name: "什么值得买",
+    url: "https://post.smzdm.com/tougao/",
+    note: "限符合社区规则的真实消费体验及评测，核对利益关系和商业内容要求。",
+  },
+  cnblogs: {
+    name: "博客园",
+    url: "https://i.cnblogs.com/posts/edit",
+    note: "使用有写作权限的博客，发布原创技术随笔，遵守审核和 AI 标注要求。",
+  },
+  juejin: {
+    name: "稀土掘金",
+    url: "https://juejin.cn/editor/drafts/new",
+    note: "从自己的账号发技术实践，核对代码、标签和引用。",
+  },
+  jianshu: {
+    name: "简书",
+    url: "https://www.jianshu.com/writer",
+    note: "选择文集和新建文章，通过自己的账号提交。",
+  },
+  cto: {
+    name: "51CTO 博客",
+    url: "https://blog.51cto.com/blogger/publish",
+    note: "发布技术实践，核对分类、署名及转载权限。",
+  },
+  bilibili: {
+    name: "哔哩哔哩专栏",
+    url: "https://member.bilibili.com/platform/upload/text/edit",
+    note: "限图文专栏，登录后核对账号权限。视频来源不作为专栏证据。",
+  },
+  netease: {
+    name: "网易号",
+    url: "https://mp.163.com/",
+    note: "在已开通的网易号中选择发文。仅匹配网易号文章，不含新闻编辑部。",
+  },
+  yidian: {
+    name: "一点号",
+    url: "https://mp.yidianzixun.com/",
+    note: "在一点号后台核对账号资质和可发分类，发文不保证推荐。",
+  },
   rednote: {
     name: "小红书",
     url: "https://creator.xiaohongshu.com/publish/publish?target=image",

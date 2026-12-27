@@ -323,3 +323,20 @@ test("千问折叠参考资料保留标题与主机，智谱只认来源标记�
  await page.goto(site("glm").home);
  assert.deepEqual(await referenceCards(page,"glm",".assistant-message-item"),[{host:"m.toutiao.com",title:"头条",url:"https://m.toutiao.com/article/323"}]);
 });
+
+test("七家回答只采本轮显式关联的参考面板，排除旁栏、隐藏来源和外链参数",async t=>{
+  const {referenceCards}=require("../../scripts/consumer/references.ts");
+  const {page,serve}=await offline(t);
+  const selectors={
+    doubao:"[class=markdown-body]",glm:".assistant-message-item",hunyuan:".agent-chat__bubble--ai",
+    qwen:".answer-common-card",ernie:".conversation-flow-answer-container",kimi:".segment-assistant",deepseek:".ds-markdown"
+  };
+  for(const [id,root] of Object.entries(selectors)){
+    const toggle='<button aria-expanded="false" aria-controls="sources" type="button" onclick="this.setAttribute(\'aria-expanded\',\'true\'); document.getElementById(\'sources\').hidden=false">参考来源 (2)</button>';
+    const other='<aside><a href="https://other.example/post">热榜</a></aside>';
+    const sources='<div id="sources" hidden><a href="https://post.smzdm.com/p/221?tracking=1">家电选购</a><a hidden href="https://hidden.example/post">不可见</a></div>';
+    serve(replies[id].replace(answer,answer+toggle)+other+sources);
+    await page.goto(site(id).home);
+    assert.deepEqual(await referenceCards(page,id,root),[{host:"post.smzdm.com",title:"家电选购",url:"https://post.smzdm.com/p/221"}],id);
+  }
+});

@@ -46,11 +46,13 @@ async function evidence(row: Listing) {
   const raw = await publicText(row.sample).catch(() => "");
   row.readable = !!articlePage(raw);
 }
-async function listing(browser: Browser, site: Portal) {
+async function listing(browser: Browser, site: Portal, pageNumber = 1) {
   const def = pressSites[site];
   const page = await browser.newPage({ locale: "zh-CN", acceptDownloads: false });
   try {
-    const res = await page.goto(def.catalog, { waitUntil: "domcontentloaded", timeout: 24000 });
+    const url = new URL(def.catalog);
+    if (pageNumber > 1) url.searchParams.set("page", String(pageNumber));
+    const res = await page.goto(url.href, { waitUntil: "domcontentloaded", timeout: 24000 });
     if (!res?.ok() || new URL(page.url()).origin !== new URL(def.catalog).origin) throw Error("目录不可用");
     const selector = site === "kol" ? ".list-item" : site === "jumei" ? ".media-price-row" : "tr";
     await page
@@ -122,13 +124,19 @@ async function main() {
           const dest = new URL(page.url()),
             txt = await page.locator("body").innerText({ timeout: 3000 });
           const login = /登\s*录|请扫码|输入密码|注册账号/.test(txt);
+          const editor = id === "jianshu" && txt.includes("新建文章") && txt.includes("新建文集");
           const ok =
             response?.ok() &&
             dest.protocol === "https:" &&
             dest.hostname.split(".").slice(-2).join(".") ===
               new URL(target.url).hostname.split(".").slice(-2).join(".") &&
-            login;
-          console.log(id, response?.status(), dest.origin + dest.pathname, login ? "登录入口可见" : "需检查");
+            (login || editor);
+          console.log(
+            id,
+            response?.status(),
+            dest.origin + dest.pathname,
+            editor ? "编辑入口可见" : login ? "登录入口可见" : "需检查",
+          );
           if (!ok) failed = true;
         } catch {
           console.log(id, "无法验证");
@@ -149,6 +157,15 @@ async function main() {
         const site = sites.shift()!;
         try {
           const rows = await listing(browser, site);
+          // Only follow the numbered public catalogue; never query an account API.
+          if (site === "matrix") {
+            for (let page = 2; page <= 8; page++) {
+              const more = await listing(browser, site, page);
+              const fresh = more.filter((r) => !rows.some((x) => x.name === r.name));
+              if (!fresh.length) break;
+              rows.push(...fresh);
+            }
+          }
           console.log(site, "公开条目", rows.length);
           all.push(...rows);
         } catch (e) {
