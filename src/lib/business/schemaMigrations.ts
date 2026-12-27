@@ -293,6 +293,32 @@ export const MIGRATIONS: Migration[] = [
       sql.exec("DROP TABLE guest_answers; DROP TABLE guest_attempts; DROP TABLE guest_stations; DROP TABLE guest_plans;");
     },
   },
+  {
+    version: 8,
+    name: "publisher_accounts_and_orders",
+    up(sql) {
+      sql.exec(`
+        CREATE TABLE publisher_accounts (
+          owner TEXT NOT NULL, brand TEXT NOT NULL, provider TEXT NOT NULL, site TEXT NOT NULL, secret TEXT NOT NULL,
+          generation TEXT NOT NULL, PRIMARY KEY(owner,brand,provider)
+        );
+        CREATE TABLE publisher_quotes (
+          ticket TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, expires INTEGER NOT NULL
+        );
+        CREATE TABLE publisher_orders (
+          id TEXT PRIMARY KEY, owner TEXT NOT NULL, brand TEXT NOT NULL, created INTEGER NOT NULL,
+          receipt TEXT NOT NULL, reservation TEXT UNIQUE, next_poll INTEGER
+        );
+        CREATE INDEX publisher_due ON publisher_orders(next_poll) WHERE next_poll IS NOT NULL;
+        CREATE INDEX publisher_history ON publisher_orders(owner, brand, created DESC);
+      `);
+    },
+    down(sql) {
+      if (sql.prepare("SELECT 1 FROM publisher_accounts UNION ALL SELECT 1 FROM publisher_orders LIMIT 1").get())
+        throw new Error("存在发文账号或订单，请从升级前备份恢复。");
+      sql.exec("DROP TABLE publisher_quotes; DROP TABLE publisher_orders; DROP TABLE publisher_accounts;");
+    },
+  },
 ];
 
 export function applyMigrations(sql: DatabaseSync) {

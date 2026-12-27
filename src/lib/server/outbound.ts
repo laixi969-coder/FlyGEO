@@ -1,4 +1,6 @@
-import { lookup } from "node:dns/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { lookup, Resolver } from "node:dns/promises";
 import type { LookupAddress } from "node:dns";
 import { isIP, type LookupFunction } from "node:net";
 import ipaddr from "ipaddr.js";
@@ -50,6 +52,22 @@ export function publicLookup(resolve: (host: string) => Promise<LookupAddress[]>
 }
 
 const publicAgent = new Agent({ connect: { lookup: publicLookup() } });
+// macOS network extensions sometimes give every host a synthetic benchmark IP.
+// Only that case may use the active adapter's scoped DNS. publicLookup still
+// validates every answer and pins the socket. Never connect to the synthetic IP.
+async function publisherAddresses(host: string) {
+  const records = await lookup(host, { all: true, verbatim: true });
+  if (process.platform !== "darwin" || !records.length ||
+      !records.every(r => /^198\.1[89]\./.test(r.address))) return records;
+  const { stdout } = await promisify(execFile)("/usr/sbin/scutil", ["--dns"], { timeout: 1500 });
+  const network = stdout.split(/resolver #\d+/).find(section => /\(en\d+\)/.test(section));
+  const servers = Array.from(network?.matchAll(/nameserver\[\d+\]\s*:\s*([\d.]+)/g) ?? [], m => m[1]);
+  if (!servers.length) return records;
+  const resolver = new Resolver({ timeout: 2500, tries: 1 });
+  resolver.setServers(servers);
+  return (await resolver.resolve4(host)).map(address => ({ address, family: 4 }));
+}
+const publishingAgent = new Agent({ connect: { lookup: publicLookup(publisherAddresses) } });
 const ollamaAgent = new Agent();
 function ollamaBase() { return httpUrl(process.env.OLLAMA_BASE_URL?.trim() || defaultOllamaUrl); }
 
@@ -81,6 +99,7 @@ type Options = {
   signal: AbortSignal;
   redirect?: "error" | "manual";
   ollama?: boolean;
+  publishing?: boolean;
   auditPage?: boolean;
 };
 
@@ -101,7 +120,7 @@ export async function outboundFetch(input: string | URL, options: Options): Prom
   let response;
   try {
     response = await transport(url, { method, headers: Object.fromEntries(headers), body, signal,
-      redirect: options.redirect || "error", dispatcher: localModel ? ollamaAgent : publicAgent });
+      redirect: options.redirect || "error", dispatcher: localModel ? ollamaAgent : options.publishing ? publishingAgent : publicAgent });
   } catch (error) {
     if (error instanceof Error && error.cause instanceof DestinationError) throw error.cause;
     throw error;

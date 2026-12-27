@@ -1,6 +1,6 @@
 import { factTopics } from "@/types/geo";
 import { agentKnowledge, currentFacts } from "./editorialFacts";
-import type { BrandProfile, ConsumerPlatformId, GeoArticle, MonitorPrompt, ProbeResult } from "@/types/geo";
+import type { BrandProfile, ConsumerPlatformId, GeoArticle, MediaOrder, MonitorPrompt, ProbeResult } from "@/types/geo";
 import { answerRisk, analyzeProbeAnswer, effectiveProbe, toolEvidence } from "./analyzeAnswer";
 import { beijingDay } from "./clientReport";
 import { consumerEntry, consumerPlatforms } from "./consumerEvidence";
@@ -27,6 +27,7 @@ export type ReviewInput = {
   prompts: MonitorPrompt[];
   probes: ProbeResult[];
   articles: GeoArticle[];
+  mediaOrders?: MediaOrder[];
   company?: string;
   plan?: GuestStatus["plan"];
 };
@@ -141,7 +142,14 @@ export function enterpriseReview(input: ReviewInput, scope: ReviewScope) {
       entries: Set<string>;
     }
   >();
-  for (const a of articles) {
+  const receipts = (input.mediaOrders ?? []).flatMap(order =>
+    order.brandId === brand.id && (order.status === "published" || order.status === "cited") && order.providerReceipt
+      ? order.providerReceipt.links.map(publishedUrl => ({
+          brandId: order.brandId, title: order.articleTitle, providerMode: "live",
+          publishedUrl, linkRecordedAt: order.providerReceipt!.recordedAt,
+        }))
+      : []);
+  for (const a of [...articles, ...receipts]) {
     const key = a.brandId === brand.id && a.providerMode === "live" && a.publishedUrl && pageKey(a.publishedUrl);
     const time = Date.parse(a.linkRecordedAt || "");
     if (

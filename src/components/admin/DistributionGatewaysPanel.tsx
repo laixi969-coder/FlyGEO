@@ -96,17 +96,13 @@ export function DistributionGatewaysPanel({
       apiSecret: "",
       authHeaderName: "X-API-Key",
       defaultChannelTypes: [...meta.defaultChannelTypes],
-      publishStatus: newPreset === "wordpress" || newPreset === "ghost" ? "publish" : undefined,
+      publishStatus: newPreset === "wordpress" || newPreset === "ghost" ? "draft" : undefined,
       note: meta.docHint,
     });
     setExpandedIds((prev) => ({ ...prev, [created.id]: true }));
     setNewName("");
     appendAdminAuditLog("新增 API 网关", `${resolvedName}（${meta.shortLabel}）`);
-    onNotice?.(
-      meta.defaultEndpointUrl
-        ? `已新增网关「${resolvedName}」（已预填默认提交地址），填入密钥并开启启用即可`
-        : `已新增网关「${resolvedName}」，填写 URL/密钥并开启启用开关即可生效`
-    );
+    onNotice?.(`已新增网关「${resolvedName}」，请核验渠道协议并配置地址与权限`);
   };
 
   const handleTestGateway = async (gw: DistributionGateway) => {
@@ -168,7 +164,7 @@ export function DistributionGatewaysPanel({
               </h2>
             </div>
             <p className="mt-1 text-xs leading-5 text-[var(--ink-3)]">
-              部署完成后无需改代码，直接在此填写各平台 API / Webhook 密钥并开启即可生效。国内 6 大发稿平台（<strong>媒介盒子、软文街、媒介集市、178软文网、聚媒、媒体管家</strong>）均已单独罗列，支持分别填写接口与参考均价，后续可根据实际报价随时设为默认或择一启用；同时支持海外 PR 联发、自有 WordPress / Ghost 及飞书 / 企微 / 钉钉履约派单。
+              媒体矩阵、WordPress 和 Ghost 可在「媒体发稿」按品牌接入。这里的国内及海外 PR 模板需自行核验地址、鉴权和回执格式。仅开启开关无法确认媒体可接稿。
             </p>
           </div>
 
@@ -303,9 +299,9 @@ export function DistributionGatewaysPanel({
                       }`}
                     >
                       {isLive
-                        ? "已启用 · 就绪"
+                        ? "已启用"
                         : hasUrl && !gw.apiKey?.trim() && !isWebhookPreset
-                          ? "地址已预填 · 待填密钥"
+                          ? "待填密钥"
                           : hasUrl
                             ? "已停用"
                             : "待填接口地址"}

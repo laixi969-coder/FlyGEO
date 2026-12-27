@@ -1,5 +1,8 @@
 "use client";
 
+import { readPublications } from "@/lib/geo/publisherClient";
+import { DEMO_BRAND_ID } from "@/lib/geo/measurements";
+import { storageStatus,subscribeStorage } from "@/store/workspaceStorage";
 import { productFetch } from "@/lib/business/client";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
@@ -162,6 +165,12 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const preview = document.documentElement.dataset.view === "preview";
+  const storage = React.useSyncExternalStore(subscribeStorage, storageStatus, () => "loading");
+  useEffect(() => {
+    if (preview || storage !== "ready" || !activeBrandId || activeBrandId === DEMO_BRAND_ID ||
+        (pathname !== "/effect" && pathname !== "/content")) return;
+    void readPublications(activeBrandId).catch(() => { /* Keep offline reports usable. */ });
+  }, [preview, storage, pathname, activeBrandId]);
   useEffect(() => preview ? undefined : watchClientReports(), [preview]);
   useEffect(() => {
     if (pathname === "/account" || !document.documentElement.dataset.customer) return;

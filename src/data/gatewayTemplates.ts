@@ -27,7 +27,7 @@ export interface GatewayPresetMeta {
 }
 
 export const GATEWAY_PRESETS: GatewayPresetMeta[] = [
-  // --- 一、国内发稿平台 API（6 家独立预填提交地址，只需填密钥启用，便于比价择优）---
+  // --- 一、国内发稿平台 API（自定义转接模板，需另行验证）---
   {
     preset: "cn_meijiehezi",
     label: "媒介盒子（媒体盒子）发稿 API",
@@ -36,17 +36,15 @@ export const GATEWAY_PRESETS: GatewayPresetMeta[] = [
     defaultScope: "media",
     defaultAuthMode: "bearer",
     defaultChannelTypes: ["新闻媒体", "自媒体"],
-    defaultEndpointUrl: "https://api.meijiehezi.com/v1/order/submit",
-    officialPortalUrl: "https://www.meijiehezi.com/",
-    endpointLabel: "媒介盒子发稿提交 API 地址（POST，已预填可按商务文档微调）",
-    endpointPlaceholder: "https://api.meijiehezi.com/v1/order/submit",
+    defaultEndpointUrl: "",
+    endpointLabel: "媒介盒子发稿提交 API 地址（POST，需自行核验）",
+    endpointPlaceholder: "填写已核验的转接地址",
     apiKeyLabel: "媒介盒子 AppKey / Token",
     apiKeyPlaceholder: "填入媒介盒子开放接口分配的 AppKey 或 Bearer Token",
     apiSecretLabel: "AppSecret（签名鉴权时填写，可选）",
     apiSecretPlaceholder: "用于 HMAC-SHA256 签名校验（可选）",
-    description:
-      "独立对接媒介盒子（meijiehezi.com）一手媒体与自媒体发稿资源，已预填提交网关地址，填入密钥并启用即可",
-    docHint: "若媒介盒子商务分配了专属租户域名或路径，可直接在此框修改覆盖",
+    description: "自定义发稿模板，未验证供应商原生接口。需按签约协议适配请求、鉴权与回执。",
+    docHint: "待核验模板。请使用兼容 FlyGEO 请求格式的转接服务，验证后再启用。",
   },
   {
     preset: "cn_ruanwenjie",
@@ -56,17 +54,15 @@ export const GATEWAY_PRESETS: GatewayPresetMeta[] = [
     defaultScope: "media",
     defaultAuthMode: "bearer",
     defaultChannelTypes: ["新闻媒体", "自媒体"],
-    defaultEndpointUrl: "https://api.kol.cn/v1/order/submit",
-    officialPortalUrl: "https://www.kol.cn/",
-    endpointLabel: "软文街发稿提交 API 地址（POST，已预填可按商务文档微调）",
-    endpointPlaceholder: "https://api.kol.cn/v1/order/submit",
+    defaultEndpointUrl: "",
+    endpointLabel: "软文街发稿提交 API 地址（POST，需自行核验）",
+    endpointPlaceholder: "填写已核验的转接地址",
     apiKeyLabel: "软文街 AppKey / Token",
     apiKeyPlaceholder: "填入软文街（kol.cn）分配的 API Key 或 Token",
     apiSecretLabel: "AppSecret（可选）",
     apiSecretPlaceholder: "用于接口签名校验（可选）",
-    description:
-      "独立对接软文街（kol.cn）新闻媒体与 GEO 信源发布资源，已预填提交地址，填密钥即可比价切换",
-    docHint: "在 kol.cn 开通企业/代理 API 后填入密钥，如有专属回调路径可直接修改",
+    description: "自定义发稿模板，未验证供应商原生接口。需按签约协议适配请求、鉴权与回执。",
+    docHint: "待核验模板。请使用兼容 FlyGEO 请求格式的转接服务，验证后再启用。",
   },
   {
     preset: "cn_meijiejishi",
@@ -76,17 +72,15 @@ export const GATEWAY_PRESETS: GatewayPresetMeta[] = [
     defaultScope: "media",
     defaultAuthMode: "bearer",
     defaultChannelTypes: ["新闻媒体", "自媒体"],
-    defaultEndpointUrl: "https://api.meijiejishi.com/v1/order/submit",
-    officialPortalUrl: "https://www.meijiejishi.com/",
-    endpointLabel: "媒介集市发稿提交 API 地址（POST，已预填可按商务文档微调）",
-    endpointPlaceholder: "https://api.meijiejishi.com/v1/order/submit",
+    defaultEndpointUrl: "",
+    endpointLabel: "媒介集市发稿提交 API 地址（POST，需自行核验）",
+    endpointPlaceholder: "填写已核验的转接地址",
     apiKeyLabel: "媒介集市 AppKey / Token",
     apiKeyPlaceholder: "填入媒介集市分配的 API Key 或 Bearer Token",
     apiSecretLabel: "AppSecret（可选）",
     apiSecretPlaceholder: "用于签名校验（可选）",
-    description:
-      "独立对接媒介集市（meijiejishi.com）直采新闻源与行业垂直媒体发稿通道，支持记录参考均价便于比价",
-    docHint: "开通媒介集市 API 后填入密钥即可单独启用或设为默认",
+    description: "自定义发稿模板，未验证供应商原生接口。需按签约协议适配请求、鉴权与回执。",
+    docHint: "待核验模板。请使用兼容 FlyGEO 请求格式的转接服务，验证后再启用。",
   },
   {
     preset: "cn_178rw",
@@ -96,17 +90,15 @@ export const GATEWAY_PRESETS: GatewayPresetMeta[] = [
     defaultScope: "media",
     defaultAuthMode: "bearer",
     defaultChannelTypes: ["新闻媒体", "自媒体"],
-    defaultEndpointUrl: "https://api.178rw.com/v1/order/submit",
-    officialPortalUrl: "https://www.178rw.com/",
-    endpointLabel: "178软文网发稿提交 API 地址（POST，已预填可按商务文档微调）",
-    endpointPlaceholder: "https://api.178rw.com/v1/order/submit",
+    defaultEndpointUrl: "",
+    endpointLabel: "178软文网发稿提交 API 地址（POST，需自行核验）",
+    endpointPlaceholder: "填写已核验的转接地址",
     apiKeyLabel: "178软文网 AppKey / Token",
     apiKeyPlaceholder: "填入 178软文网分配的 API Key 或 Token",
     apiSecretLabel: "AppSecret（可选）",
     apiSecretPlaceholder: "用于签名校验（可选）",
-    description:
-      "独立对接 178软文网（178rw.com）高性价比长尾自媒体与门户发稿通道，适合低成本铺量比价",
-    docHint: "前往 178rw.com 企业级 API 专区获取密钥后填入即可启用",
+    description: "自定义发稿模板，未验证供应商原生接口。需按签约协议适配请求、鉴权与回执。",
+    docHint: "待核验模板。请使用兼容 FlyGEO 请求格式的转接服务，验证后再启用。",
   },
   {
     preset: "cn_jumei",
@@ -116,17 +108,15 @@ export const GATEWAY_PRESETS: GatewayPresetMeta[] = [
     defaultScope: "media",
     defaultAuthMode: "bearer",
     defaultChannelTypes: ["新闻媒体", "自媒体"],
-    defaultEndpointUrl: "https://api.jumeinet.com/v1/order/submit",
-    officialPortalUrl: "https://www.jumeinet.com/",
-    endpointLabel: "聚媒网发稿提交 API 地址（POST，已预填可按商务文档微调）",
-    endpointPlaceholder: "https://api.jumeinet.com/v1/order/submit",
+    defaultEndpointUrl: "",
+    endpointLabel: "聚媒网发稿提交 API 地址（POST，需自行核验）",
+    endpointPlaceholder: "填写已核验的转接地址",
     apiKeyLabel: "聚媒 AppKey / Token",
     apiKeyPlaceholder: "填入聚媒网（jumeinet.com）分配的 API Key 或 Token",
     apiSecretLabel: "AppSecret（可选）",
     apiSecretPlaceholder: "用于签名校验（可选）",
-    description:
-      "独立对接聚媒网（jumeinet.com）新闻源与自媒体分发通道，已预填接口地址，可按价格择一使用",
-    docHint: "开通聚媒 API 后填入鉴权密钥即可切换启用",
+    description: "自定义发稿模板，未验证供应商原生接口。需按签约协议适配请求、鉴权与回执。",
+    docHint: "待核验模板。请使用兼容 FlyGEO 请求格式的转接服务，验证后再启用。",
   },
   {
     preset: "cn_meitiguanjia",
@@ -136,17 +126,15 @@ export const GATEWAY_PRESETS: GatewayPresetMeta[] = [
     defaultScope: "media",
     defaultAuthMode: "bearer",
     defaultChannelTypes: ["新闻媒体", "自媒体"],
-    defaultEndpointUrl: "https://api.prfabu.com/v1/order/submit",
-    officialPortalUrl: "https://www.prfabu.com/",
-    endpointLabel: "媒体管家发稿提交 API 地址（POST，已预填可按商务文档微调）",
-    endpointPlaceholder: "https://api.prfabu.com/v1/order/submit",
+    defaultEndpointUrl: "",
+    endpointLabel: "媒体管家发稿提交 API 地址（POST，需自行核验）",
+    endpointPlaceholder: "填写已核验的转接地址",
     apiKeyLabel: "媒体管家 AppKey / Token",
     apiKeyPlaceholder: "填入媒体管家（prfabu.com）分配的 API Key 或 Token",
     apiSecretLabel: "AppSecret（可选）",
     apiSecretPlaceholder: "用于签名校验（可选）",
-    description:
-      "独立对接媒体管家（prfabu.com）新闻媒体与全案媒介分发接口，支持单独测连通、记均价与设为默认通道",
-    docHint: "开通媒体管家 API / OEM 接口后填入密钥，如有专属域名可直接覆盖",
+    description: "自定义发稿模板，未验证供应商原生接口。需按签约协议适配请求、鉴权与回执。",
+    docHint: "待核验模板。请使用兼容 FlyGEO 请求格式的转接服务，验证后再启用。",
   },
   {
     preset: "cn_pr_api",
@@ -177,17 +165,15 @@ export const GATEWAY_PRESETS: GatewayPresetMeta[] = [
     defaultScope: "media",
     defaultAuthMode: "bearer",
     defaultChannelTypes: ["海外媒体"],
-    defaultEndpointUrl: "https://api.accessnewswire.com/v1/releases",
-    officialPortalUrl: "https://www.accessnewswire.com/",
-    endpointLabel: "海外 PR 提交接口（POST，已预填可按商务文档微调）",
-    endpointPlaceholder: "https://api.accessnewswire.com/v1/releases",
+    defaultEndpointUrl: "",
+    endpointLabel: "海外 PR 提交接口（POST，需自行核验）",
+    endpointPlaceholder: "填写已核验的转接地址",
     apiKeyLabel: "API Key / Bearer Token",
     apiKeyPlaceholder: "填入海外 PR 平台的 API Key",
     apiSecretLabel: "Secret Key（可选）",
     apiSecretPlaceholder: "部分海外 PR 网关需要 Secret",
-    description:
-      "面向出海品牌，自动分发英文/多语种新闻稿至 Yahoo / AP / Google News 等海外站点，覆盖 ChatGPT 与 Perplexity",
-    docHint: "默认预填 Access Newswire 接口地址，亦可修改为 EIN / ABNewswire 或出海代理商网关",
+    description: "自定义发稿模板，未验证供应商原生接口。需按签约协议适配请求、鉴权与回执。",
+    docHint: "待核验模板。请使用兼容 FlyGEO 请求格式的转接服务，验证后再启用。",
   },
 
   // --- 三、自有站点直发 ---
@@ -199,9 +185,9 @@ export const GATEWAY_PRESETS: GatewayPresetMeta[] = [
     defaultScope: "media",
     defaultAuthMode: "basic",
     defaultChannelTypes: ["自媒体", "新闻媒体"],
-    defaultEndpointUrl: "https://your-site.com/wp-json/wp/v2/posts",
+    defaultEndpointUrl: "",
     officialPortalUrl: "https://developer.wordpress.org/rest-api/reference/posts/",
-    endpointLabel: "WordPress REST 发稿端点（把 your-site.com 换为你的官网域名即可）",
+    endpointLabel: "WordPress REST 发稿端点（完整文章接口地址）",
     endpointPlaceholder: "https://blog.yourbrand.com/wp-json/wp/v2/posts",
     apiKeyLabel: "WordPress 用户名",
     apiKeyPlaceholder: "例：geo_editor",
@@ -209,7 +195,7 @@ export const GATEWAY_PRESETS: GatewayPresetMeta[] = [
     apiSecretPlaceholder: "在 WP 后台「用户 → 个人资料」生成的 24 位应用密码",
     description:
       "零媒介费直发品牌官网博客/行业独立站，自动回填真实文章链接并同步进入效果复测",
-    docHint: "只需把域名替换为你的 WordPress 站点地址（保留 /wp-json/wp/v2/posts 即可）",
+    docHint: "请填写站点文章接口地址，路径通常以 /wp-json/wp/v2/posts 结尾",
   },
   {
     preset: "ghost",
@@ -219,7 +205,7 @@ export const GATEWAY_PRESETS: GatewayPresetMeta[] = [
     defaultScope: "media",
     defaultAuthMode: "bearer",
     defaultChannelTypes: ["海外媒体", "自媒体"],
-    defaultEndpointUrl: "https://your-ghost-site.com/ghost/api/admin/posts/?source=html",
+    defaultEndpointUrl: "",
     officialPortalUrl: "https://ghost.org/docs/admin-api/",
     endpointLabel: "Ghost Admin API 发稿端点（把 your-ghost-site.com 换为你的站点域名）",
     endpointPlaceholder: "https://insights.yourbrand.com/ghost/api/admin/posts/?source=html",
@@ -227,7 +213,7 @@ export const GATEWAY_PRESETS: GatewayPresetMeta[] = [
     apiKeyPlaceholder: "64位ID:64位Hex密钥（在 Ghost Integrations 获取）",
     description:
       "原生签发 Ghost HS256 JWT 直发文章，自动返回正式出稿链接，适合出海独立站与技术博客",
-    docHint: "直接粘贴 Ghost 后台 Custom Integration 生成的 Admin API Key（含冒号）即可",
+    docHint: "填写自有站点地址与 Ghost 自定义集成的 Admin API Key",
   },
 
   // --- 四、履约派单 / 达人 Webhook ---
@@ -316,7 +302,7 @@ export function getGatewayPresetMeta(preset: GatewayPresetType): GatewayPresetMe
 
 /**
  * 6 individually listed domestic PR platforms + global PR + WordPress + Feishu fulfillment.
- * Submission API URLs are pre-filled so admins only need to paste keys and enable.
+ * A provider name is not evidence of a working endpoint or a verified payload contract.
  */
 export const DEFAULT_DISTRIBUTION_GATEWAYS: DistributionGateway[] = [
   {
@@ -326,12 +312,12 @@ export const DEFAULT_DISTRIBUTION_GATEWAYS: DistributionGateway[] = [
     scope: "media",
     enabled: false,
     isDefault: true,
-    endpointUrl: "https://api.meijiehezi.com/v1/order/submit",
+    endpointUrl: "",
     authMode: "bearer",
     apiKey: "",
     apiSecret: "",
     defaultChannelTypes: ["新闻媒体", "自媒体"],
-    note: "meijiehezi.com · 已预填默认发稿提交地址，填入 AppKey/Token 并启用即可（如有专属域名可直接修改）",
+    note: "待核验模板。请使用兼容 FlyGEO 请求格式的转接服务，验证后再启用。",
     createdAt: "2026-11-01T00:00:00.000Z",
   },
   {
@@ -341,12 +327,12 @@ export const DEFAULT_DISTRIBUTION_GATEWAYS: DistributionGateway[] = [
     scope: "media",
     enabled: false,
     isDefault: false,
-    endpointUrl: "https://api.kol.cn/v1/order/submit",
+    endpointUrl: "",
     authMode: "bearer",
     apiKey: "",
     apiSecret: "",
     defaultChannelTypes: ["新闻媒体", "自媒体"],
-    note: "kol.cn · 已预填默认发稿提交地址，填入密钥即可与其它发稿平台比价切换",
+    note: "待核验模板。请使用兼容 FlyGEO 请求格式的转接服务，验证后再启用。",
     createdAt: "2026-11-01T00:00:01.000Z",
   },
   {
@@ -356,12 +342,12 @@ export const DEFAULT_DISTRIBUTION_GATEWAYS: DistributionGateway[] = [
     scope: "media",
     enabled: false,
     isDefault: false,
-    endpointUrl: "https://api.meijiejishi.com/v1/order/submit",
+    endpointUrl: "",
     authMode: "bearer",
     apiKey: "",
     apiSecret: "",
     defaultChannelTypes: ["新闻媒体", "自媒体"],
-    note: "meijiejishi.com · 已预填默认发稿提交地址，填入密钥即可进行价格对比与切换",
+    note: "待核验模板。请使用兼容 FlyGEO 请求格式的转接服务，验证后再启用。",
     createdAt: "2026-11-01T00:00:02.000Z",
   },
   {
@@ -371,12 +357,12 @@ export const DEFAULT_DISTRIBUTION_GATEWAYS: DistributionGateway[] = [
     scope: "media",
     enabled: false,
     isDefault: false,
-    endpointUrl: "https://api.178rw.com/v1/order/submit",
+    endpointUrl: "",
     authMode: "bearer",
     apiKey: "",
     apiSecret: "",
     defaultChannelTypes: ["新闻媒体", "自媒体"],
-    note: "178rw.com · 已预填默认发稿提交地址，长尾自媒体与门户发稿性价比高",
+    note: "待核验模板。请使用兼容 FlyGEO 请求格式的转接服务，验证后再启用。",
     createdAt: "2026-11-01T00:00:03.000Z",
   },
   {
@@ -386,12 +372,12 @@ export const DEFAULT_DISTRIBUTION_GATEWAYS: DistributionGateway[] = [
     scope: "media",
     enabled: false,
     isDefault: false,
-    endpointUrl: "https://api.jumeinet.com/v1/order/submit",
+    endpointUrl: "",
     authMode: "bearer",
     apiKey: "",
     apiSecret: "",
     defaultChannelTypes: ["新闻媒体", "自媒体"],
-    note: "jumeinet.com · 已预填默认发稿提交地址，填入密钥即可随时切换启用",
+    note: "待核验模板。请使用兼容 FlyGEO 请求格式的转接服务，验证后再启用。",
     createdAt: "2026-11-01T00:00:04.000Z",
   },
   {
@@ -401,12 +387,12 @@ export const DEFAULT_DISTRIBUTION_GATEWAYS: DistributionGateway[] = [
     scope: "media",
     enabled: false,
     isDefault: false,
-    endpointUrl: "https://api.prfabu.com/v1/order/submit",
+    endpointUrl: "",
     authMode: "bearer",
     apiKey: "",
     apiSecret: "",
     defaultChannelTypes: ["新闻媒体", "自媒体"],
-    note: "prfabu.com · 已预填默认发稿提交地址，填入密钥即可比价选定",
+    note: "待核验模板。请使用兼容 FlyGEO 请求格式的转接服务，验证后再启用。",
     createdAt: "2026-11-01T00:00:05.000Z",
   },
   {
@@ -416,12 +402,12 @@ export const DEFAULT_DISTRIBUTION_GATEWAYS: DistributionGateway[] = [
     scope: "media",
     enabled: false,
     isDefault: false,
-    endpointUrl: "https://api.accessnewswire.com/v1/releases",
+    endpointUrl: "",
     authMode: "bearer",
     apiKey: "",
     apiSecret: "",
     defaultChannelTypes: ["海外媒体"],
-    note: "已预填 Access Newswire 默认接口地址（也可替换为 EIN / ABNewswire 代理接口），自动匹配「海外媒体」",
+    note: "待核验模板。请使用兼容 FlyGEO 请求格式的转接服务，验证后再启用。",
     createdAt: "2026-11-01T00:00:06.000Z",
   },
   {
@@ -431,13 +417,13 @@ export const DEFAULT_DISTRIBUTION_GATEWAYS: DistributionGateway[] = [
     scope: "media",
     enabled: false,
     isDefault: false,
-    endpointUrl: "https://your-site.com/wp-json/wp/v2/posts",
+    endpointUrl: "",
     authMode: "basic",
     apiKey: "",
     apiSecret: "",
     defaultChannelTypes: ["自媒体"],
-    publishStatus: "publish",
-    note: "将 your-site.com 换为你的官网域名，填入 WordPress 用户名 + 应用程序密码并启用即可直发回填 URL",
+    publishStatus: "draft",
+    note: "填写官网发文地址，填入 WordPress 用户名 + 应用程序密码并启用即可直发回填 URL",
     createdAt: "2026-11-01T00:00:07.000Z",
   },
   {
@@ -460,6 +446,14 @@ export const DEFAULT_DISTRIBUTION_GATEWAYS: DistributionGateway[] = [
 /**
  * Helper to select active gateways for media publishing or creator inquiry dispatch.
  */
+// Retire only the untouched, disabled examples that shipped in older workspaces.
+export function clearUnusedPreset(g: DistributionGateway) {
+  if (g.enabled || g.serverManaged || g.apiKey || g.apiSecret || g.extraHeadersJson || g.lastTestedAt) return g;
+  const preset = DEFAULT_DISTRIBUTION_GATEWAYS.find(d=>d.id===g.id && d.preset===g.preset);
+  if (!preset || !/^https:\/\/(?:api\.(?:meijiehezi\.com|kol\.cn|meijiejishi\.com|178rw\.com|jumeinet\.com|prfabu\.com)\/v1\/order\/submit|api\.accessnewswire\.com\/v1\/releases|your-site\.com\/wp-json\/wp\/v2\/posts)$/.test(g.endpointUrl)) return g;
+  return {...g, endpointUrl:"",note:preset.note,publishStatus:preset.publishStatus};
+}
+
 export function getActiveMediaGateways(gateways: DistributionGateway[]): DistributionGateway[] {
   return gateways.filter(
     (g) => g.enabled && (g.serverManaged || Boolean(g.endpointUrl?.trim())) && (g.scope === "media" || g.scope === "both")

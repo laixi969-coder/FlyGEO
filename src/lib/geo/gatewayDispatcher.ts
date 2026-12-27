@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import { safeLink } from "./sourceLinks";
 import { outboundFetch, publicUrl } from "@/lib/server/outbound";
 import type { DistributionGateway } from "@/types/geo";
 
@@ -39,6 +38,18 @@ function base64Url(input: Buffer | string): string {
   return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
+export function publicationLink(input: unknown) {
+  if (typeof input !== "string" || input.length > 4096) return;
+  try {
+    const u = publicUrl(input);
+    if (/(^|\.)example\.(com|org|net)$|\.invalid$|\.test$/i.test(u.hostname) ||
+      /\/(meitijuzhen-test|wp-admin|wp-login\.php|login|preview)(?:\/|$)/i.test(u.pathname) ||
+      /[?&](preview|preview_id|preview_nonce|access_token|token|api_key)=/i.test(u.search) ||
+      (u.pathname === "/" && !u.search)) return;
+    return u.href;
+  } catch { return; }
+}
+
 function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
@@ -46,7 +57,7 @@ function escapeHtml(text: string): string {
     .replace(/>/g, "&gt;");
 }
 
-function markdownToSimpleHtml(md: string): string {
+export function markdownToSimpleHtml(md: string): string {
   const lines = (md || "").split(/\r?\n/);
   const blocks: string[] = [];
   for (const raw of lines) {
@@ -101,7 +112,7 @@ function buildGhostJwt(adminKey: string): string {
   return `${header}.${payload}.${sig}`;
 }
 
-function extractPublishedMeta(rawText: string): { publishedUrl: string; externalOrderId: string } {
+function extractPublishedMeta(rawText: string) {
   try {
     const json = JSON.parse(rawText) as Record<string, unknown>;
     const data =
@@ -128,9 +139,13 @@ function extractPublishedMeta(rawText: string): { publishedUrl: string; external
         data.taskId ||
         ""
     ).trim();
-    return { publishedUrl: safeLink(publishedUrl)?.href || "", externalOrderId };
+    const failed = [json, data].some(r => r.ok === false || r.success === false ||
+      /^(failed|error|rejected|refunded|withdrawn|cancelled)$/i.test(String(r.status)));
+    const incomplete = [json, data].some(r => r.is_test || r.isTest || r.test_note ||
+      /^(draft|test|scheduled|pending|submitted|ordered|processing|private|future)$/i.test(String(r.status)));
+    return { publishedUrl: failed || incomplete ? "" : publicationLink(publishedUrl) || "", externalOrderId, failed };
   } catch {
-    return { publishedUrl: "", externalOrderId: "" };
+    return { publishedUrl: "", externalOrderId: "", failed:false };
   }
 }
 
@@ -240,203 +255,48 @@ async function dispatchOnce(params: {
   const extraHeaders = parseExtraHeaders(gateway.extraHeadersJson);
 
   try {
-    // 1. WordPress REST API
-    if (gateway.preset === "wordpress") {
-      const normalizedOriginPath = parsedBase.toString().replace(/\/+$/, "");
-      const postsEndpoint = normalizedOriginPath.includes("/wp-json/")
-        ? normalizedOriginPath
-        : `${normalizedOriginPath}/wp-json/wp/v2/posts`;
-      const testEndpoint = normalizedOriginPath.includes("/wp-json/")
-        ? normalizedOriginPath.replace(/\/posts(\?.*)?$/, "/users/me")
-        : `${normalizedOriginPath}/wp-json/wp/v2/users/me`;
-
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        ...extraHeaders,
-      };
-      if (gateway.apiKey?.trim() && gateway.apiSecret?.trim()) {
-        const basic = Buffer.from(`${gateway.apiKey.trim()}:${gateway.apiSecret.trim()}`).toString(
-          "base64"
-        );
-        headers.Authorization = `Basic ${basic}`;
-      } else if (gateway.apiKey?.trim()) {
-        headers.Authorization = `Bearer ${gateway.apiKey.trim()}`;
-      }
-
-      if (kind === "test") {
-        const res = await outboundFetch(testEndpoint, {
-          method: "GET",
-          headers,
-          redirect: "error",
-          signal: AbortSignal.timeout(12000),
-        });
-        const text = await res.text();
-        if (!res.ok) {
-          return {
-            ok: false,
-            gatewayId: gateway.id,
-            gatewayName: gateway.name,
-            httpStatus: res.status,
-            message: `WordPress 鉴权测试失败 (${res.status}): ${text.slice(0, 140)}`,
-          };
-        }
-        return {
-          ok: true,
-          gatewayId: gateway.id,
-          gatewayName: gateway.name,
-          httpStatus: res.status,
-          message: `WordPress REST API 连通且鉴权通过 (${testEndpoint})`,
-        };
-      }
-
-      if (!mediaPayload) {
-        return {
-          ok: false,
-          gatewayId: gateway.id,
-          gatewayName: gateway.name,
-          message: "WordPress 网关仅支持媒体稿件直发",
-        };
-      }
-
-      const res = await outboundFetch(postsEndpoint, {
-        method: "POST",
-        headers,
-        redirect: "error",
-        body: JSON.stringify({
-          title: mediaPayload.title,
-          content: markdownToSimpleHtml(mediaPayload.content),
-          status: gateway.publishStatus || "publish",
-        }),
-        signal: AbortSignal.timeout(18000),
+    if (gateway.preset === "wordpress" || gateway.preset === "ghost") {
+      if(["your-site.com","your-ghost-site.com"].includes(parsedBase.hostname))
+        return {ok:false,gatewayId:gateway.id,gatewayName:gateway.name,message:"请先替换示例站点地址"};
+      const wp = gateway.preset === "wordpress";
+      const name = wp ? "WordPress" : "Ghost";
+      const base = parsedBase.href.replace(/\/+$/, "");
+      const api = wp ? base.split("/wp-json/")[0] + "/wp-json/wp/v2/"
+        : base.split("/ghost/api/")[0] + "/ghost/api/admin/";
+      const testing = kind === "test";
+      const url = api + (wp ? (testing ? "users/me" : "posts") :
+        (testing ? "posts/?limit=1&fields=id" : "posts/?source=html"));
+      const common = {gatewayId: gateway.id, gatewayName: gateway.name};
+      if (!gateway.apiKey?.trim() || (!testing && !mediaPayload))
+        return {...common,ok:false,message: "缺少站点授权或发文稿件"};
+      const auth = !wp ? "Ghost " + buildGhostJwt(gateway.apiKey) : gateway.apiSecret?.trim()
+        ? "Basic " + Buffer.from(gateway.apiKey.trim()+":"+gateway.apiSecret.trim()).toString("base64")
+        : "Bearer " + gateway.apiKey.trim();
+      const status = gateway.publishStatus === "draft" ? "draft" : wp ? "publish" : "published";
+      const html = mediaPayload && markdownToSimpleHtml(mediaPayload.content);
+      const title = mediaPayload?.title;
+      const res = await outboundFetch(url, {
+        publishing: true,
+        method: testing ? "GET" : "POST",
+        headers: { ...extraHeaders, "Content-Type": "application/json", Authorization: auth },
+        body: testing ? undefined : JSON.stringify(wp ? { title, content:html, status }
+          : { posts:[{ title, html, status }] }),
+        signal: AbortSignal.timeout(testing ? 12000 : 18000),
       });
-      const text = await res.text();
-      if (!res.ok) {
-        return {
-          ok: false,
-          gatewayId: gateway.id,
-          gatewayName: gateway.name,
-          httpStatus: res.status,
-          message: `WordPress 发稿失败 (${res.status}): ${text.slice(0, 160)}`,
-        };
+      const meta = {...common,httpStatus:res.status};
+      if (!res.ok) return {...meta,ok:false,message:name + " 请求失败（HTTP " + res.status + "），请核对地址与权限"};
+      const data = await res.json().catch(()=>null);
+      const post = wp ? data : data?.posts?.[0];
+      const hasId = wp ? Number.isSafeInteger(post?.id) && post.id > 0 :
+        typeof post?.id === "string" && /^[\w-]{1,100}$/.test(post.id);
+      if (testing) {
+        const ok = wp ? hasId : Array.isArray(data?.posts);
+        return {...meta,ok,message:name + (ok ? " 账号验证通过" : " 未返回有效账号信息")};
       }
-      const { publishedUrl, externalOrderId } = extractPublishedMeta(text);
-      return {
-        ok: true,
-        gatewayId: gateway.id,
-        gatewayName: gateway.name,
-        httpStatus: res.status,
-        publishedUrl,
-        externalOrderId,
-        message: publishedUrl
-          ? `已直发至 ${gateway.name} 并自动回填文章链接`
-          : `已成功提交至 ${gateway.name}（状态：${gateway.publishStatus || "publish"}）`,
-      };
-    }
-
-    // 2. Ghost Admin API
-    if (gateway.preset === "ghost") {
-      if (!gateway.apiKey?.trim()) {
-        return {
-          ok: false,
-          gatewayId: gateway.id,
-          gatewayName: gateway.name,
-          message: "请填写 Ghost Admin API Key（id:secret 格式）",
-        };
-      }
-      const jwt = buildGhostJwt(gateway.apiKey);
-      const base = parsedBase.toString().replace(/\/+$/, "");
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        Authorization: `Ghost ${jwt}`,
-        ...extraHeaders,
-      };
-
-      if (kind === "test") {
-        const siteUrl = base.includes("/ghost/api/")
-          ? base.replace(/\/posts\/?(\?.*)?$/, "/site/")
-          : `${base}/ghost/api/admin/site/`;
-        const res = await outboundFetch(siteUrl, {
-          method: "GET",
-          headers,
-          redirect: "error",
-          signal: AbortSignal.timeout(12000),
-        });
-        const text = await res.text();
-        if (!res.ok) {
-          return {
-            ok: false,
-            gatewayId: gateway.id,
-            gatewayName: gateway.name,
-            httpStatus: res.status,
-            message: `Ghost Admin API 测试失败 (${res.status}): ${text.slice(0, 140)}`,
-          };
-        }
-        return {
-          ok: true,
-          gatewayId: gateway.id,
-          gatewayName: gateway.name,
-          httpStatus: res.status,
-          message: `Ghost Admin API 连通且 JWT 签名鉴权通过`,
-        };
-      }
-
-      if (!mediaPayload) {
-        return {
-          ok: false,
-          gatewayId: gateway.id,
-          gatewayName: gateway.name,
-          message: "Ghost 网关仅支持媒体稿件直发",
-        };
-      }
-
-      const postsUrl = base.includes("/ghost/api/")
-        ? base
-        : `${base}/ghost/api/admin/posts/?source=html`;
-      const res = await outboundFetch(postsUrl, {
-        method: "POST",
-        headers,
-        redirect: "error",
-        body: JSON.stringify({
-          posts: [
-            {
-              title: mediaPayload.title,
-              html: markdownToSimpleHtml(mediaPayload.content),
-              status: gateway.publishStatus === "draft" ? "draft" : "published",
-            },
-          ],
-        }),
-        signal: AbortSignal.timeout(18000),
-      });
-      const text = await res.text();
-      if (!res.ok) {
-        return {
-          ok: false,
-          gatewayId: gateway.id,
-          gatewayName: gateway.name,
-          httpStatus: res.status,
-          message: `Ghost 发稿失败 (${res.status}): ${text.slice(0, 160)}`,
-        };
-      }
-      let publishedUrl = "";
-      let externalOrderId = "";
-      try {
-        const parsed = JSON.parse(text) as { posts?: Array<{ url?: string; id?: string }> };
-        publishedUrl = safeLink(parsed.posts?.[0]?.url)?.href || "";
-        externalOrderId = parsed.posts?.[0]?.id || "";
-      } catch {
-        // fallback
-      }
-      return {
-        ok: true,
-        gatewayId: gateway.id,
-        gatewayName: gateway.name,
-        httpStatus: res.status,
-        publishedUrl,
-        externalOrderId,
-        message: publishedUrl
-          ? `已直发至 Ghost（${gateway.name}）并自动回填出稿链接`
-          : `已成功发布至 Ghost（${gateway.name}）`,
-      };
+      if (!hasId || post.status !== status) return {...meta,ok:false,message:name+" 未确认目标状态，请核对站点记录"};
+      const publishedUrl = status === "draft" ? undefined : publicationLink(wp ? post.link : post.url);
+      return {...meta, ok:true, externalOrderId:String(post.id), publishedUrl,
+        message: status === "draft" ? "已保存到站点草稿箱" : publishedUrl ? "已收到站点发布链接" : "站点未返回可用链接，请核对文章编号"};
     }
 
     // 3. Feishu Bot / Automation Webhook
@@ -729,7 +589,13 @@ async function dispatchOnce(params: {
       };
     }
 
-    const { publishedUrl, externalOrderId } = extractPublishedMeta(text);
+    const meta=extractPublishedMeta(text);
+    const {externalOrderId}=meta;
+    const publishedUrl=kind==="test" ? "" : meta.publishedUrl;
+    if(meta.failed || (kind==="media"&&!publishedUrl&&!externalOrderId))return {
+      ok:false, gatewayId:gateway.id,gatewayName:gateway.name,httpStatus:res.status,
+      message:meta.failed?"网关拒绝请求，请核对渠道状态":"网关未返回有效发文链接或订单编号，请查原单"
+    };
     return {
       ok: true,
       gatewayId: gateway.id,
@@ -761,7 +627,7 @@ export async function dispatchToGateway(params: {
   creatorPayload?: CreatorDispatchPayload;
   maxRetries?: number;
 }): Promise<GatewayDispatchResult> {
-  const maxRetries = params.kind === "test" ? 0 : Math.min(3, Math.max(0, params.maxRetries ?? 2));
+  const maxRetries = params.kind === "test" || ["wordpress","ghost"].includes(params.gateway.preset) ? 0 : Math.min(3, Math.max(0, params.maxRetries ?? 2));
   let attempt = 0;
   let lastResult!: GatewayDispatchResult;
   while (attempt <= maxRetries) {

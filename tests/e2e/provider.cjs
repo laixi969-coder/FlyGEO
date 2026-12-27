@@ -12,7 +12,28 @@ const transport = createRequire(join(process.cwd(), "server.js"))("undici");
 const trace = (event) => appendFileSync(process.env.JOURNEY_TRACE, JSON.stringify(event) + "\n");
 const target = "https://news.example/office";
 let probes = 0;
+const orders = new Map();
+const placement = {model_id:1,rid:"m0012abc",name:"模拟行业期刊",price:16.35,available:true};
 transport.fetch = async (url, init) => {
+  if (url.hostname === "meitijuzhen.com") {
+    if (init.headers.authorization !== "Bearer fixture-media-key") throw Error("Wrong publisher key");
+    const ok = data=>Response.json({ok:true,...data});
+    if(url.pathname.endsWith("/balance")) return ok({balance:100});
+    if(url.pathname.endsWith("/media")) return ok({items:[placement],total:1});
+    if(url.pathname.endsWith("/media/quote")) return ok({items:[placement]});
+    if(url.pathname.endsWith("/orders")) {
+      const {order_id,is_test,max_price,title}=JSON.parse(init.body);
+      trace({kind:"matrix",is_test,max_price,title});
+      const order={order_id,order_no:"MOCK-"+(is_test?"TEST":"LIVE"),media_name:placement.name,
+        price:placement.price,status:"ordered",is_test,links:[]};
+      orders.set(order_id,order);
+      return ok({order});
+    }
+    const order=orders.get(url.pathname.split("/").pop());
+    if(order) return ok({order:{...order,status:"published",
+      links:[order.is_test?"https://example.com/meitijuzhen-test/MOCK":"https://press.example/a-123"]}});
+    throw Error("Unexpected publishing endpoint");
+  }
   if (url.href === "https://publisher.example/orders") {
     const order = JSON.parse(init.body);
     trace({ kind: "publish", title: order.title });

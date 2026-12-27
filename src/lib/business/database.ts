@@ -1,3 +1,4 @@
+import { clearUnusedPreset } from "@/data/gatewayTemplates";
 import { DatabaseSync } from "node:sqlite";
 import { chmodSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -154,7 +155,7 @@ function decryptGatewaysList(raw: unknown): DistributionGateway[] {
   if (!Array.isArray(raw)) return [];
   const file = dbFilePath();
   return raw.map((item) => {
-    const g = item as DistributionGateway;
+    const g = clearUnusedPreset(item as DistributionGateway);
     return {
       ...g,
       apiKey: decryptSecret(g.apiKey, file),

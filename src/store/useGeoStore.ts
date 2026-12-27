@@ -55,7 +55,7 @@ import { DEFAULT_TEXT_ENGINES, LEGACY_ARK_BOT, hasModelId, isEngineConfigured, u
 import { DEMO_BRAND_ID } from "@/lib/geo/measurements";
 import { OFFICIAL_GEO_SKILLS } from "@/data/skills";
 import { CURATED_MEDIA_CHANNELS } from "@/data/mediaChannels";
-import { DEFAULT_DISTRIBUTION_GATEWAYS } from "@/data/gatewayTemplates";
+import { clearUnusedPreset, DEFAULT_DISTRIBUTION_GATEWAYS } from "@/data/gatewayTemplates";
 import {
   DEFAULT_CREDIT_COSTS,
   DEFAULT_CREDIT_PACKS,
@@ -1958,19 +1958,12 @@ export const useGeoStore = create<GeoState>()(
         if (persistedGateways.length === 0) {
           mergedGateways = currentState.distributionGateways;
         } else {
-          const defaultMap = new Map(DEFAULT_DISTRIBUTION_GATEWAYS.map((d) => [d.id, d]));
           const hasCredentials = (g: DistributionGateway) => Boolean(g.apiKey?.trim() || g.apiSecret?.trim() || g.extraHeadersJson?.trim());
           const cleaned = persistedGateways
             .filter(
               (g) => !(g.id === "gw-cn-pr-main" && !g.serverManaged && !g.endpointUrl?.trim() && !hasCredentials(g))
             )
-            .map((g) => {
-              const def = defaultMap.get(g.id);
-              if (def?.endpointUrl && !g.endpointUrl?.trim() && !g.enabled && !g.serverManaged && !hasCredentials(g)) {
-                return { ...g, endpointUrl: def.endpointUrl };
-              }
-              return g;
-            });
+            .map(clearUnusedPreset);
           const existingIds = new Set(cleaned.map((g) => g.id));
           const missingDefaults = DEFAULT_DISTRIBUTION_GATEWAYS.filter(
             (def) => !existingIds.has(def.id)

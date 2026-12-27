@@ -16,6 +16,7 @@ import {
   Settings2,
   Trash2,
 } from "lucide-react";
+import { PublisherPanel } from "@/components/media/PublisherPanel";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { syncAccount } from "@/components/shell/CustomerStatement";
 import { getBrandMeasurements } from "@/lib/geo/measurements";
@@ -158,18 +159,16 @@ export default function MediaDistributionPage() {
           }),
         });
         const data = await res.json();
-        if (!res.ok) {
+        if (!res.ok || !data.ok) {
           setSelectedChannel(null);
           setDispatchMsg(data.message || data.error || "发稿单未提交");
           if (res.status === 409) await syncAccount();
           return;
         }
         dispatchNote = data.message || dispatchNote;
-        if (data.ok) {
-          publishedUrl = data.publishedUrl || "";
-          externalOrderId = data.externalOrderId || "";
-          status = publishedUrl ? "published" : "submitted";
-        }
+        publishedUrl = data.publishedUrl || "";
+        externalOrderId = data.externalOrderId || "";
+        status = publishedUrl ? "published" : "submitted";
       } else if (selectedGatewayId === "__legacy__" && integrations.mediaPublishWebhookUrl?.trim()) {
         const res = await productFetch("/api/geo/publish-media", {
           method: "POST",
@@ -191,13 +190,11 @@ export default function MediaDistributionPage() {
           }),
         });
         const data = await res.json();
-        if (!res.ok) throw Error(data.message || data.error || "未确认发稿，请核对网关回执");
+        if (!res.ok || !data.ok) throw Error(data.message || data.error || "未确认发稿，请核对网关回执");
         dispatchNote = data.message || dispatchNote;
-        if (data.ok) {
-          publishedUrl = data.publishedUrl || "";
-          externalOrderId = data.externalOrderId || "";
-          status = publishedUrl ? "published" : "submitted";
-        }
+        publishedUrl = data.publishedUrl || "";
+        externalOrderId = data.externalOrderId || "";
+        status = publishedUrl ? "published" : "submitted";
       }
 
       const order = addMediaOrder({
@@ -261,13 +258,19 @@ export default function MediaDistributionPage() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] text-[var(--ink-1)]">
-              媒体发稿与弱势引擎精准补位
+              媒体发稿
             </h1>
             <p className="mt-1 text-sm text-[var(--ink-3)]">
-              目录中的报价和排期供参考。先核对渠道与受众，发稿后凭链接复测引用情况。
+              为「{brand.name}」选择发文渠道，收到发布链接后跟踪 AI 引用。
             </p>
           </div>
 
+        </div>
+
+        <PublisherPanel key={brand.id} brand={brand} articles={brandArticles} ready={storage === "ready"} />
+        <div className="space-y-1">
+          <h2 className="text-base font-semibold text-[var(--ink-1)]">参考目录与自定义网关</h2>
+          <p className="text-xs text-[var(--ink-3)]">下列候选渠道和参考价未实时核验。引擎标签仅供选题，本地跟踪单不代表媒体已接稿。</p>
         </div>
 
         {/* Weak Engines Banner */}
@@ -327,7 +330,7 @@ export default function MediaDistributionPage() {
               {["DeepSeek", "Kimi", "豆包", "腾讯元宝", "通义千问", "文心一言", "ChatGPT", "Perplexity"].map(
                 (e) => (
                   <option key={e} value={e}>
-                    覆盖 {e}
+                    关注 {e}
                   </option>
                 )
               )}
@@ -338,7 +341,7 @@ export default function MediaDistributionPage() {
               onChange={(e) => setMaxPrice(Number(e.target.value))}
               className="h-8 rounded-lg border border-[var(--border-strong)] bg-[var(--bg)] px-2.5 text-xs text-[var(--ink-1)] outline-none"
             >
-              <option value={1000}>价位：不限</option>
+              <option value={1000}>¥1000 以内</option>
               <option value={50}>¥50 以内</option>
               <option value={150}>¥150 以内</option>
               <option value={400}>¥400 以内</option>
@@ -409,7 +412,7 @@ export default function MediaDistributionPage() {
 
                 <div className="mt-auto flex items-center justify-between border-t border-[var(--border)] pt-3.5 text-xs">
                   <div className="flex items-center gap-3 font-mono text-[11px] text-[var(--ink-3)] tabular-nums">
-                    <span>出稿率 {ch.publishRate}%</span>
+                    <span>参考周期</span>
                     <span>约 {ch.turnaroundHours}h</span>
                   </div>
                   <button
@@ -488,10 +491,10 @@ export default function MediaDistributionPage() {
                         href={ord.publishedUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="mt-1 inline-flex items-center gap-1 font-mono text-[11px] text-[var(--accent)] hover:underline"
+                        className="mt-1 inline-flex max-w-full items-center gap-1 font-mono text-[11px] text-[var(--accent)] hover:underline"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5 text-[var(--up)]" strokeWidth={1.6} />
-                        <span>{ord.publishedUrl}</span>
+                        <span className="break-all">{ord.publishedUrl}</span>
                         <ExternalLink className="h-3 w-3" />
                       </a>
                     )}
@@ -537,14 +540,14 @@ export default function MediaDistributionPage() {
                         </button>
                       </>
                     )}
-                    <button
+                    {!ord.providerReceipt && <button
                       type="button"
                       onClick={() => deleteMediaOrder(ord.id)}
                       className="text-[var(--ink-3)] hover:text-[var(--down)]"
                       aria-label="删除发稿单"
                     >
                       <Trash2 className="h-4 w-4" strokeWidth={1.5} />
-                    </button>
+                    </button>}
                   </div>
                 </div>
               ))}
@@ -560,7 +563,7 @@ export default function MediaDistributionPage() {
                 提交发稿单 · {selectedChannel.name}
               </h3>
               <p className="mt-1 text-xs text-[var(--ink-3)]">
-                参考价 ¥{selectedChannel.priceYuan}/篇 · 覆盖 {selectedChannel.coveredEngines.join(" / ")}
+                参考价 ¥{selectedChannel.priceYuan}/篇 · 关注 {selectedChannel.coveredEngines.join(" / ")}
               </p>
 
               <div className="mt-4 space-y-3 text-xs">

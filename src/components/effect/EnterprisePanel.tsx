@@ -117,6 +117,7 @@ export function EnterprisePanel({
     tenants = useGeoStore((s) => s.adminTenants);
   const prompts = useGeoStore((s) => s.prompts),
     probes = useGeoStore((s) => s.probes),
+    mediaOrders = useGeoStore((s) => s.mediaOrders),
     articles = useGeoStore((s) => s.articles);
   const today = beijingDay(now),
     max = today.slice(0, 7);
@@ -149,7 +150,7 @@ export function EnterprisePanel({
     return [brand, ...brands.filter((v) => sameOwner(v) && extra.includes(v.id))].map((b) => ({
       brand: b,
       review: enterpriseReview(
-        { brand: b, company, prompts, probes, articles, plan: b.id === brand.id ? plan : undefined },
+        { brand: b, company, prompts, probes, articles, mediaOrders, plan: b.id === brand.id ? plan : undefined },
         scope,
       ),
     }));
@@ -164,6 +165,7 @@ export function EnterprisePanel({
     prompts,
     probes,
     articles,
+    mediaOrders,
     extra,
     platforms,
     now,

@@ -484,6 +484,7 @@ export interface MediaOrder {
   articleRevision?: number;
   articleSnapshot?: Pick<GeoArticle, "title" | "content" | "editorialChecks" | "targetPrompt">;
   submissionKey?: string;
+  providerReceipt?: { recordedAt: string; links: string[] };
   status: "pending" | "submitted" | "published" | "cited";
   publishedUrl?: string;
   externalOrderId?: string;
