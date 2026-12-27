@@ -127,7 +127,7 @@ function apiSlices(source: ImpactSource, rows: ProbeResult[], from: number, now:
 }
 
 // Consumer sites have no run ID. Match complete conditions across adjacent periods only.
-function consumerSlices(brandId: string, rows: ProbeResult[], span: ReturnType<typeof impactSpan>) {
+export function consumerSlices(brandId: string, rows: ProbeResult[], span: ReturnType<typeof impactSpan>) {
   const slices = new Map<string, Slice>();
   const index = new Map(rows.map((p) => [p.id, p]));
   for (const [q, items] of groupBy(

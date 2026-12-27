@@ -11,9 +11,9 @@ import {
 } from "../../src/lib/geo/consumerEvidence";
 
 type RecordRow = Outcome & { sentAt?: string; updatedAt: string };
-type Run = (task: SamplingTask, mark: (when: string) => void) => Promise<Outcome>;
+export type Run = (task: SamplingTask, mark: (when: string) => void) => Promise<Outcome>;
 
-function save(path: string, value: unknown) {
+export function save(path: string, value: unknown) {
   const temp = path + "." + randomUUID() + ".tmp";
   writeFileSync(temp, JSON.stringify(value, null, 2), { mode: 0o600, flag: "wx", flush: true });
   renameSync(temp, path);

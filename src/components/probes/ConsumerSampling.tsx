@@ -7,7 +7,8 @@ import { useGeoStore } from "@/store/useGeoStore";
 import { consumerCoverage, consumerTasks, importWebObservations } from "@/lib/geo/webObservations";
 import { downloadBlob } from "@/lib/geo/exportText";
 import { consumerPlatforms } from "@/lib/geo/consumerEvidence";
-import { questionIssue } from "@/lib/geo/samplingPlan";
+import { answerRisk } from "@/lib/geo/analyzeAnswer";
+import { protectedNames, questionIssue } from "@/lib/geo/samplingPlan";
 import { OfficialAccess } from "./OfficialAccess";
 
 const preflight = "npm run sample:consumer -- --plan flygeo-plan.json";
@@ -92,10 +93,9 @@ export function ConsumerSampling({ brand, samples, selected, select }: {
   select: (id: ConsumerPlatformId) => void;
 }) {
   const { prompts, probes, addProbeResults, adminTenants, brandOwners } = useGeoStore();
+  const [warnings, setWarnings] = useState<{brandId:string; id:string; label:string}[]>([]);
   const owner = adminTenants.find(t => t.id === brandOwners[brand.id]);
-  const privateNames = [brand.name, ...brand.aliases, owner?.companyName, brand.archive?.legalEntity,
-    ...(brand.archive?.people?.map(p => p.name) ?? []), ...(brand.archive?.cases?.map(c => c.client) ?? [])]
-    .filter((name): name is string => !!name?.trim());
+  const privateNames = protectedNames(brand, owner?.companyName);
   const rows = useMemo(() => consumerCoverage(brand.id, prompts, probes, samples), [brand.id, prompts, probes, samples]);
   const [entry, setEntry] = useState<"web" | "app">("web");
   const [onlyMissing, setOnlyMissing] = useState(true);
@@ -157,6 +157,7 @@ export function ConsumerSampling({ brand, samples, selected, select }: {
         if (batch) setBulk("");
         else clearDraft();
       }
+      setWarnings(items.filter(answerRisk).map(p=>({brandId:p.brandId,id:p.id,label:p.engineName+" · "+answerRisk(p)+" · "+p.promptText})));
       setFeedback("已保存 " + items.length + " 份原文，跳过 " + duplicates + " 份重复会话。");
     } catch (e) {
       setFeedback(e instanceof SyntaxError ? "请粘贴有效的 JSON 数组。" : e instanceof Error ? e.message : "无法保存原文。");
@@ -255,5 +256,9 @@ export function ConsumerSampling({ brand, samples, selected, select }: {
       <button className="fg-btn-secondary mt-2 px-3 py-2" type="button" disabled={!bulk.trim()||busy||!!fileError} onClick={()=>save(true)}>导入实测原文</button>
     </details>
     <p role="status" className="text-xs text-[var(--ink-2)]">{feedback}</p>
+    {warnings.length>0 && warnings[0].brandId===brand.id && <div role="alert" className="max-h-48 overflow-auto text-xs text-[var(--warn)]">
+      本批有 {warnings.length} 份待复核，请先查看原文再判断。
+      {warnings.map(w=><a className="block py-1 underline" key={w.id} href={"#answer-"+encodeURIComponent(w.id)}>{w.label}</a>)}
+    </div>}
   </section>;
 }

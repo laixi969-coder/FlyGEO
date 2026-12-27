@@ -6,6 +6,8 @@
 
 ## 消费者官网采样
 
+企业项目可在「报告与效果验证 → 企业复盘」按自然月和季度导出报告，建立多题访客日采计划。见[三家采购要求对照、运行方式与验收口径](docs/flygeo/enterprise-acceptance.md)。
+
 监测页可按同一道原题勾选官网并导出计划。在项目目录执行 `npm run sample:consumer -- --plan flygeo-plan.json` 预检，确认授权和原题后加 `--run`。默认使用独立访客浏览器，结果核对后导入。详见[指定网卡、本人登录、断点续跑和实测范围](docs/flygeo/consumer-automation.md)。离线回归运行 `npm run test:consumer`。
 
 ## 企业访客快检与咨询

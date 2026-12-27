@@ -391,6 +391,37 @@ async function run(hosted) {
       await sheet.pdf({printBackground:true,preferCSSPageSize:true,path:join(process.env.FG_IMPACT_TEST,"terms.pdf")});
       await sheet.close();
     }
+    await click("企业复盘",outcome);
+    const enterprise=outcome.getByRole("region",{name:"企业复盘与交接"});
+    await enterprise.getByLabel("复盘周期").selectOption("quarter");
+    const frame=p.frameLocator('iframe[title="企业复盘报告预览"]');
+    await frame.getByText("场景首位推荐",{exact:true}).waitFor();
+    const [reviewDownload]=await Promise.all([p.waitForEvent("download"),click("下载复盘报告",enterprise)]);
+    const docBody=readFileSync(await reviewDownload.path(),"utf8");
+    assert.match(docBody,/季度/);
+    assert.match(docBody,/模型 API/);
+    assert.ok(docBody.includes(question));
+    assert.ok(await enterprise.getByRole("button",{name:"导出内部交接包"}).evaluate(n=>{
+      const s=getComputedStyle(n);return s.backgroundColor!==s.color&&n.getBoundingClientRect().height>=32;
+    }));
+    const [packageDownload]=await Promise.all([p.waitForEvent("download"),click("导出内部交接包",enterprise)]);
+    const packageBytes=readFileSync(await packageDownload.path());
+    assert.equal(packageBytes.subarray(0,2).toString(),"PK");
+    if(process.env.FG_IMPACT_TEST&&hosted){
+      writeFileSync(join(process.env.FG_IMPACT_TEST,"report.html"),docBody);
+      writeFileSync(join(process.env.FG_IMPACT_TEST,"materials.zip"),packageBytes);
+      await enterprise.screenshot({path:join(process.env.FG_IMPACT_TEST,"enterprise.png")});
+    }
+    await enterprise.getByLabel("企业复盘入口").selectOption("official_web");
+    await enterprise.getByText(/生成每日官网计划/).click();
+    const daily=enterprise.getByRole("button",{name:/导出每日/});
+    assert.ok(await daily.isDisabled());
+    await enterprise.getByLabel(/已核对所选平台/).check();
+    const [dailyFile]=await Promise.all([p.waitForEvent("download"),daily.click()]);
+    const dailyPlan=JSON.parse(readFileSync(await dailyFile.path(),"utf8"));
+    assert.ok(dailyPlan.questions.includes(question));
+    assert.ok(!JSON.stringify(dailyPlan).includes("青岚"));
+    await enterprise.getByLabel("企业复盘入口").selectOption("api");
     await click("平台与竞品",outcome);
     await see("平台表现",outcome);
     await click("执行进度",outcome);

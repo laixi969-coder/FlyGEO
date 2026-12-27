@@ -1,3 +1,4 @@
+import { validStation } from "./samplingPlan";
 import { safeLink } from "./sourceLinks";
 import type { BrandProfile, ConsumerContext, ConsumerPlatformId, MonitorPrompt, ProbeResult } from "@/types/geo";
 import { analyzeProbeAnswer } from "./analyzeAnswer";
@@ -57,6 +58,7 @@ export function importWebObservations(input: unknown, brand: BrandProfile, promp
     for (const field of [row.region, row.mode, row.model]) {
       if (field !== undefined && (typeof field !== "string" || field.length > 100)) fail("地区、模式和模型各限 100 字。");
     }
+    if (row.station !== undefined && !validStation(row.station, row.region)) fail("请提供有效的采集点代号和登记城市。");
     const domesticPlatform = DOMESTIC_PLATFORMS.find(p => p.id === platform.id)?.id;
     const entry = channel === "official_web" ? "官网" : "应用";
     const item: ProbeResult = {
@@ -64,7 +66,7 @@ export function importWebObservations(input: unknown, brand: BrandProfile, promp
       domesticPlatform, consumerPlatform: platform.id,
       observationChannel: channel, observationDevice: row.device, observationUrl: url || undefined,
       observationContext: { session: row.session || "unknown", region: row.region?.trim() || "未记录",
-        mode: row.mode?.trim() || "未记录", ...(!url ? { proof } : {}) },
+        mode: row.mode?.trim() || "未记录", ...(row.station ? { station: row.station } : {}), ...(!url ? { proof } : {}) },
       engineId: (channel === "official_web" ? "web/" : "app/") + platform.id,
       engineName: platform.name + "（" + entry + "）", model: row.model?.trim() || platform.name + " · " + entry + "对话",
       providerMode: "live", searchEvidence: "unverified", ...classifyQuestion(brand, prompt),

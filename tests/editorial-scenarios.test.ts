@@ -125,3 +125,24 @@ test("不把品牌服务地区当成读者所在地，也不把假设时长写�
   const located = await write("我在上海，" + target, options);
   assert.ok(located.content.startsWith(output));
 });
+
+test("月度档案只把本题已授权的现行口径送入生成器，撤回即停用", async t => {
+  const undici: typeof import("undici") = require("undici");
+  let sent = "";
+  t.mock.method(undici,"fetch",async (_url:unknown, options:{body:string})=>{
+    sent = options.body;
+    return new undici.Response(JSON.stringify({choices:[{message:{content:"请核对生产材料。"}}]}));
+  });
+  const current = {topic:"工艺与标准", statement:"原料分批登记。", reviewedAt:new Date().toISOString(), source:"内部文件甲第九页",approved:true};
+  const editable = [current, {...current,topic:"品牌文化",statement:"无关文化资料。"}];
+  const request = () => write("生产工艺有什么要求？", {
+    brand:{...profile,archive:{...profile.archive,editorial:editable}},
+    primaryEngine:{id:"fixture",model:"sample",apiKey:"fixture",protocol:"openai-compat",baseUrl:"https://model.example/v1"}
+  });
+  await request();
+  assert.match(sent,/原料分批登记/);
+  assert.doesNotMatch(sent,/内部文件甲|无关文化资料/);
+  editable.push({...current,approved:false});
+  await request();
+  assert.doesNotMatch(sent,/原料分批登记/);
+});

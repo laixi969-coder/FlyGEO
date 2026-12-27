@@ -1,3 +1,5 @@
+import { validFact } from "./editorialFacts";
+import { validStation } from "./samplingPlan";
 import type { GeoState } from "@/store/useGeoStore";
 import type { BrandProfile } from "@/types/geo";
 import { DEMO_BRAND_ID } from "./measurements";
@@ -83,6 +85,7 @@ export function parseBrandSnapshot(raw: unknown, id: string): BrandSnapshot {
     )
   )
     invalid();
+  if (b.archive?.editorial !== undefined && (!Array.isArray(b.archive.editorial) || !b.archive.editorial.every(validFact))) invalid();
   if (b.factCard && (!Array.isArray(b.factCard.keyNumbers) || !strings(b.factCard.forbiddenWords))) invalid();
   for (const k of collections) {
     const seen = new Set<string>();
@@ -102,6 +105,7 @@ export function parseBrandSnapshot(raw: unknown, id: string): BrandSnapshot {
         !date(p.createdAt) ||
         !strings(p.competitorsMentioned) ||
         !strings(p.citations) ||
+        (p.observationContext?.station !== undefined && !validStation(p.observationContext.station,p.observationContext.region)) ||
         (p.providerCitations && !strings(p.providerCitations)) ||
         (p.observationUrl && !safeLink(p.observationUrl)) ||
         (p.humanReview &&

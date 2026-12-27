@@ -1,3 +1,4 @@
+import { relevantFacts } from "@/lib/geo/editorialFacts";
 import { hasNumberReference } from "@/lib/geo/factNumbers";
 import { asksForTerms, comparableTerm, evidenceDateValid, promisedFeatures, publicTextIssue } from "@/lib/geo/articleEvidence";
 import { calendarDate } from "@/lib/geo/customerBilling";
@@ -39,6 +40,7 @@ function draftEvidence(brand: BrandProfile, extraNotes?: string) {
   const fc = brand.factCard;
   const terms = new Set([
     brand.summary, fc?.definition, fc?.advantages, fc?.suitableFor, extraNotes,
+    ...(brand.archive?.editorial || []).map(f => f.statement),
     ...(brand.archive?.products || []).map(p => p.description),
     ...(brand.archive?.faqs || []).map(f => f.answer),
   ].flatMap(text => (text || "").split(/(?<=[。！？；\n])/)).map(comparableTerm).filter(s => s && !/[?？]$/.test(s)));
@@ -210,7 +212,9 @@ async function handlePost(req: Request, customerId?: string) {
     const brand: BrandProfile = {
       ...raw, summary: field(raw.summary), factCard: fc,
       archive: raw.archive && {
-        ...raw.archive, faqs: (raw.archive.faqs ?? []).filter(f => faqs.some(item => item.question === f.question.trim())),
+        ...raw.archive,
+        editorial: relevantFacts(raw.archive.editorial,targetPrompt,calendarDate()).filter(f=>own(f.statement)),
+        faqs: (raw.archive.faqs ?? []).filter(f => faqs.some(item => item.question === f.question.trim())),
         products: raw.archive.products?.filter(p => own([p.name,p.description,p.targetCustomer].join(" "))),
         credentials: raw.archive.credentials?.filter(c => own(c.title)),
       },
@@ -237,6 +241,7 @@ async function handlePost(req: Request, customerId?: string) {
     });
     const archiveBlock = arc
       ? [
+          ...(arc.editorial ?? []).map(f => "- " + f.topic + "（已复核） " + f.statement),
           arc.products?.length
             ? `- 核心产品/服务：${arc.products.map((p) => `${p.name}（${p.targetCustomer}：${p.description}）`).join("；")}`
             : "",

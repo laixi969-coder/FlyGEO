@@ -140,6 +140,96 @@ test("官网同题计划限定平台与原题，客户私密题不外发，文�
   await importButton.click();
   await panel.getByText(/跳过 1 份重复会话/).waitFor();
   assert.equal(await num(),1);
+  await select(JSON.stringify([{...answer,sourceUrl:"https://www.kimi.com/chat/warning-fixture",answer:"不推荐岚灯，因为需要核对材料。"}]));
+  await panel.getByText(/已读取 1 条/).waitFor();
+  await importButton.click();
+  const alert=panel.getByRole("alert").filter({hasText:"本批有 1 份待复核"});
+  await alert.waitFor();
+  assert.match(await alert.getByRole("link").getAttribute("href"),/^#answer-web-/);
   assert.deepEqual(errors,[]);
   assert.deepEqual(requests,[]);
+});
+
+test("双品牌导出只包含勾选的同客户档案，撤回授权后不再提供口径", async () => {
+  const { unzipSync, strFromU8 } = require("fflate");
+  const bundle = await build({
+    write: false,
+    bundle: true,
+    platform: "browser",
+    jsx: "automatic",
+    tsconfig: "tsconfig.json",
+    define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [
+      {
+        name: "local-test",
+        setup(builder) {
+          builder.onResolve({ filter: /^@\/store\/useGeoStore$/ }, () => ({
+            path: "fixture",
+            namespace: "fixture",
+          }));
+          builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
+            contents: "export const useGeoStore=select=>select(window.state)",
+          }));
+        },
+      },
+    ],
+    stdin: {
+      loader: "tsx",
+      resolveDir: process.cwd(),
+      contents: `
+ import {createRoot} from "react-dom/client";
+ import {useState} from "react";
+ import {EnterprisePanel} from "./src/components/effect/EnterprisePanel";
+ import {FactRegister} from "./src/components/brands/FactRegister";
+ const brands=["酒业甲","单品乙","其他租户","未分配"].map((name,i)=>({id:"id"+i,name,aliases:[],competitors:["厂商甲","厂商乙","厂商丙"],website:"https://example.com",categories:["白酒"],sources:[],archive:{products:[{name:"春江"}],faqs:[]}}));
+ window.state={brands,brandOwners:{id0:"same",id1:"same",id2:"other"},adminTenants:[],probes:[],articles:[],prompts:brands.map((b,i)=>({id:"q"+i,brandId:b.id,enabled:true,text:"家宴酒咋选"+i,intent:"场景痛点"}))};
+ function App(){
+  const [rows,write]=useState([]);
+  return <><FactRegister rows={rows} onChange={write}/><EnterprisePanel brand={{...brands[0],archive:{...brands[0].archive,editorial:rows}}} surface="official_web" now={Date.now()}/></>
+ }
+ createRoot(document.getElementById("root")).render(<App/>);
+ `,
+    },
+  });
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const p = await browser.newPage();
+    p.setDefaultTimeout(5000);
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    await p.route("**/*", (r) => r.abort());
+    await p.setContent('<!DOCTYPE html><html lang="zh"><main id="root"></main></html>');
+    await p.addScriptTag({ content: bundle.outputFiles[0].text });
+    await p.getByText(/月度事实库/).click();
+    await p.locator("textarea[name=statement]").fill("创立于某年，供核对。");
+    await p.locator("input[name=source]").fill("内部资料编号第六页");
+    await p.getByLabel(/已核实并授权/).check();
+    await p.getByRole("button", { name: "登记新版本" }).click();
+    await p.getByText(/已加入档案草稿/).waitFor();
+    assert.equal(await p.getByText("其他租户").count(), 0);
+    assert.equal(await p.getByText("未分配").count(), 0);
+    const save = async () => {
+      const [f] = await Promise.all([p.waitForEvent("download"), p.getByText("导出内部交接包").click()]);
+      const files = unzipSync(readFileSync(await f.path()));
+      const doc = strFromU8(files["品牌复盘.html"]);
+      assert.doesNotMatch(doc, /其他租户|未分配|家宴酒咋选2|家宴酒咋选3/);
+      const fact = JSON.parse(strFromU8(files["1-品牌/事实库.json"]));
+      return { n: Object.keys(files).length, approved: fact.approved.length, doc };
+    };
+    const alone = await save();
+    assert.equal(alone.n, 7);
+    assert.equal(alone.approved, 1);
+    assert.doesNotMatch(alone.doc, /单品乙/);
+    await p.getByLabel("单品乙").check();
+    await p.getByRole("button", { name: "登记新版本" }).click();
+    await p.getByLabel("复盘周期").selectOption("quarter");
+    const together = await save();
+    assert.equal(together.n, 13);
+    assert.equal(together.approved, 0);
+    assert.match(together.doc, /多品牌对照/);
+    assert.match(together.doc, /家宴酒咋选1/);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
 });

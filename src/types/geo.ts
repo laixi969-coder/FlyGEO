@@ -163,7 +163,17 @@ export interface BrandSourceEvidence {
   summary: string;
 }
 
+export const factTopics = ["品牌历史", "工艺与标准", "品牌文化", "产品档案", "场景方案", "口碑背书"] as const;
+export type EditorialFact = {
+  topic: (typeof factTopics)[number];
+  statement: string;
+  source: string;
+  reviewedAt: string;
+  approved: boolean;
+};
+
 export interface BrandArchive {
+  editorial?: EditorialFact[];
   legalEntity?: string;
   products: Array<{ id: string; name: string; targetCustomer: string; description: string }>;
   faqs: Array<{ id: string; question: string; answer: string }>;
@@ -247,6 +257,8 @@ export interface ConsumerContext {
   mode: string;
   // The internal evidence reference is never included in shareable reports.
   proof?: string;
+  /** Operator-declared collection point, never a raw IP. */
+  station?: string;
 }
 
 export interface ProbeResult {

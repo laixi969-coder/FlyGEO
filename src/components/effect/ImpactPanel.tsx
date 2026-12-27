@@ -23,12 +23,13 @@ import { answerSources } from "@/lib/geo/verification";
 import { rivalRecommendations } from "@/lib/geo/analyzeAnswer";
 import { KeywordDirectory } from "@/components/client-report/KeywordDirectory";
 import { extraRows, extraTerms, observationSummary, promptTerms, questionOrigin } from "@/lib/geo/keywordDirectory";
+import { EnterprisePanel } from "./EnterprisePanel";
 import { ImpactBrief, advise, periodLabel, yuan, type Results } from "./ImpactBrief";
 import s from "./ImpactPanel.module.css";
 
 type Card = Impact["cards"][number];
 type Metric = Impact["metrics"][number];
-const tabs = ["买家问题", "关键词与提问", "平台与竞品", "执行进度", "经营回报"] as const;
+const tabs = ["买家问题", "关键词与提问", "平台与竞品", "执行进度", "经营回报", "企业复盘"] as const;
 const tone = (delta: number | null) => (!delta ? "" : delta > 0 ? s.up : s.down);
 const original = (row: ProbeResult) => "/probes#answer-" + encodeURIComponent(row.id);
 const fraction = (r: Pick<Metric, "count" | "total">) => (r.total ? r.count + "/" + r.total : "—");
@@ -707,10 +708,12 @@ function Panel({
             <Comparison data={data} />
           ) : tab === "执行进度" ? (
             <Work data={data} />
+          ) : tab === "企业复盘" ? (
+            <EnterprisePanel brand={brand} surface={data.surface} now={Math.max(now,Date.now())} />
           ) : (
             <Business results={results} />
           )}
-          <div className={s.exports}>
+          {tab !== "企业复盘" && <div className={s.exports}>
             <button
               onClick={() => {
                 setTab("关键词与提问");
@@ -727,7 +730,7 @@ function Panel({
             >
               导出逐题变化 CSV
             </button>
-          </div>
+          </div>}
         </>
       )}
     </section>

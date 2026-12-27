@@ -34,7 +34,7 @@
 .panel :is(button, a, summary) {
   cursor: pointer;
 }
-.panel :is(a, button) {
+.panel :is(a, button):not(:global(.fg-btn-primary)) {
   color: var(--accent);
   font-weight: 560;
   font-size: 13px;

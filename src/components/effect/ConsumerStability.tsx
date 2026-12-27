@@ -35,7 +35,7 @@ export function ConsumerStability({ brand, samples }: { brand: BrandProfile; sam
         {groups.map(g => {
           const platform = consumerPlatforms.find(p => p.id === g.platform)?.name;
           const conditions = [platform, g.channel === "official_app" ? "应用" : "官网",
-            { guest: "访客", signed_in: "已登录", unknown: "" }[g.session], g.region, g.mode, g.model,
+            { guest: "访客", signed_in: "已登录", unknown: "" }[g.session], g.region, g.station, g.mode, g.model,
             g.device === "mobile" ? "移动端" : g.device === "desktop" ? "桌面端" : ""];
           return <li key={g.ids[0]} className="space-y-1 break-words p-3 leading-5">
             <div className="flex flex-wrap justify-between gap-x-3">

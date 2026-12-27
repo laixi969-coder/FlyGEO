@@ -290,3 +290,12 @@ test("问题和正文讨论登录或网络错误不会误触发重新登录",asy
   assert.equal(marked,1);
   assert.equal((await readTurn(page,site("qwen"),prompt,"")).response?.answer,text);
 });
+
+test("仅提取当前已完成回答中的可见外链，隐藏链接与登录参数不入库",async t=>{
+  const {page,serve}=await offline(t);
+  const target=site("qwen");
+  serve(user+qwen('<a href="https://source.example/page?token=private#abc">出处</a><a hidden href="https://other.example/">隐藏</a><a href="/chat/secret">站内</a>'));
+  await page.goto(new URL(thread,target.home).href);
+  const turn=await readTurn(page,target,question,"");
+  assert.deepEqual(turn.response?.citations,["https://source.example/page"]);
+});

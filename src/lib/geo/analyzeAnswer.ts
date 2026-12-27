@@ -41,14 +41,29 @@ function inspectProse(text: string, brand: Subject) {
   let sentiment: SentimentType = "neutral";
   if (mentioned && matcher) {
     const statements = answerStatements(prose);
-    for (const line of statements) {
+    const numbered = statements.flatMap(line => {
       const item = line.match(/^\s*(?:#{1,4}\s*)?(\d{1,2})(?:\.(?!\d)|[、)）\]])\s*(.+)/);
-      if (!item) continue;
+      return item ? [item] : [];
+    });
+    const others = buildEntityMatcher(brand.competitors ?? []);
+    const positions = new Set<number>();
+    const repeated = new Set<number>();
+    for (const item of numbered) {
+      const position = Number(item[1]);
+      if (positions.has(position)) repeated.add(position);
+      positions.add(position);
+    }
+    const unordered = /排名不分|不分先后|排名无先后|in no particular order/i.test(prose);
+    for (const item of numbered) {
       const position = Number(item[1]);
       const [claim] = recommendationClauses(item[2]);
       const subject = claim.replace(/^(?:首选|推荐|不推荐|recommend)\s*[:：]\s*/i, "")
         .split(/[:：]|\s[—–]\s/, 1)[0];
       if (position < 1 || position > 20 || !matcher.test(subject)) continue;
+      // A tie, a second list or a comparison does not establish an exclusive position.
+      const remainder = subject.replace(new RegExp(matcher.source, "giu"), " ");
+      if (repeated.has(position) || unordered || others?.test(remainder) ||
+          /并列|[、和与或/]|以及|\s(?:and|or)\s/i.test(remainder)) continue;
       listPosition ??= position;
       // Even on one line, a later endorsement can refer to a different choice than this item.
       if (recommendation === "明确推荐" && recommendationVerdict(claim, matcher) === "明确推荐") {
@@ -137,7 +152,15 @@ function listedTools(prose: string) {
         items.push({name:n.trim(),attitude:limited?"条件推荐":"仅提及",quote:line.split("。")[0]});
       }
     }
-    if (/^(?:任务类别|场景|制作环节|需求)\t推荐工具\t(?:特点|用途|推荐理由|适用范围)/.test(line)) {
+    if (/^工具\t(?:干什么用|用途|适用场景)\t上手难度$/.test(line) && next!==line) {
+      for (let j=i+1;j<i+24 && lines[j]?.includes("\t");j++) {
+        const [tool,task,difficulty]=lines[j].split("\t");
+        const name=tool.replace(/\([^)]*\)$/,"").trim();
+        if (valid(name) && task && difficulty && !doubtful.test(lines[j]))
+          items.push({name,attitude:"仅提及",context:line,quote:lines[j],reason:task});
+      }
+    }
+    if (/^(?:任务类别|工具类别|场景|制作环节|需求)\t推荐工具\t(?:特点|用途|推荐理由|适用范围|适合.{1,12}的理由)/.test(line)) {
       for(let j=i+1;j<i+45 && lines[j];j++){
         const cells=lines[j].split("\t");
         if (cells.length<3) {
@@ -146,7 +169,8 @@ function listedTools(prose: string) {
         }
         if (!cells[2] || doubtful.test(cells[2])) continue;
         for (const name of cells[1].split(/\s*\/\s*/)) {
-          if (valid(name.trim())) items.push({name:name.trim(),attitude:"条件推荐",context:line,quote:lines[j].trim()});
+          const subject=name.replace(/\([^)]*\)$/,"").replace(/APP$/i,"").trim();
+          if (valid(subject)) items.push({name:subject,attitude:"条件推荐",context:line,quote:lines[j].trim(),reason:cells[2]});
         }
       }
     }
@@ -243,12 +267,18 @@ export function rivalRecommendations(row: ProbeResult, brand: Pick<BrandProfile,
   return toolEvidence(row.answerText,brand,false).filter(r=>r.attitude==="明确推荐" && row.competitorsMentioned.includes(r.name));
 }
 
+export function answerRisk(p: Pick<ProbeResult, "recommendation" | "sentiment">) {
+  if (p.recommendation === "信息有误") return "人工标错";
+  if (p.recommendation === "明确不推荐") return "明确不推荐";
+  return p.sentiment === "negative" ? "负面线索" : "";
+}
+
 export function analyzeProbeAnswer(answerText: string, brand: Subject, explicitCitations: string[] = []) {
   const prose = answerBody(answerText);
   return {
     ...inspectProse(prose, brand),
     competitorsMentioned: trackedNames(prose, brand),
-    citations: [...new Set([...explicitCitations, ...extractUrlsFromText(answerText)])],
+    citations: [...new Set([...explicitCitations, ...extractUrlsFromText(answerText, explicitCitations)])],
   };
 }
 

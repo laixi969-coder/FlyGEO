@@ -10,6 +10,7 @@ type Group = {
   channel: "official_web" | "official_app";
   session: ConsumerContext["session"];
   region: string;
+  station?: string;
   mode: string;
   model: string;
   device: ProbeResult["observationDevice"];
@@ -57,11 +58,11 @@ export function consumerStability(brandId: string, samples: ProbeResult[]) {
     else if (missing.length) unverified++;
 
     // Two unknown conditions do not establish a match. Retain those observations individually.
-    const key = JSON.stringify([platform, channel, question, session, region, mode, model, device, missing.length ? p.id : null]);
+    const key = JSON.stringify([platform, channel, question, session, region, context?.station, mode, model, device, missing.length ? p.id : null]);
     let group = buckets.get(key);
     if (!group) {
       group = {
-        platform, channel, question, session, region, mode, model, device, missing,
+        platform, channel, question, session, region, station:context?.station, mode, model, device, missing,
         status: !hasEvidence ? "no_evidence" : missing.length ? "unverified" : "single",
         ids: [], total: 0, recommended: 0, rate: null,
       };

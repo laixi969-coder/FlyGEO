@@ -110,6 +110,7 @@ console.log(f.caseId, "PASS")
 | GEO-29 · FG-14、15、18、19 | [成稿与发布](../../tests/article-publication-consistency.test.ts) · [客户报表](../../tests/platform-report.test.ts) · [稳定性](../../tests/consumer-stability.test.ts) · [样本与授权](../../tests/measurement-integrity.test.ts) | 反向主张、错版、非公开材料和错误计价单位不能作为发布依据。按授权过滤客户可见内容，冲突样本不计入推荐率 |
 | GEO-30 · FG-06 至 10、17 至 19 | [成果与授权口径](../../tests/impact.test.ts) · [浏览器验收](../../tests/e2e/customer-journey.cjs) | 触发新获荐和下降，改变模型、题型或设备，验证不可比时没有增幅。核对金额补录、重复登记和授权分享。导出长图，检查窄屏和原答入口 |
 | GEO-31 · FG-06、07、17 至 19 | [短问与场景词](../../tests/impact.test.ts) · [客户交付](../../tests/e2e/customer-journey.cjs) | 验证原话与拟写问法分离，手动纠正追问，另存候选。对照工作台、即时与月报、完整 PDF 和客户清单，确认未授权附录及私有来源编号不泄露 |
+| GEO-32 · UP-15 | [采购要求](enterprise-acceptance.md) · [企业复盘](../../tests/enterprise.test.ts) · [日采](../../tests/daily.test.ts) · [写作隔离](../../tests/editorial-scenarios.test.ts) | 验证跨月、并列、竞品、域名标签、缺采、同点恢复、未授权事实、官网与 API 隔离。浏览器下载并解包，检查不含私密会话。合成点位与真实多地部署分开验收 |
 
 [升级验收与回退](geo-upgrade-acceptance.md)记录合成数据、官网原话与未验证项。不得将私有会话地址、客户资料或含原文的产物纳入测试夹具。
 

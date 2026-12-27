@@ -177,11 +177,18 @@ export async function readTurn(page: Page, target: Target, question: string, ini
         }
         if (text.trim()) result.push(text.trim());
       }
-      return result.join("\n\n");
+      const links = new Set<string>();
+      for (const node of roots) for (const a of node.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+        if (!a.getClientRects().length || getComputedStyle(a).visibility !== "visible" || (exclude && a.closest(exclude))) continue;
+        if (!/^https?:$/.test(a.protocol) || a.username || a.password || !a.hostname || a.hostname === location.hostname) continue;
+        // Visible outbound links are leads only. Drop query strings and fragments, which may carry identifiers.
+        if (links.size < 200) links.add(a.origin + a.pathname);
+      }
+      return { text: result.join("\n\n"), links: [...links] };
     },
     { question, exclude, turn, done },
   );
-  if (result.length < 30 || !validConsumerAnswer(question, result)) return {};
+  if (!result || result.text.length < 30 || !validConsumerAnswer(question, result.text)) return {};
   const label = mode ? (await visible(mode).allInnerTexts()).join("\n").trim() : "";
   const model =
     target.id === "glm"
@@ -191,7 +198,7 @@ export async function readTurn(page: Page, target: Target, question: string, ini
         : undefined;
   const modeLabel = (target.id === "qwen" ? model?.slice(5) : label.split("\n").at(-1)) || "未记录";
   if (officialConversation(target.id, page.url()) !== sourceUrl) return {};
-  return { response: { sourceUrl, answer: result, model, mode: modeLabel.slice(0, 100) } };
+  return { response: { sourceUrl, answer: result.text, ...(result.links.length ? { citations: result.links } : {}), model, mode: modeLabel.slice(0, 100) } };
 }
 
 export async function collect(

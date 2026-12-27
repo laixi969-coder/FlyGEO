@@ -4,6 +4,7 @@ import { hasNumberReference } from "@/lib/geo/factNumbers";
 import { savedLocally } from "@/store/workspaceStorage";
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import { scriptSafeJson } from "@/lib/geo/exportText";
+import { FactRegister } from "@/components/brands/FactRegister";
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, Copy, FileSpreadsheet, FileText, Loader2, PenLine, Plus, Trash2, X } from "lucide-react";
@@ -416,6 +417,7 @@ export default function LibraryPage() {
                   />
                 </label>
               </div>
+              <FactRegister key={brand.id} rows={archive.editorial ?? []} onChange={editorial=>setArchive({...archive,editorial})} />
               <label className="block space-y-1">品牌别名
                 <input className="fg-input w-full" value={aliasText} onChange={(e) => setAliasText(e.target.value)} placeholder="多个别名用顿号分隔" />
               </label>
@@ -1175,6 +1177,7 @@ export default function LibraryPage() {
                     updatedAt: new Date().toISOString(),
                   };
                   const nextArchive: BrandArchive = {
+                    editorial: archive.editorial,
                     legalEntity: intake.archive.legalEntity || archive.legalEntity,
                     products: [
                       ...archive.products,
