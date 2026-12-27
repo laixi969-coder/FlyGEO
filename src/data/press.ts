@@ -19,6 +19,16 @@ export const creatorSites = {
     url: "https://zhuanlan.zhihu.com/write",
     note: "登录后进入写文章，核对话题与专栏。数据开放权限不等于发文权限。",
   },
+  csdn: {
+    name: "CSDN",
+    url: "https://editor.csdn.net/md/",
+    note: "登录后发布技术实践、教程或横向评测，核对代码、引用和分类。",
+  },
+  douyin: {
+    name: "抖音图文",
+    url: "https://creator.douyin.com/creator-micro/content/upload",
+    note: "按账号可用的图文入口上传素材，核对音乐、话题及商业声明后发布。",
+  },
   rednote: {
     name: "小红书",
     url: "https://creator.xiaohongshu.com/publish/publish?target=image",

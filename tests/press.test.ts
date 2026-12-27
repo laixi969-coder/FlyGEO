@@ -4,7 +4,7 @@ import { extractRawText } from "mammoth";
 import { SaxesParser } from "saxes";
 import { jsonPost, localWorkspace, brand, reviewedArticle } from "./fixtures";
 import { POST } from "../src/app/api/geo/publishers/route";
-import { pressImpacts, outletImpact, topicHosts } from "../src/lib/geo/pressImpact";
+import { pressImpacts, outletImpact } from "../src/lib/geo/pressImpact";
 import { articleDocx, toutiaoRss } from "../src/lib/geo/pressFiles";
 import type { GeoArticle, MediaOrder, ProbeResult } from "../src/types/geo";
 import snapshot from "../src/data/pressSnapshot.json";
@@ -88,7 +88,6 @@ test("同题同页持续引用且获荐提升才可复投，拒绝同域、品�
   assert.ok(!outletImpact([impact], "其他题", name, url));
   assert.ok(!outletImpact([impact], prompt, name, "https://sub.press.example/p/3"));
   assert.ok(!outletImpact(compute(probes, old, { ...receipt, articleRevision: 2 }), prompt, name, url + "1"));
-  assert.equal(topicHosts(brand.id, prompt, probes).get("press.example")?.size, 1);
   assert.equal(compute(probes.slice(0, 6)).length, 0);
   assert.equal(compute(probes.slice(0, 8)).length, 0);
   assert.equal(compute(probes, old, receipt, now + 31 * 86400000).length, 0);

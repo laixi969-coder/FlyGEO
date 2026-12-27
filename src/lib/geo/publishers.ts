@@ -40,6 +40,8 @@ export type Publication = {
   resourceType?: "website" | "wemedia";
   remoteBrand?: string;
   chargedFen?: number;
+  placementKey?:string;
+  trial?: { key: string; host: string; platform: import("@/types/geo").DomesticPlatformId; at: string };
   created: number;
   updated: number;
 };

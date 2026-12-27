@@ -1,3 +1,4 @@
+import { referenceCards } from "./references";
 import type { Page } from "playwright";
 import type { ConsumerPlatformId } from "../../src/types/geo";
 import {
@@ -245,6 +246,10 @@ export async function collect(
       stableSince = Date.now();
     }
     if (response && Date.now() - stableSince >= 5000) {
+      const reader = readers[target.id];
+      const references = await referenceCards(page, target.id, reader.turn ?? reader.answer).catch(() => []);
+      if (officialConversation(target.id, page.url()) !== response.sourceUrl || await verificationVisible(page))
+        return { http, status: "review" };
       return {
         http,
         status: "collected",
@@ -253,6 +258,7 @@ export async function collect(
           question,
           channel: "official_web",
           ...response,
+          ...(references.length ? { references } : {}),
           device: "desktop",
           region: "未核实",
           session: persistent ? "unknown" : "guest",

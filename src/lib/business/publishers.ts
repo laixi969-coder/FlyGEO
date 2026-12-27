@@ -1,3 +1,5 @@
+import { checkTrial, placementKey } from "./firstPlacement";
+import { hostOf } from "../geo/firstPlacement";
 import { stillPublished } from "@/lib/server/pressPage";
 import { publicationLink } from "@/lib/geo/gatewayDispatcher";
 import { outletImpact, type Impact } from "@/lib/geo/pressImpact";
@@ -324,10 +326,12 @@ export async function publisherAction(owner: string, input: Input, recheck: () =
   if (unicorn && Array.from(title).length > 50) throw new BusinessError("独角兽标题最多 50 字，请修改原稿");
   const remote = unicorn ? await unicornQuote(a, input.slot as Placement, input.remoteBrand) : undefined;
   const slot = matrix
-    ? await quote(a.key, input.slot as Placement, mode === "live" && !!input.impact)
+    ? await quote(a.key, input.slot as Placement, mode === "live" && !!(input.impact || input.trial))
     : remote?.slot;
   const impact = paid && mode === "live" ? input.impact : undefined;
-  if (paid && mode === "live" && (action === "submit" || impact))
+  if (input.trial && (!paid || mode !== "live" || impact)) throw new BusinessError("首投与复投不能混用", 422);
+  const trial = input.trial ? await checkTrial(owner, article!, slot!, input.trial) : undefined;
+  if (!trial && paid && mode === "live" && (action === "submit" || impact))
     await requireImpact(impact, article!, slot!, Date.now(), input.brandName);
   const destination = slot?.name ?? a.site;
   const fen = slot?.fen ?? 0;
@@ -343,6 +347,8 @@ export async function publisherAction(owner: string, input: Input, recheck: () =
       slot,
       remote?.brand,
       impact,
+      trial,
+      input.trial,
       impact ? input.brandName : undefined,
       cover,
       html,
@@ -367,6 +373,12 @@ export async function publisherAction(owner: string, input: Input, recheck: () =
     articleId: article?.id,
     revision: article?.revision,
     contentHash,
+    trial,
+    placementKey:
+      trial?.key ??
+      (impact && slot?.sample
+        ? placementKey(owner, brand, article!.targetPrompt, hostOf(slot.sample))
+        : undefined),
     state: "sending",
     note: "已锁定提交，等待回执",
     created: now,
@@ -379,8 +391,18 @@ export async function publisherAction(owner: string, input: Input, recheck: () =
       throw new BusinessError("发文账号已变更，请重新预览", 409);
     if (db().prepare("SELECT 1 FROM publisher_orders WHERE reservation=?").get(reservation))
       throw new BusinessError("该稿已在此渠道提交，请查原单，未重复提交", 409);
+    if (
+      trial &&
+      db()
+        .prepare(
+          "SELECT 1 FROM publisher_orders WHERE owner=? AND brand=? AND reservation IS NOT NULL AND json_extract(receipt,'$.placementKey')=?",
+        )
+        .get(...scope, trial.key)
+    )
+      throw new BusinessError("本题在该媒体已有首投，请查原单或复测后再投", 409);
     if (action === "submit") {
       if (
+        (trial && input.acceptTrial !== true) ||
         (unicorn && input.acceptSettlement !== true) ||
         input.confirm !== mode ||
         input.maxFen !== fen ||

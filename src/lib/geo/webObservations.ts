@@ -1,3 +1,4 @@
+import {sourceCards,type SourceCard} from "./pressReferences";
 import { validStation } from "./samplingPlan";
 import { safeLink } from "./sourceLinks";
 import type { BrandProfile, ConsumerContext, ConsumerPlatformId, MonitorPrompt, ProbeResult } from "@/types/geo";
@@ -18,6 +19,8 @@ export interface WebObservation extends Partial<ConsumerContext> {
   observedAt: string;
   sentAt?: string;
   citations?: string[];
+  references?: SourceCard[];
+  pressSeal?: string;
   device?: "desktop" | "mobile";
 }
 
@@ -59,10 +62,14 @@ export function importWebObservations(input: unknown, brand: BrandProfile, promp
       if (field !== undefined && (typeof field !== "string" || field.length > 100)) fail("地区、模式和模型各限 100 字。");
     }
     if (row.station !== undefined && !validStation(row.station, row.region)) fail("请提供有效的采集点代号和登记城市。");
+    const references=sourceCards(row.references);
+    if(row.references!==undefined&&(!Array.isArray(row.references)||row.references.length!==references.length))fail("来源卡片格式有误或重复。");
     const domesticPlatform = DOMESTIC_PLATFORMS.find(p => p.id === platform.id)?.id;
     const entry = channel === "official_web" ? "官网" : "应用";
     const item: ProbeResult = {
       id: "web-" + crypto.randomUUID(), brandId: brand.id, promptId: prompt.id, promptText: prompt.text,
+      ...(references.length?{references}:{}),
+      ...(typeof row.pressSeal==="string"&&row.pressSeal.length<=50000?{pressSeal:row.pressSeal}:{}),
       domesticPlatform, consumerPlatform: platform.id,
       observationChannel: channel, observationDevice: row.device, observationUrl: url || undefined,
       observationContext: { session: row.session || "unknown", region: row.region?.trim() || "未记录",

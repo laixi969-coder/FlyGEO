@@ -25,7 +25,7 @@ export async function downloadAssistant() {
   };
   const targets = Object.fromEntries(
     Object.entries({ ...creatorSites, ...pressSites })
-      .filter(([id]) => id !== "rednote")
+      .filter(([id]) => id !== "rednote" && id !== "douyin")
       .map(([id, { name, url }]) => [id, { name, url, hosts: [new URL(url).hostname, ...(extras[id] ?? [])] }]),
   );
   files["sites.js"] = strToU8("const config=" + JSON.stringify({ origin: location.origin, targets }) + ";");
@@ -41,7 +41,7 @@ export async function downloadAssistant() {
   downloadPress("FlyGEO-发文助手.zip", zipSync(files));
 }
 
-export async function notePack(article: GeoArticle) {
+export async function notePack(article: GeoArticle, channel = "小红书") {
   const canvas = document.createElement("canvas");
   canvas.width = 1080;
   canvas.height = 1440;
@@ -91,5 +91,5 @@ export async function notePack(article: GeoArticle) {
     );
     files[String(i + 1).padStart(2, "0") + ".png"] = new Uint8Array(await blob.arrayBuffer());
   }
-  downloadPress("小红书-" + article.title.slice(0, 42) + ".zip", zipSync(files, { level: 0 }));
+  downloadPress(channel + "-" + article.title.slice(0, 42) + ".zip", zipSync(files, { level: 0 }));
 }

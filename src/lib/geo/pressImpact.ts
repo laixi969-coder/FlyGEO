@@ -143,25 +143,3 @@ export function impactLabel(x: Impact) {
     (p.n + r.n)
   );
 }
-
-export function topicHosts(brandId: string, prompt: string | undefined, probes: ProbeResult[]) {
-  const hosts = new Map<string, Set<string>>();
-  if (!prompt || brandId === DEMO_BRAND_ID) return hosts;
-  for (const p of probes) {
-    if (
-      p.brandId !== brandId ||
-      p.promptText !== prompt ||
-      p.searchEvidence !== "confirmed" ||
-      p.providerMode !== "live" ||
-      !p.answerText.trim()
-    )
-      continue;
-    for (const [key, link] of answerLinks(p)) {
-      if (!link.provider) continue;
-      const host = new URL(key).hostname;
-      if (!hosts.has(host)) hosts.set(host, new Set());
-      hosts.get(host)!.add(p.engineName);
-    }
-  }
-  return hosts;
-}

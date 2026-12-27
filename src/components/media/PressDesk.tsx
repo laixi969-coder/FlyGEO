@@ -6,8 +6,17 @@ import { articleDocx, toutiaoRss } from "@/lib/geo/pressFiles";
 import { downloadAssistant, downloadPress, notePack } from "@/lib/geo/pressDownloads";
 import { DEMO_BRAND_ID } from "@/lib/geo/measurements";
 import { publishIssue } from "@/lib/geo/publication";
-import { impactLabel, outletImpact, topicHosts, type Impact } from "@/lib/geo/pressImpact";
-import type { BrandProfile, GeoArticle, ProbeResult } from "@/types/geo";
+import { DOMESTIC_PLATFORMS } from "@/lib/geo/consumerEvidence";
+import {
+  compareSignal,
+  hostOf,
+  signalLabel,
+  platformLabel,
+  type PressSignal,
+  type FirstPlacements,
+} from "@/lib/geo/firstPlacement";
+import { impactLabel, outletImpact, type Impact } from "@/lib/geo/pressImpact";
+import type { BrandProfile, GeoArticle } from "@/types/geo";
 
 const items = snapshot.items as Listing[];
 const primary = "fg-btn-primary h-9 px-4 text-sm disabled:opacity-50";
@@ -17,22 +26,40 @@ const link = "font-medium text-[var(--accent)] hover:underline";
 const subtle = "text-xs leading-5 text-[var(--ink-3)]";
 const tab = (selected: boolean) => (selected ? primary : btn);
 const sites = { ...creatorSites, ...pressSites };
+function SourceSummary({ signal, vendor }: { signal: PressSignal; vendor?: string }) {
+  return (
+    <div className={subtle + " max-w-full break-words"}>
+      <div>
+        {vendor && vendor + " · "}
+        {signal.host}
+      </div>
+      <div>{signalLabel(signal)}</div>
+      {!!signal.rivals.length && (
+        <div className="font-medium text-[var(--accent)]">
+          {signal.rivals.map((r) => r.name + " · " + r.attitude).join("，")}
+        </div>
+      )}
+    </div>
+  );
+}
 type Target = keyof typeof sites;
 type Props = {
   brand: BrandProfile;
   articles: GeoArticle[];
   ready: boolean;
-  probes: ProbeResult[];
+  id: string;
+  pick: (id: string) => void;
+  first: FirstPlacements;
   impacts: Impact[];
 };
-export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
+export function PressDesk({ brand, articles, ready, id, pick, first, impacts }: Props) {
   const [news, setNews] = useState(false);
   const [site, choose] = useState<Target>("baijiahao");
   const [portal, setPortal] = useState<Portal | "">("");
-  const [id, pick] = useState("");
+
   const [query, search] = useState("");
   const [budget, limit] = useState("");
-  const [show, filter] = useState("proven");
+  const [show, filter] = useState("first");
   const [published, time] = useState("");
   const [notice, say] = useState("");
   const [busy, run] = useState(false);
@@ -42,7 +69,7 @@ export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
   useEffect(() => {
     readOnly(document.documentElement.dataset.view === "preview");
     const params = new URLSearchParams(location.search);
-    pick(params.get("article") || "");
+
     const q = params.get("outlet");
     if (q) {
       setNews(true);
@@ -53,7 +80,36 @@ export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
   }, []);
   const article = articles.find((a) => a.id === id);
   const prompt = article?.targetPrompt;
-  const hosts = topicHosts(brand.id, prompt, probes);
+  const top = first.free.find((f) => f.signal);
+  useEffect(() => {
+    stage(undefined);
+    say("");
+    select(undefined);
+    time("");
+    if (!news) choose(top?.site || "baijiahao");
+  }, [id]);
+  const matches = items
+    .filter((r) => r.readable && first.signals.has(hostOf(r.sample)) && !first.previous.has(hostOf(r.sample)))
+    .sort(
+      (a, b) =>
+        compareSignal(first.signals.get(hostOf(a.sample)), first.signals.get(hostOf(b.sample))) ||
+        (a.price ?? Infinity) - (b.price ?? Infinity),
+    );
+  function openMatch(r: Listing) {
+    reset();
+    setNews(true);
+    filter("first");
+    setPortal(r.site);
+    search("");
+    limit("");
+    select(r);
+    choose(r.site);
+  }
+  function chooseFree(key: Creator) {
+    reset();
+    setNews(false);
+    choose(key);
+  }
   const proof = impacts.filter((x) => !article || x.prompt === prompt);
   const rows = items
     .filter(
@@ -67,23 +123,34 @@ export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
     .map((r) => {
       const host = r.readable && r.sample ? new URL(r.sample).hostname : "";
       const match = host && outletImpact(proof, prompt, r.name, r.sample);
-      return { r, host, match, engines: hosts.get(host) };
+      return { r, host, match, signal: first.signals.get(host) };
     })
     .filter(
       (x) =>
         show === "all" ||
         (show === "sample" && x.host) ||
-        (show === "signal" && x.engines) ||
+        (show === "first" && x.signal && !first.previous.has(x.host)) ||
+        (show === "signal" && x.signal) ||
         (show === "proven" && x.match),
     )
-    .sort((a, b) => Number(!!b.match) - Number(!!a.match) || (b.engines?.size ?? 0) - (a.engines?.size ?? 0));
+    .sort(
+      (a, b) =>
+        Number(!!b.match) - Number(!!a.match) ||
+        compareSignal(a.signal, b.signal) ||
+        (a.r.price ?? Infinity) - (b.r.price ?? Infinity),
+    );
   const current = sites[site];
   const merchant = news ? pressSites[site as Portal] : undefined;
   const issue =
     !ready || preview || brand.id === DEMO_BRAND_ID
       ? "请在可编辑的自有品牌中准备稿件"
       : publishIssue(article, brand);
-  const canStage = !news || (selected?.readable && !!outletImpact(proof, prompt, selected.name, selected.sample));
+  const selectedHost = hostOf(selected?.sample);
+  const canStage =
+    !news ||
+    (selected?.readable &&
+      (!!outletImpact(proof, prompt, selected.name, selected.sample) ||
+        (first.signals.has(selectedHost) && !first.previous.has(selectedHost))));
   const staged = job && job.site === site && job.article === article && !issue && canStage;
   function reset() {
     stage(undefined);
@@ -105,7 +172,7 @@ export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
   function switchTo(paid: boolean) {
     reset();
     setNews(paid);
-    choose(paid ? portal || "hezi" : "baijiahao");
+    choose(paid ? portal || "hezi" : top?.site || "baijiahao");
   }
   function url(provider: string) {
     return (
@@ -144,10 +211,117 @@ export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
       </select>
       <div className="space-y-2 rounded-xl bg-[var(--accent-soft)] p-4 text-sm leading-6 break-words">
         {prompt && <div className="font-medium">{prompt}</div>}
+        {prompt && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-1">
+              <strong>首次试投 · 先看自有账号</strong>
+              <span className={subtle}>
+                近 30 天 · 同题 {first.samples} 条回答 · {first.platforms.size}/7 平台
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {DOMESTIC_PLATFORMS.map((p) => (
+                <span
+                  key={p.id}
+                  className={
+                    "rounded-md px-2 py-1 text-xs " +
+                    (first.platforms.has(p.id)
+                      ? "bg-[var(--accent)] text-white"
+                      : "bg-[var(--bg)] text-[var(--ink-3)]")
+                  }
+                >
+                  {p.webName || p.name} {first.platforms.has(p.id) ? "已测" : "待测"}
+                </span>
+              ))}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {first.free
+                .filter((f) => f.signal)
+                .map(({ site, signal }) => (
+                  <button
+                    key={site}
+                    className="flex min-w-0 flex-col rounded-xl bg-[var(--bg)] p-3 text-left hover:ring-1 hover:ring-[var(--accent)]"
+                    onClick={() => chooseFree(site)}
+                  >
+                    <strong>{creatorSites[site].name} · 自有账号 ¥0 →</strong>
+                    <SourceSummary signal={signal!} />
+                  </button>
+                ))}
+              {matches.slice(0, 3).map((r) => (
+                <button
+                  key={r.site + r.name}
+                  className="flex min-w-0 flex-col rounded-xl bg-[var(--bg)] p-3 text-left hover:ring-1 hover:ring-[var(--accent)]"
+                  onClick={() => openMatch(r)}
+                >
+                  <strong>
+                    {r.name} · {r.price ? "参考 ¥" + r.price : "登录询价"} →
+                  </strong>
+                  <SourceSummary vendor={pressSites[r.site].name} signal={first.signals.get(hostOf(r.sample))!} />
+                </button>
+              ))}
+            </div>
+            {!top && !matches.length && (
+              <p>
+                {first.samples
+                  ? "暂未匹配可发刊位，可先用下方自有账号做免费试验。"
+                  : "尚无同题实测。可立即用自有账号免费发稿，建议先采集基线。"}
+              </p>
+            )}
+            <p className={subtle}>
+              按同题来源精确匹配主机名。自有账号按无媒体采购费计，需有发布权限。同域不保证新稿获引，首投后登记发布页再复测。
+            </p>
+            {!!first.rivals.length && (
+              <details className="text-xs">
+                <summary className="cursor-pointer font-medium">
+                  同题竞品与回答依据 · {[...new Set(first.rivals.map((x) => x.name))].join("、")}
+                </summary>
+                {first.rivals.map((x) => (
+                  <p className="mt-2 leading-5" key={x.platform + x.name + x.attitude}>
+                    {platformLabel(x.platform)} · {x.name} · {x.attitude} · {x.reason || x.quote}
+                  </p>
+                ))}
+              </details>
+            )}
+            {!!first.ranked.length && (
+              <details className="text-xs">
+                <summary className="cursor-pointer font-medium">
+                  查看原始来源与竞品关联 · {first.ranked.length} 个主机名
+                </summary>
+                <div className="max-h-72 space-y-2 overflow-auto py-2 leading-5">
+                  {first.ranked.map((s) => (
+                    <div className="rounded-lg bg-[var(--bg)] p-3" key={s.host}>
+                      <strong>
+                        {s.host} · {signalLabel(s)}
+                      </strong>
+                      {s.rivals.map((r) => (
+                        <p className="font-medium" key={r.platform + r.name + r.attitude}>
+                          来源标题或相邻链接关联 · {platformLabel(r.platform)} · {r.name} · {r.attitude} ·{" "}
+                          {r.reason || r.quote}
+                        </p>
+                      ))}
+                      {s.references.map((r, i) => (
+                        <p key={i} className="break-all">
+                          {r.url ? (
+                            <a target="_blank" rel="noreferrer" className={link} href={r.url}>
+                              {r.title && r.title !== r.host ? r.title : r.url} ↗
+                            </a>
+                          ) : (
+                            r.title + " · 平台仅展示标题与域名"
+                          )}
+                        </p>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
+          </>
+        )}
+        <div className="border-t border-[var(--border)] pt-2" />
         <strong>
           {proof.length
             ? new Set(proof.map((x) => x.url)).size + " 个发布页出现持续获荐提升"
-            : "暂无满足复投条件的发布页，建议先从自有账号验证"}
+            : "尚无复投依据，不影响首次试投"}
         </strong>
         {proof.map((x) => (
           <div key={x.articleId + x.engine}>
@@ -164,11 +338,11 @@ export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
           </div>
         ))}
         <p className={subtle}>
-          先做
+          想比较获荐率，建议在发布前用联网 API 采集
           <a className={link} href="/probes">
             同题基线
           </a>
-          ，再登记原文并
+          ，发布后登记原文并
           <a className={link} href="/effect">
             定期复测
           </a>
@@ -218,6 +392,7 @@ export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
                 filter(e.target.value);
               }}
             >
+              <option value="first">首投候选 · 同题来源</option>
               <option value="proven">仅可复投</option>
               <option value="signal">同题同域引用线索</option>
               <option value="sample">可读样例</option>
@@ -242,7 +417,7 @@ export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
           </p>
           {rows.length ? (
             <div className="max-h-80 overflow-auto divide-y divide-[var(--border)]">
-              {rows.map(({ r, host, match, engines }) => (
+              {rows.map(({ r, host, match, signal }) => (
                 <div
                   key={r.site + r.name}
                   className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm"
@@ -254,8 +429,8 @@ export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
                     <div className={subtle}>
                       {match
                         ? impactLabel(match)
-                        : engines
-                          ? "同题同域线索 · " + [...engines].join("、") + " · 尚未验证该刊位"
+                        : signal
+                          ? signalLabel(signal) + (first.previous.has(host) ? " · 已发稿待复测" : " · 首投候选")
                           : host
                             ? "样例可读 · 缺少获荐提升证据"
                             : "样例未通过网页初筛"}
@@ -274,7 +449,13 @@ export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
                       choose(r.site);
                     }}
                   >
-                    {selected === r ? "已选" : match ? "核对刊位" : "查看渠道"}
+                    {selected === r
+                      ? "已选"
+                      : match
+                        ? "核对刊位"
+                        : signal && !first.previous.has(host)
+                          ? "准备首投"
+                          : "查看渠道"}
                   </button>
                 </div>
               ))}
@@ -310,7 +491,7 @@ export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          {Object.entries(creatorSites).map(([key, target]) => (
+          {first.free.map(({ site: key }) => (
             <button
               key={key}
               className={tab(site === key)}
@@ -320,7 +501,7 @@ export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
                 choose(key as Creator);
               }}
             >
-              {target.name}
+              {creatorSites[key].name}
             </button>
           ))}
         </div>
@@ -347,13 +528,13 @@ export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
               )}
             </div>
             <p className={subtle}>
-              {current.note} {news && !canStage && "缺少该刊位的复投证据，仅供查阅，暂不转交稿件。"}
+              {current.note} {news && !canStage && "未匹配首投或复投条件，仅供查阅。"}
             </p>
           </div>
           {canStage && (
             <>
               <div className="flex flex-wrap items-center gap-2">
-                {site !== "rednote" ? (
+                {site !== "rednote" && site !== "douyin" ? (
                   <button
                     disabled={!!issue || busy}
                     className={primary}
@@ -368,7 +549,9 @@ export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
                   <button
                     disabled={!!issue || busy}
                     className={primary}
-                    onClick={() => act(() => notePack(article!), "已生成笔记图片和原文，请逐页核对后上传。")}
+                    onClick={() =>
+                      act(() => notePack(article!, current.name), "已生成笔记图片和原文，请逐页核对后上传。")
+                    }
                   >
                     下载图文包
                   </button>
@@ -434,7 +617,7 @@ export function PressDesk({ brand, articles, ready, probes, impacts }: Props) {
                   </button>
                 </details>
               )}
-              {site !== "rednote" && (
+              {site !== "rednote" && site !== "douyin" && (
                 <div className={subtle}>
                   <button
                     disabled={busy}

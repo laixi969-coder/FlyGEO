@@ -1,3 +1,5 @@
+import {sourceCards} from "../geo/pressReferences";
+import {sealSources} from "./firstPlacement";
 import { randomUUID } from "node:crypto";
 import { atomic, BusinessError, db } from "./database";
 import {
@@ -101,7 +103,7 @@ function canRetry(a: Attempt, now: number) {
   );
 }
 
-function accept(task: Assignment, node: NodeSite, sent: string, r: WebObservation | undefined, now: number) {
+function accept(task: Assignment, node: NodeSite, sent: string, r: WebObservation | undefined, now: number,owner:string,brand:string) {
   if (
     !r ||
     r.question !== task.question ||
@@ -123,7 +125,10 @@ function accept(task: Assignment, node: NodeSite, sent: string, r: WebObservatio
   const sourceUrl = officialConversation(task.platform, r.sourceUrl);
   if (!sourceUrl) return "invalid";
   if (beijingDay(r.observedAt) !== task.day) return "outside_day";
+  const references=sourceCards(r.references);
+  if(r.references!==undefined&&(!Array.isArray(r.references)||references.length!==r.references.length))return "invalid";
   const observation: WebObservation = {
+    ...(references.length?{references,pressSeal:sealSources(owner,brand,task.question,task.platform,r.observedAt,references)}:{}),
     question: task.question,
     platform: task.platform,
     sentAt: sent,
@@ -194,7 +199,7 @@ export function guestWork(node: NodeSite, request: WorkerRequest, now = Date.now
     let state = request.state;
     if (state === "collected") {
       if (row.state !== "sent") throw new BusinessError("没有发题凭据。", 409);
-      state = accept(task, node, String(row.sent), request.observation, now);
+      state = accept(task, node, String(row.sent), request.observation, now,String(row.owner),String(row.brand));
     } else if (
       typeof state !== "string" ||
       !Object.hasOwn(guestReasons, state) ||

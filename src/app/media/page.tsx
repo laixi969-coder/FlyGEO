@@ -17,6 +17,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { PressDesk } from "@/components/media/PressDesk";
+import { firstPlacements } from "@/lib/geo/firstPlacement";
 import { pressImpacts } from "@/lib/geo/pressImpact";
 import { PublisherPanel } from "@/components/media/PublisherPanel";
 import { GeoShell } from "@/components/shell/GeoShell";
@@ -56,7 +57,14 @@ export default function MediaDistributionPage() {
   const brand = brands.find((b) => b.id === activeBrandId) || brands[0];
   const brandProbes = useMemo(() => getBrandMeasurements(probes, brand?.id, brand), [probes, brand]);
   const storage = React.useSyncExternalStore(subscribeStorage, storageStatus, () => "loading");
-  const brandArticles = articles.filter((a) => a.brandId === brand?.id);
+  const brandArticles = useMemo(() => articles.filter((a) => a.brandId === brand?.id), [articles, brand?.id]);
+  const [pressId, pickPress] = useState("");
+  React.useEffect(() => pickPress(new URLSearchParams(location.search).get("article") || ""), [brand?.id]);
+  const topic = brandArticles.find((a) => a.id === pressId)?.targetPrompt;
+  const first = useMemo(
+    () => brand ? firstPlacements(brand, topic, brandProbes, brandArticles) : null,
+    [brand, topic, brandProbes, brandArticles]
+  );
   const brandOrders = mediaOrders.filter((o) => o.brandId === brand?.id);
 
   const [typeFilter, setTypeFilter] = useState<"全部" | "自媒体" | "新闻媒体" | "海外媒体">("全部");
@@ -228,7 +236,7 @@ export default function MediaDistributionPage() {
     }
   };
 
-  if (!brand) {
+  if (!brand || !first) {
     return (
       <GeoShell>
         <div className="p-8 text-sm text-[var(--ink-3)]">请先新建品牌档案</div>
@@ -252,8 +260,8 @@ export default function MediaDistributionPage() {
 
         </div>
 
-        <PressDesk key={"press-"+brand.id} brand={brand} articles={brandArticles} ready={storage === "ready"} probes={brandProbes} impacts={impacts} />
-        <PublisherPanel impacts={impacts} key={brand.id} brand={brand} articles={brandArticles} ready={storage === "ready"} />
+        <PressDesk id={pressId} pick={pickPress} first={first} key={"press-"+brand.id} brand={brand} articles={brandArticles} ready={storage === "ready"} impacts={impacts} />
+        <PublisherPanel id={pressId} pick={pickPress} first={first} impacts={impacts} key={brand.id} brand={brand} articles={brandArticles} ready={storage === "ready"} />
         <div className="space-y-1">
           <h2 className="text-base font-semibold text-[var(--ink-1)]">参考目录与自定义网关</h2>
           <p className="text-xs text-[var(--ink-3)]">独立的自定义网关不参与 GEO 复投筛选。下列渠道、引擎标签和参考价未经实测，请勿据此付费。</p>

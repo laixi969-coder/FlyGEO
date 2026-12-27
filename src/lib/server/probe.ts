@@ -1,3 +1,6 @@
+import {sealSources} from "../business/firstPlacement";
+import {apiCards} from "../geo/firstPlacement";
+import {platformOfAnswer} from "../geo/domesticCoverage";
 import { unavailableReply } from "@/lib/geo/consumerEvidence";
 import { NextResponse } from "next/server";
 import { usesProviderOrigin, type ProbeTarget } from "@/data/engines";
@@ -252,7 +255,14 @@ export async function handleProbe(req: Request, customerId?: string) {
     const results: ProbeResult[] = [];
     const errors: Array<{ engineName: string; promptText: string; message: string; slot: number }> = [];
     for (const o of outcomes) {
-      if (o.ok) results.push(o.result);
+      if (o.ok) {
+        const row=o.result;
+        if(row.providerMode==="live"&&row.observationChannel==="api"&&row.sentiment!=="negative"&&row.recommendation!=="明确不推荐"){
+          const seal=sealSources(customerId?"customer:"+customerId:"workspace",row.brandId,row.promptText,platformOfAnswer(row),row.createdAt,apiCards(row));
+          if(seal)row.pressSeal=seal;
+        }
+        results.push(row);
+      }
       else errors.push(o.error);
     }
 

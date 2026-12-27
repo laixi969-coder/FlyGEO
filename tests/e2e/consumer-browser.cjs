@@ -309,3 +309,17 @@ test("仅提取当前已完成回答中的可见外链，隐藏链接与登录�
   const turn=await readTurn(page,target,question,"");
   assert.deepEqual(turn.response?.citations,["https://source.example/page"]);
 });
+
+test("千问折叠参考资料保留标题与主机，智谱只认来源标记，正文网址和站外推荐不冒充参考",async t=>{
+ const {referenceCards}=require("../../scripts/consumer/references.ts");
+ const {page,serve}=await offline(t);
+ serve(qwen()+'<div class="reference-wrap"><span onclick="document.querySelector(\'.deep-think-source\').hidden=false">2篇来源</span></div>'+
+   '<div hidden class="deep-think-source"><div class="source-item-x">1海报实践案例<br>blog.csdn.net</div><div class="source-item-y">2主图设计指引<br>www.ithome.com</div></div>'+
+   '<a href="https://unrelated.example/tracker">导航</a>');
+ await page.goto(site("qwen").home);
+ const cards=await referenceCards(page,"qwen",".answer-common-card");
+ assert.deepEqual(cards,[{host:"blog.csdn.net",title:"海报实践案例"},{host:"www.ithome.com",title:"主图设计指引"}]);
+ serve(glm.replace(answer,answer+'<span class="search-source-placeholder"><a href="https://m.toutiao.com/article/323?token=private">头条</a></span><a href="https://wrong.example/post">正文字样</a>'));
+ await page.goto(site("glm").home);
+ assert.deepEqual(await referenceCards(page,"glm",".assistant-message-item"),[{host:"m.toutiao.com",title:"头条",url:"https://m.toutiao.com/article/323"}]);
+});

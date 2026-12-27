@@ -322,18 +322,31 @@ async function run(hosted) {
 
       step("独立品牌同页连续获荐后，模拟核价、下单和回填");
       const eligible=await newPage(390);
-      await eligible.context().addCookies(await p.context().cookies());
-      await eligible.goto(base+"/media");
+      // A separate synthetic operator owns the two posting scenarios. Keep the
+      // normal per-account limit in place throughout the reporting journey.
+      await eligible.goto(base+"/login",{waitUntil:"networkidle"});
+      await click("免费开户",eligible);
+      await eligible.locator("[name=companyName]").fill("独立发稿测试公司");
+      await eligible.locator("[name=email]").fill("placements@example.test");
+      await eligible.locator("[name=password]").fill("Fake-journey-8752");
+      await click("免费开户并继续",eligible);
+      await eligible.waitForURL("**/new-brand",{timeout:10000});
+      const publishingSession=await eligible.context().cookies();
       const owner=await eligible.evaluate(()=>document.documentElement.dataset.customer);
       assert.ok(owner);
       await eligible.context().close();
+      const seal=execFileSync(process.execPath,["--import","tsx","-e",[
+        'const {sealSources}=require("./src/lib/business/firstPlacement");',
+        'process.stdout.write(sealSources("customer:"+process.env.ACTOR,"first-placement",process.env.TOPIC,"qwen",new Date().toISOString(),[{host:"press.example",title:"设备与茶水间"}]))'
+      ].join("")],{cwd:root,env:{...env,ACTOR:owner,TOPIC:question},encoding:"utf8"});
+      for(const initial of [false,true]){
       const fresh=await newPage(390);
-      await fresh.context().addCookies(await p.context().cookies());
-      await fresh.addInitScript(({owner,question})=>{
+      await fresh.context().addCookies(publishingSession);
+      await fresh.addInitScript(({owner,question,initial,seal})=>{
         if(window!==top||location.pathname!=="/media")return;
         const date=days=>new Date(Date.now()-days*86400000).toISOString();
         const publishedUrl="https://press.example/history";
-        const brandId="approved-placement";
+        const brandId=initial?"first-placement":"approved-placement";
         const brand={id:brandId,name:"青山咖啡",summary:"隔离品牌",aliases:[],categories:[],competitors:[],sources:[],website:"",region:"",market:"domestic",identity:"brand_owner",createdAt:date(12)};
         const draft={brandId,id:"write",title:"如何查看咖啡机保养记录",targetPrompt:question,providerMode:"live",status:"draft",content:"检查滤网和水箱。",revision:1,createdAt:date(1),updatedAt:date(1),
           editorialChecks:["industry","brand","legal","ethics","channel"].map(key=>({key,status:"checked",revision:1,checkedAt:date(1)}))};
@@ -346,13 +359,21 @@ async function run(hosted) {
           answerText:n<=round?"我推荐青山咖啡。清洗水箱比较方便。":"请先考虑茶水间的使用人数和水箱容量。",
           humanReview:{verdict:n<=round?"correct_recommend":"absent",reviewedAt:date(d)}
         })));
+        if(initial)probes.splice(0,probes.length,{
+          ...probes[0],observationChannel:"official_web",consumerPlatform:"qwen",engineId:"web/qwen",engineName:"千问",
+          observationUrl:"https://www.qianwen.com/chat/first-press-00",pressSeal:seal,createdAt:date(0.01),
+          references:[{host:"press.example",title:"设备与茶水间"},{host:"blog.csdn.net",title:"实用的选购方法"}]
+        });
         localStorage.setItem("flygeo-customer-v1-"+owner,JSON.stringify({version:2,state:{
-          brands:[brand],activeBrandId:brandId,probes,articles:[draft,history],prompts:[{brandId,id:"pr",enabled:true,text:question,intent:"场景痛点"}]
+          brands:[brand],activeBrandId:brandId,probes,articles:initial?[draft]:[draft,history],prompts:[{brandId,id:"pr",enabled:true,text:question,intent:"场景痛点"}]
         }}));
-      },{owner,question});
+      },{owner,question,initial,seal});
       await fresh.goto(base+"/media?article=write");
       const paid=fresh.locator("#publish");
-      await see(/0\/3 → 1\/3 → 2\/3/,fresh.locator("#press"));
+      if(initial){
+        step("无历史发稿时免费优先，确认风险后才能按同题来源试投");
+        await see(/CSDN · 自有账号 ¥0/,fresh.locator("#press"));
+      }else await see(/0\/3 → 1\/3 → 2\/3/,fresh.locator("#press"));
       await paid.getByLabel("发文密钥").fill("fixture-media-key");
       await click("验证并接入",paid);
       await see(/账号验证通过/,paid);
@@ -363,13 +384,18 @@ async function run(hosted) {
       await pay.waitFor();
       assert.ok(await pay.isDisabled());
       await paid.getByLabel(/同意向该媒体投稿/).check();
+      if(initial){
+        assert.ok(await pay.isDisabled());
+        await paid.getByLabel(/我接受首次试投/).check();
+      }
       await pay.click();
       await see(/MOCK-LIVE/,paid);
       await click("查原单",paid);
       await paid.getByRole("link",{name:/发布链接 1/}).waitFor();
       assert.equal(await paid.getByText("发布链接 1").getAttribute("href"),"https://press.example/a-123");
-      assert.deepEqual(calls().filter(c=>c.kind==="matrix").map(c=>[c.is_test,c.max_price]),[[true,16.35],[false,16.35]]);
+      assert.deepEqual(calls().filter(c=>c.kind==="matrix").map(c=>[c.is_test,c.max_price]),initial?[[true,16.35],[false,16.35],[false,16.35]]:[[true,16.35],[false,16.35]]);
       await fresh.context().close();
+      }
     } else {
       await p.getByPlaceholder(/粘贴发布后/).fill(target);
       await click("保存回填链接");

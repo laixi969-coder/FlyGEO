@@ -5,6 +5,7 @@ import { api } from "@/lib/business/client";
 import { DEMO_BRAND_ID } from "@/lib/geo/measurements";
 import { readPublications } from "@/lib/geo/publisherClient";
 import { impactLabel, outletImpact, type Impact } from "@/lib/geo/pressImpact";
+import { compareSignal, hostOf, signalLabel, platformLabel, type FirstPlacements } from "@/lib/geo/firstPlacement";
 import { publishIssue } from "@/lib/geo/publication";
 import {
   money,
@@ -30,17 +31,25 @@ const field = "fg-input h-9 w-full min-w-0 text-sm";
 const link = "text-[var(--accent)] hover:underline";
 const labels = { live: "正式发文", test: "接口测试", draft: "草稿" };
 const options = Object.keys(publishers) as Publisher[];
-type Props = { impacts: Impact[]; brand: BrandProfile; articles: GeoArticle[]; ready: boolean };
+type Props = {
+  id: string;
+  pick: (id: string) => void;
+  first: FirstPlacements;
+  impacts: Impact[];
+  brand: BrandProfile;
+  articles: GeoArticle[];
+  ready: boolean;
+};
 type Results = { items: Placement[]; page: number; more: boolean };
 type Preview = PublishPreview & { payload: Record<string, unknown>; article?: GeoArticle };
 const errors = (e: unknown) => (e instanceof Error ? e.message : "未收到有效回执，请查原单");
 
-export function PublisherPanel({ impacts, brand, articles, ready }: Props) {
+export function PublisherPanel({ id, pick, first, impacts, brand, articles, ready }: Props) {
   const [provider, choose] = useState<Publisher>("matrix");
   const [home, setHome] = useState<PublisherHome>({ polling: false, accounts: [], orders: [] });
   const [busy, setBusy] = useState(false);
   const [message, say] = useState("");
-  const [id, pick] = useState("");
+  const [trialAccepted, acceptTrial] = useState(false);
   const [remoteBrands, setRemoteBrands] = useState<{ id: string; name: string }[]>([]);
   const [remoteBrand, setRemoteBrand] = useState("");
   const [leads, setLeads] = useState<CitationLead[]>();
@@ -67,6 +76,8 @@ export function PublisherPanel({ impacts, brand, articles, ready }: Props) {
   const article = articles.find((a) => a.id === id);
   const issue = publishIssue(article, brand);
   const proof = slot && outletImpact(impacts, article?.targetPrompt, slot.name, slot.sample);
+  const signal = first.signals.get(hostOf(slot?.sample));
+  const trial = paid && !proof && !article?.publishedUrl ? signal?.trial : undefined;
   const brandId = brand.id;
   const reload = useCallback(async () => {
     setHome(await readPublications(brandId));
@@ -75,7 +86,7 @@ export function PublisherPanel({ impacts, brand, articles, ready }: Props) {
     const params = new URLSearchParams(location.search);
     setQuery(params.get("outlet") || "");
     if (params.get("provider") === "unicorn") choose("unicorn");
-    pick(params.get("article") || "");
+
     if (ready && !demo && document.documentElement.dataset.view !== "preview")
       void reload().catch((e) => say(errors(e)));
   }, [ready, demo, reload]);
@@ -152,9 +163,11 @@ export function PublisherPanel({ impacts, brand, articles, ready }: Props) {
   }
   async function prepare(mode: PublishMode) {
     confirm(false);
+    acceptTrial(false);
     const chosen = mode === "test" ? undefined : article;
     const payload = {
       impact: paid && chosen ? proof : undefined,
+      trial: chosen ? trial : undefined,
       brandName: paid && chosen && proof ? brand.name : undefined,
       mode,
       article: chosen && submissionArticle(chosen),
@@ -169,7 +182,7 @@ export function PublisherPanel({ impacts, brand, articles, ready }: Props) {
   async function submit(p: Preview) {
     if (
       !confirmed ||
-      (paid && p.order.mode === "live" && !proof) ||
+      (paid && p.order.mode === "live" && !proof && !(trial && trialAccepted && p.order.trial)) ||
       (p.article && (issue || article !== p.article))
     )
       return;
@@ -182,6 +195,7 @@ export function PublisherPanel({ impacts, brand, articles, ready }: Props) {
         confirm: p.order.mode,
         maxFen: p.order.fen,
         acceptSettlement: unicorn && confirmed,
+        acceptTrial: !!p.order.trial && trialAccepted,
       });
       say(receipt.note);
     } finally {
@@ -190,13 +204,15 @@ export function PublisherPanel({ impacts, brand, articles, ready }: Props) {
     }
   }
   const order = preview?.order;
-  const unproven = paid && order?.mode === "live" && !proof;
+  const unproven = paid && order?.mode === "live" && !proof && !order.trial;
   const insufficient = order?.mode === "live" && paid && (preview?.balance ?? 0) < order.fen;
   const changed =
     !!preview?.article &&
     (!!issue ||
       preview.article !== article ||
-      (paid && JSON.stringify(proof) !== JSON.stringify(preview.payload.impact)));
+      (paid &&
+        (JSON.stringify(proof) !== JSON.stringify(preview.payload.impact) ||
+          JSON.stringify(trial) !== JSON.stringify(preview.payload.trial))));
   const modes: PublishMode[] = unicorn ? ["live"] : paid ? ["test", "live"] : ["draft", "live"];
   return (
     <section id="publish" className="fg-card scroll-mt-20 space-y-4 p-5 text-sm text-[var(--ink-1)] sm:p-6">
@@ -454,9 +470,33 @@ export function PublisherPanel({ impacts, brand, articles, ready }: Props) {
                 {paid && "媒体可能调整排版与链接。"}
                 {unicorn && " 按预览文字生成 DOCX，实际排版以供应商解析为准。"}
               </p>
+              {order.trial && (
+                <div className="rounded-xl bg-[var(--accent-soft)] p-3">
+                  <strong>
+                    单篇首投 · {order.trial.host} · {platformLabel(order.trial.platform)}
+                  </strong>
+                  <p>{article?.targetPrompt}</p>
+                  <p>
+                    只验证过同题来源和媒体公开样例，尚无本品牌投放效果。该问题在此域名只开放一次付费首投，回链后需复测。
+                  </p>
+                  <label className="mt-2 flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={trialAccepted}
+                      onChange={(e) => acceptTrial(e.target.checked)}
+                    />
+                    我接受首次试投可能没有新增引用或获荐
+                  </label>
+                </div>
+              )}
               {unproven ? (
                 <div role="alert" className="text-sm">
-                  当前稿件的目标问题缺少该媒体连续两轮的同页引用和获荐提升，暂不付费。
+                  {article?.publishedUrl
+                    ? "当前稿件已有发布链接。请使用独立的新稿，保留原稿复测。"
+                    : signal
+                      ? "只有本地来源线索，请用托管访客采样或官方联网接口重新采集同题凭据。"
+                      : "缺少该媒体的同题来源或复投依据。"}
+                  暂不付费。
                   <a className={link} href="#press">
                     查看复投依据
                   </a>
@@ -486,7 +526,9 @@ export function PublisherPanel({ impacts, brand, articles, ready }: Props) {
                   返回修改
                 </button>
                 <button
-                  disabled={busy || unproven || !confirmed || insufficient || changed}
+                  disabled={
+                    busy || unproven || (!!order.trial && !trialAccepted) || !confirmed || insufficient || changed
+                  }
                   className={primary}
                   onClick={() => run(() => submit(preview))}
                 >
@@ -681,58 +723,75 @@ export function PublisherPanel({ impacts, brand, articles, ready }: Props) {
                   )}
                   {paid && (
                     <p className="text-xs leading-5">
-                      {proof ? impactLabel(proof) : "可先查价和预览。付费复投须先核对同题获荐提升和历史原文。"}
+                      {proof
+                        ? impactLabel(proof)
+                        : trial && signal
+                          ? "可申请单篇首投 · " + signalLabel(signal)
+                          : "同题来源优先。首投需最近 30 天的同题采样凭据和可读样例，复投需获荐提升。"}
                     </p>
                   )}
                   {results && (
                     <div className="space-y-2">
                       <div className="max-h-72 divide-y divide-[var(--border)] overflow-y-auto">
                         {!results.items.length && <p className="py-3">本页无匹配图文媒体。试试简称或放宽预算。</p>}
-                        {results.items.map((item) => (
-                          <label
-                            key={item.model_id + ":" + item.rid}
-                            className="flex cursor-pointer items-center gap-3 py-3"
-                          >
-                            <input
-                              type="radio"
-                              name="outlet"
-                              disabled={busy}
-                              checked={slot === item}
-                              onChange={() => select(item)}
-                            />
-                            <span className="min-w-0 flex-1 break-words">
-                              {item.name}{" "}
-                              {item.sample && (
-                                <a
-                                  href={item.sample}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className={link + " text-xs"}
-                                >
-                                  查看供应商样例 ↗
-                                </a>
-                              )}
-                              <small className="block text-[var(--ink-3)]">{item.details}</small>
-                              {item.sample &&
-                                leads
-                                  ?.filter((l) => new URL(l.url).hostname === new URL(item.sample!).hostname)
-                                  .slice(0, 3)
-                                  .map((l, i) => (
-                                    <small key={i} className="block">
-                                      独角兽 · {l.url === item.sample ? "同页" : "同域线索"} · {l.platform} ·{" "}
-                                      {l.keyword} ·{" "}
-                                      <a target="_blank" rel="noreferrer" className={link} href={l.url}>
-                                        引用 {l.count} 次 ↗
-                                      </a>
-                                    </small>
-                                  ))}
-                              {outletImpact(impacts, article?.targetPrompt, item.name, item.sample) && (
-                                <small className={link}>有同题复投依据</small>
-                              )}
-                            </span>
-                            <strong>{money(item.fen)}</strong>
-                          </label>
-                        ))}
+                        {[...results.items]
+                          .sort(
+                            (a, b) =>
+                              compareSignal(
+                                first.signals.get(hostOf(a.sample)),
+                                first.signals.get(hostOf(b.sample)),
+                              ) || a.fen - b.fen,
+                          )
+                          .map((item) => (
+                            <label
+                              key={item.model_id + ":" + item.rid}
+                              className="flex cursor-pointer items-center gap-3 py-3"
+                            >
+                              <input
+                                type="radio"
+                                name="outlet"
+                                disabled={busy}
+                                checked={slot === item}
+                                onChange={() => select(item)}
+                              />
+                              <span className="min-w-0 flex-1 break-words">
+                                {item.name}{" "}
+                                {item.sample && (
+                                  <a
+                                    href={item.sample}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className={link + " text-xs"}
+                                  >
+                                    查看供应商样例 ↗
+                                  </a>
+                                )}
+                                <small className="block text-[var(--ink-3)]">{item.details}</small>
+                                {first.signals.has(hostOf(item.sample)) && (
+                                  <small className={link + " block"}>
+                                    {signalLabel(first.signals.get(hostOf(item.sample))!)}
+                                  </small>
+                                )}
+                                {item.sample &&
+                                  leads
+                                    ?.filter((l) => new URL(l.url).hostname === new URL(item.sample!).hostname)
+                                    .slice(0, 3)
+                                    .map((l, i) => (
+                                      <small key={i} className="block">
+                                        独角兽 · {l.url === item.sample ? "同页" : "同域线索"} · {l.platform} ·{" "}
+                                        {l.keyword} ·{" "}
+                                        <a target="_blank" rel="noreferrer" className={link} href={l.url}>
+                                          引用 {l.count} 次 ↗
+                                        </a>
+                                      </small>
+                                    ))}
+                                {outletImpact(impacts, article?.targetPrompt, item.name, item.sample) && (
+                                  <small className={link}>有同题复投依据</small>
+                                )}
+                              </span>
+                              <strong>{money(item.fen)}</strong>
+                            </label>
+                          ))}
                       </div>
                       <div className="flex items-center justify-end gap-2 text-xs">
                         <button
@@ -825,7 +884,7 @@ export function PublisherPanel({ impacts, brand, articles, ready }: Props) {
                 <div className="min-w-0 flex-1 basis-56 break-words">
                   <strong>{o.title}</strong> · {o.destination}
                   <p className="mt-1 text-xs">
-                    {labels[o.mode]} · {o.note}{" "}
+                    {o.trial ? "单篇首投 · " + o.trial.host : labels[o.mode]} · {o.note}{" "}
                     {o.provider === "matrix" && o.mode === "live" && " · 单价 " + money(o.fen)}
                     {o.provider === "unicorn" &&
                       " · " + (o.chargedFen == null ? "预览价 " + money(o.fen) : "成交价 " + money(o.chargedFen))}
