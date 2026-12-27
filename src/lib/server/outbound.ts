@@ -55,10 +55,20 @@ const publicAgent = new Agent({ connect: { lookup: publicLookup() } });
 // macOS network extensions sometimes give every host a synthetic benchmark IP.
 // Only that case may use the active adapter's scoped DNS. publicLookup still
 // validates every answer and pins the socket. Never connect to the synthetic IP.
+export function syntheticPublisherRecords(records: LookupAddress[]) {
+  const v4 = new Set(records.filter(r => r.family === 4 && /^198\.1[89]\./.test(r.address)).map(r => r.address));
+  // A macOS network extension can return an IPv4-translated AAAA companion
+  // (::ffff:0:0:0/96). Require its embedded address to match the synthetic A.
+  return v4.size > 0 && records.every(({ address, family }) => {
+    if (family === 4) return v4.has(address);
+    if (isIP(address) !== 6) return false;
+    const bytes = ipaddr.parse(address).toByteArray();
+    return bytes.slice(0, 12).join(":") === "0:0:0:0:0:0:0:0:255:255:0:0" && v4.has(bytes.slice(12).join("."));
+  });
+}
 async function publisherAddresses(host: string) {
   const records = await lookup(host, { all: true, verbatim: true });
-  if (process.platform !== "darwin" || !records.length ||
-      !records.every(r => /^198\.1[89]\./.test(r.address))) return records;
+  if (process.platform !== "darwin" || !syntheticPublisherRecords(records)) return records;
   const { stdout } = await promisify(execFile)("/usr/sbin/scutil", ["--dns"], { timeout: 1500 });
   const network = stdout.split(/resolver #\d+/).find(section => /\(en\d+\)/.test(section));
   const servers = Array.from(network?.matchAll(/nameserver\[\d+\]\s*:\s*([\d.]+)/g) ?? [], m => m[1]);

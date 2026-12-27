@@ -1,6 +1,6 @@
 "use client";
 import { SourceTrends } from "./SourceTrends";
-import type { SourceSample } from "@/lib/geo/sourceTrends";
+import { publicationPlan, sourceTrends, type SourceSample } from "@/lib/geo/sourceTrends";
 import { useState, useEffect } from "react";
 import { creatorSites, pressSites, type Listing, type Creator, type Portal } from "@/data/press";
 import snapshot from "@/data/pressSnapshot.json";
@@ -96,13 +96,13 @@ export function PressDesk({ samples, brand, articles, ready, id, pick, first, im
     time("");
     if (!news) choose(top?.site || "baijiahao");
   }, [id]);
-  const matches = items
-    .filter((r) => r.readable && first.signals.has(hostOf(r.sample)) && !first.previous.has(hostOf(r.sample)))
-    .sort(
-      (a, b) =>
-        compareSignal(first.signals.get(hostOf(a.sample)), first.signals.get(hostOf(b.sample))) ||
-        (a.price ?? Infinity) - (b.price ?? Infinity),
-    );
+  // Only promote a paid alternative if it adds a platform for this exact
+  // question. The full catalogue and manual review remain available below.
+  const sameQuestion = samples.filter((s) => s.question === prompt?.trim());
+  const matches = publicationPlan(sourceTrends(sameQuestion, items))
+    .flatMap((plan) => plan.paid)
+    .filter(({ host }) => first.signals.has(host) && !first.previous.has(host))
+    .map(({ offer }) => offer);
   function openMatch(r: Listing) {
     reset();
     setNews(true);
@@ -281,7 +281,7 @@ export function PressDesk({ samples, brand, articles, ready, id, pick, first, im
             {!top && !matches.length && (
               <p>
                 {first.samples
-                  ? "暂未匹配可发刊位，可先用下方自有账号做免费试验。"
+                  ? "没有可补充同题竞品覆盖的付费候选，可先用下方自有账号做免费试验。"
                   : "尚无同题实测。可立即用自有账号免费发稿，建议先采集基线。"}
               </p>
             )}

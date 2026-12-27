@@ -8,6 +8,7 @@ export type Delivery = { id: string; seq: number; observation: WebObservation };
 export const guestReasons = {
   login: "需登录",
   verification: "平台验证",
+  payment: "需付费或免费额度耗尽",
   limited: "访问受限",
   restricted: "拒绝访问",
   network: "网络异常",

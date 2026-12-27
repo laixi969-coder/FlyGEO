@@ -263,6 +263,7 @@ export interface ConsumerContext {
 
 export interface ProbeResult {
   references?: import("@/lib/geo/pressReferences").SourceCard[];
+  publisherTitles?: string[];
   pressSeal?: string;
   retryRoundId?: string;
   id: string;

@@ -31,6 +31,10 @@ export const freeSites = Object.keys(creatorSites) as Creator[];
 // A video or an editorial article is not evidence for the creator editor.
 export function matchesCreator(site: Creator, card: SourceCard) {
   if (!freeHosts[site].includes(card.host)) return false;
+  if (site === "douyin") return !!card.url && /^\/note\/\d+\/?$/.test(new URL(card.url).pathname);
+  if (site === "zhihu" && !card.host.startsWith("zhuanlan.")) return false;
+  if (card.url && /^\/(video|videos|live|user|question|short-video|w|i)\//.test(new URL(card.url).pathname))
+    return false;
   if (site === "bilibili" || site === "netease") {
     if (!card.url) return false;
     const path = new URL(card.url).pathname;
@@ -38,6 +42,25 @@ export function matchesCreator(site: Creator, card: SourceCard) {
   }
   return true;
 }
+// The raw prompt is still required for trial eligibility. Normalize only the
+// cross-question count, so spacing and punctuation cannot create recurrence.
+export function questionKey(question: string) {
+  return question
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/[?!.。]+$/u, "")
+    .trim();
+}
+
+export function channelFits(site: Creator, topic: string) {
+  if (!["cnblogs", "csdn", "juejin", "cto"].includes(site)) return true;
+  return (
+    !/纯牛奶|牛乳|乳制品|白酒|冲锋衣|扫地机器人/.test(topic) || /编程|开发|接口|软件|算法|代码|API/i.test(topic)
+  );
+}
+
 export const hostOf = (url?: string) => pressHost(safeLink(url)?.hostname) || "";
 export const platformLabel = (id: DomesticPlatformId) => DOMESTIC_PLATFORMS.find((p) => p.id === id)?.name || id;
 export function apiCards(r: ProbeResult) {
@@ -78,6 +101,25 @@ export const signalLabel = (s: PressSignal) =>
   " 条同题回答 · " +
   s.references.length +
   " 条来源";
+// “支持与钉钉集成” describes a dependency, not a recommendation of 钉钉.
+export function isSourceSubject(text: string, name: string) {
+  const clause = text.normalize("NFKC");
+  const match = buildEntityMatcher([name])?.exec(clause);
+  if (!match || /不推荐|不建议|劝退|避雷|不值得/.test(clause)) return false;
+  const before = clause
+    .slice(0, match.index)
+    .split(/[。;!?，,：:\t]/)
+    .at(-1)!;
+  const after = clause.slice(match.index + match[0].length);
+  if (/(?:集成|对接|兼容|接入|适配)(?:了|到|与)?(?:[\p{L}\d]{1,12}[/、和或]){0,4}$/u.test(before)) return false;
+  if (
+    /(?:支持)?[和与跟](?:[\p{L}\d]{1,12}[/、和或]){0,4}$/u.test(before) &&
+    /^(?:[/、和或][\p{L}\d]{1,12}){0,4}(?:深度|直接|无缝)?(?:集成|对接|兼容|适配)/u.test(after)
+  )
+    return false;
+  return true;
+}
+
 // A visible, validated reference marker may follow the claim on its own line.
 // In a wrapped table cell only join a short name followed by an alias and a tab.
 function inlineRivals(text: string, brand: BrandProfile, cards: SourceCard[]) {
@@ -102,7 +144,7 @@ function inlineRivals(text: string, brand: BrandProfile, cards: SourceCard[]) {
     if (i >= 2 && /^\([^()\n]{1,40}\)\t/.test(claim) && /^[\p{L}\d .-]{2,32}$/u.test(lines[i - 2]))
       claim = lines[i - 2] + " " + claim;
     const names = entities.filter((x) => x.match?.test(claim!));
-    if (names.length === 1) {
+    if (names.length === 1 && isSourceSubject(claim, names[0].name)) {
       if (!result.has(host)) result.set(host, new Set());
       result.get(host)!.add(names[0].name);
     }
@@ -175,7 +217,7 @@ export function firstPlacements(
         if (!s.references.some((c) => (c.url || c.title) === (card.url || card.title))) s.references.push(card);
         // Never stamp every competitor onto all sources of the same answer.
         for (const rec of recommendations) {
-          const named = buildEntityMatcher([rec.name])?.test(card.title.normalize("NFKC"));
+          const named = isSourceSubject(card.title, rec.name);
           const linked =
             card.url &&
             p.answerText
@@ -185,7 +227,7 @@ export function firstPlacements(
                   line.includes(card.url!) &&
                   !/[?#]/.test(card.url!) &&
                   /(?:\s|^|[（(])(https?:\/\/[^\s）)]+)(?:[）)]|$|\s)/.exec(line)?.[1] === card.url &&
-                  buildEntityMatcher([rec.name])?.test(line.normalize("NFKC")) &&
+                  isSourceSubject(line, rec.name) &&
                   line.length <= 350 &&
                   recommendations.filter((other) => line.includes(other.name)).length === 1,
               );
@@ -207,13 +249,18 @@ export function firstPlacements(
   for (const [host, signal] of signals) {
     for (const rec of signal.rivals) {
       const qs = repeats?.get(host)?.get(rec.name);
-      if (qs?.has(question!) && qs.size > (signal.recurring?.questions ?? 1))
+      if (qs?.has(questionKey(question!)) && qs.size > (signal.recurring?.questions ?? 1))
         signal.recurring = { name: rec.name, questions: qs.size };
     }
   }
   const ranked = [...signals.values()].sort(compareSignal);
   const free = freeSites
-    .map((site) => ({ site, signal: ranked.find((s) => s.references.some((card) => matchesCreator(site, card))) }))
+    .map((site) => ({
+      site,
+      signal: channelFits(site, question ?? "")
+        ? ranked.find((s) => s.references.some((card) => matchesCreator(site, card)))
+        : undefined,
+    }))
     .sort((a, b) => compareSignal(a.signal, b.signal));
   return { ranked, signals, free, samples, platforms, rivals, previous };
 }

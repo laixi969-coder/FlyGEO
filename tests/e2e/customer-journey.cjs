@@ -277,6 +277,12 @@ async function run(hosted) {
       const sources=desk.getByRole("region",{name:"跨题信源排行"});
       await sources.getByRole("button",{name:"行业实测",exact:true}).click();
       await sources.getByLabel("筛选行业或核心词").selectOption("扫地机器人");
+      const strategy=sources.getByRole("region",{name:"首投顺序"});
+      await strategy.locator("summary").first().click();
+      assert.match(await strategy.innerText(),/什么值得买.*¥0/);
+      assert.match(await strategy.innerText(),/新增覆盖/);
+      const [order]=await Promise.all([p.waitForEvent("download"),strategy.getByRole("button",{name:"导出首投顺序与复测问题"}).click()]);
+      assert.match(readFileSync(await order.path(),"utf8"),/免费顺序 1 · 有主机名,什么值得买,¥0/);
       await sources.getByLabel("只看重复关联").check();
       await sources.getByText("www.sina.cn",{exact:true}).waitFor();
       const [report]=await Promise.all([p.waitForEvent("download"), sources.getByRole("button",{name:"导出明细"}).click()]);

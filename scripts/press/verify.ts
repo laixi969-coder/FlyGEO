@@ -119,7 +119,12 @@ async function main() {
         const [id, target] = jobs.shift()!;
         const page = await browser.newPage({ locale: "zh-CN", acceptDownloads: false });
         try {
-          const response = await page.goto(target.url, { waitUntil: "domcontentloaded", timeout: 21000 });
+          const visitPage = () => page.goto(target.url, { waitUntil: "domcontentloaded", timeout: 21000 });
+          const response = await visitPage().catch(async (err: Error) => {
+            if (err.name !== "TimeoutError") throw err;
+            await pause(2500);
+            return visitPage();
+          });
           await pause(3200);
           const dest = new URL(page.url()),
             txt = await page.locator("body").innerText({ timeout: 3000 });

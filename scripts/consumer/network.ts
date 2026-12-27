@@ -65,6 +65,7 @@ const assets: Record<DomesticPlatformId, string[]> = {
     "deepseek.cn",
     "cloudflare.com",
     "geetest.com",
+    "open.weixin.qq.com",
     "res.wx.qq.com",
     "castatic.fengkongcloud.cn",
     "appleid.cdn-apple.com",

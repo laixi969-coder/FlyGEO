@@ -7,7 +7,7 @@ import { POST as publish } from "../src/app/api/geo/publish-media/route";
 import { POST as audit } from "../src/app/api/geo/site-audit/route";
 import { POST as mine } from "../src/app/api/geo/keyword-mining/route";
 import { callTextEngine, getEnvConfiguredEngineIds, resolveEngineApiKey } from "../src/lib/llm/adapter";
-import { DestinationError, publicLookup, publicUrl } from "../src/lib/server/outbound";
+import { DestinationError, publicLookup, publicUrl, syntheticPublisherRecords } from "../src/lib/server/outbound";
 import { brand, jsonPost, localWorkspace } from "./fixtures";
 const undici: typeof import("undici") = require("undici");
 
@@ -128,4 +128,17 @@ test("stored credentials stay with their origin and both Grok environment names 
   assert.equal(resolveEngineApiKey(grok), "current-fixture");
   assert.ok(getEnvConfiguredEngineIds().includes("grok"));
   assert.equal(resolveEngineApiKey({ ...grok, baseUrl: "https://model.example/v1" }), "");
+});
+
+test("仅匹配本机网卡合成的成对地址，混合私网或错配记录不触发信源重新解析",async()=>{
+  const a = {address:"198.18.0.21",family:4};
+  const aaaa = {address:"::ffff:0:c612:15",family:6};
+  assert.ok(syntheticPublisherRecords([a,aaaa]));
+  assert.ok(syntheticPublisherRecords([a]));
+  assert.ok(!syntheticPublisherRecords([aaaa]));
+  for(const address of ["::1","::ffff:0:c612:16","::ffff:0:7f00:1","2606:4700:4700::1111"])
+    assert.ok(!syntheticPublisherRecords([a,{address,family:6}]));
+  assert.ok(!syntheticPublisherRecords([a,{address:"10.0.0.1",family:4}]));
+  const lookup=publicLookup(async()=>[a,aaaa]);
+  await assert.rejects(new Promise((resolve,reject)=>lookup("source.example",{all:true},(err,r)=>err?reject(err):resolve(r))),DestinationError);
 });

@@ -40,13 +40,18 @@ const obs = {
 };
 const get = (probes: ProbeResult[], articles: GeoArticle[] = []) =>
   firstPlacements(brand, prompt, probes, articles, now + 1500);
-const parse = (r: typeof obs) => importWebObservations([r], brand, [question], []).items[0];
+const parse = (
+  r: Omit<typeof obs, "references"> & { references: { host: string; title: string; url?: string }[] },
+) => importWebObservations([r], brand, [question], []).items[0];
 test("首次无已发稿件，七家同题有效覆盖、免费精确匹配，不挪用同答提及或域名相似的推荐", () => {
   const web = parse(obs);
   const rivals = parse({
     ...obs,
     answer: obs.answer + "另外，远山也有一款新机型。",
-    references: [...obs.references, { host: "www.douyin.com", title: "远山新品发布活动" }],
+    references: [
+      ...obs.references,
+      { host: "www.douyin.com", title: "远山新品发布活动", url: "https://www.douyin.com/note/7839023" },
+    ],
   });
   const ranked = get([rivals]).free.filter((f) => f.signal);
   assert.deepEqual(

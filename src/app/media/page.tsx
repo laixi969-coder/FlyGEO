@@ -70,7 +70,7 @@ export default function MediaDistributionPage() {
     if (!brand) return null;
     const keyword = sourceRows.find(row => row.question === topic?.trim())?.keyword;
     const related = keyword ? sourceRows.filter(row => row.keyword === keyword) : [];
-    const repeats = new Map(sourceTrends(related, []).map(row => [row.host, row.rivals]));
+    const repeats = new Map(sourceTrends(related, []).filter(row => !row.publisher).map(row => [row.host, row.rivals]));
     return firstPlacements(brand, topic, brandProbes, brandArticles, Date.now(), repeats);
   }, [brand, topic, brandProbes, brandArticles, sourceRows]);
   const brandOrders = mediaOrders.filter((o) => o.brandId === brand?.id);

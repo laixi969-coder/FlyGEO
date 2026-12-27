@@ -249,6 +249,8 @@ test("拒绝登录、验证、限流、网络错误、只读输入、已有草�
   for (const [status,http,html] of [
     ["limited",429,""],["restricted",401,""],["restricted",403,""],["network",503,""],
     ["login",200,input.ernie+"请先登录"],["verification",200,input.ernie+"请完成安全验证"],
+    ["payment",200,input.ernie+"免费次数已用完"],
+    ["payment",200,input.ernie.replace("textarea ",'textarea oninput="document.body.append(\'确认扣费\')" ')],
     ["limited",200,input.ernie+"请求频繁"],["network",200,input.ernie+"网络异常"],
     ["no_input",200,input.ernie.replace("textarea ","textarea readonly ")],
     ["no_input",200,input.ernie+input.ernie],["busy",200,input.ernie+ernie],
@@ -339,4 +341,26 @@ test("七家回答只采本轮显式关联的参考面板，排除旁栏、隐�
     await page.goto(site(id).home);
     assert.deepEqual(await referenceCards(page,id,root),[{host:"post.smzdm.com",title:"家电选购",url:"https://post.smzdm.com/p/221"}],id);
   }
+});
+
+test("文心独立资料署名只来自当前回答的可见编号列表，排除正文、购物链接和侧栏",async t=>{
+  const {page,serve}=await offline(t);
+  const {publisherTitles}=require("../../scripts/consumer/references.ts");
+  const list=(title)=>'<ol class="_reference_x"><li class="_reference-item_x"><span>1.</span><span>'+title+'</span></li>'+
+    '<li hidden class="_reference-item_x">隐藏文章-今日头条</li></ol>';
+  serve(ernie.replace(answer,answer+list("回答自行列举-搜狐")).replace("</div></div>","</div>"+list("横向评测-百家号")+'<a href="https://shop.example/buy">买东西</a></div>')+'<aside>'+list("侧栏链接-知乎")+'</aside>');
+  await page.goto(site("ernie").home);
+  assert.deepEqual(await publisherTitles(page,"ernie",".conversation-flow-answer-container"),["横向评测-百家号"]);
+});
+
+test("元宝只有当前回合打开的引用来源可补充署名，预先打开的侧栏不计入", async t => {
+  const {publisherTitles}=require("../../scripts/consumer/references.ts");
+  const {page,serve}=await offline(t);
+  const trigger='<button class="ToolbarSearchGuid_searchGuidTool__abc" onclick="document.getElementById(\'refs\').hidden=false"><span class="ToolbarSearchGuid_source__abc">源</span></button>';
+  const drawer='<div id="refs" hidden class="agent-dialogue-references"><div class="agent-dialogue-references__header-txt">引用来源（1）</div><div class="agent-dialogue-references__list"><div class="agent-dialogue-references__item"><div class="hyc-common-markdown__ref_card-foot__source_txt">什么值得买</div><h4 class="hyc-common-markdown__ref_card-title">新手怎么挑咖啡</h4></div></div></div>';
+  serve(replies.hunyuan.replace('<button class="copy">',trigger+'<button class="copy">')+drawer);
+  await page.goto(site("hunyuan").home);
+  const run=()=>publisherTitles(page,"hunyuan",".agent-chat__bubble--ai");
+  assert.deepEqual(await run(),["新手怎么挑咖啡-什么值得买"]);
+  assert.deepEqual(await run(),[]);
 });

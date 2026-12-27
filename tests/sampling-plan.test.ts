@@ -50,6 +50,9 @@ test("计划只允许同题、固定官网、每站一次，不让导出携带�
 });
 test("卡在官网验证、限流、网络错误不能成为一条回答", () => {
   assert.ok(challengeRoute("https://wappass.baidu.com/static/captcha/tuxing_v2.html"));
+  assert.equal(gate("免费额度已用完，请先充值"), "payment");
+  assert.equal(gate("本次提问将扣除 1 个积分"), "payment");
+  assert.equal(gate("需要确认支付吗？", "需要确认支付吗？"), undefined);
   assert.equal(gate("当前服务访问频繁，请稍后重试"), "limited");
   assert.equal(gate("网络不给力，请稍后重试"), "network");
   assert.ok(unavailableReply("网络不给力，请稍后重试\n返回首页\n问题反馈"));

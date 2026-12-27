@@ -76,6 +76,92 @@ export async function isolatedBrowser(
   }
 }
 
+// Only open the public sign-in panel. Never touch a sign-in form, consent
+// checkbox, verification control, or anything in a third-party frame.
+async function showSignIn(page: Page, target: Target) {
+  if (!["glm", "kimi", "qwen", "doubao", "ernie"].includes(target.id)) return;
+  const entry = page
+    .getByText(target.id === "ernie" ? "请登录" : "登录", { exact: true })
+    .filter({ visible: true })
+    .first();
+  await entry.waitFor({ timeout: 10000 });
+  if (!onSite(page.url(), target) || (await verificationVisible(page))) return;
+  if (target.id === "doubao") {
+    const promo = page.getByRole("dialog").filter({ hasText: /下载电脑版|立即下载/ });
+    await promo
+      .getByRole("button", { name: "关闭", exact: true })
+      .click({ timeout: 3200 })
+      .catch(() => {});
+  }
+  const panel = page.locator(
+    "form input:visible,[role=dialog]:visible,input[type=tel]:visible,input[type=password]:visible",
+  );
+  if ((await panel.count()) || !onSite(page.url(), target) || (await verificationVisible(page))) return;
+  if (await entry.evaluate((e) => !!e.closest("form,[role=dialog],[type=submit]"))) return;
+  await entry.click({ timeout: 3500 });
+}
+
+export async function loginWindow(target: Target, device?: string) {
+  const browser = await isolatedBrowser(target, device, "login");
+  try {
+    const page = browser.context.pages()[0] || (await browser.context.newPage());
+    // On macOS closing the last window can leave the browser process alive.
+    const closed = page.waitForEvent("close", { timeout: 0 });
+    const response = await page
+      .goto(target.home, { waitUntil: "domcontentloaded", timeout: 30000 })
+      .catch(() => undefined);
+    if (!response?.ok()) console.error(target.name, "请检查窗口中的网络提示。");
+    else {
+      await page.bringToFront().catch(() => {});
+      await showSignIn(page, target).catch(() => {});
+      console.log(target.name, "请在官网自行登录或验证，完成后关闭此窗口。");
+    }
+    await closed;
+    return !!response?.ok();
+  } finally {
+    await browser.close();
+  }
+}
+
+// Probe the editor without sending anything. Never treat a directory or an
+// HTTP 200 as proof of login. A server-side gate still stops the first send.
+async function usableProfile(site: Target, device?: string) {
+  if (!hasProfile(site)) return false;
+  const b = await isolatedBrowser(site, device, "profile");
+  try {
+    const page = await b.context.newPage();
+    if ((await visit(page, site)).status !== "ready") return false;
+    await page.waitForTimeout(1800);
+    const login = page
+      .getByText(
+        /^(?:登录|立即登录|请登录|未登录|登 录|登录同步历史对话|扫码登录|登录以同步历史会话|注册\/登录|微信登录|手机号登录)$/,
+      )
+      .filter({ visible: true });
+    return onSite(page.url(), site) && !(await verificationVisible(page)) && !(await login.count());
+  } finally {
+    await b.close();
+  }
+}
+
+// One QR window at a time. A ready profile needn't queue behind anyone else.
+export function loginQueue(device?: string) {
+  let previous = Promise.resolve();
+  return async (site: Target, status?: string) => {
+    if (
+      status !== "verification" &&
+      status !== "limited" &&
+      (await usableProfile(site, device).catch(() => false))
+    )
+      return true;
+    const next = previous.then(() => loginWindow(site, device));
+    previous = next.then(
+      () => {},
+      () => {},
+    );
+    return next;
+  };
+}
+
 export function onSite(url: string, target: Target) {
   const u = new URL(url);
   return u.protocol === "https:" && !u.port && !u.username && !u.password && target.hosts.includes(u.hostname);
@@ -101,7 +187,7 @@ export async function verificationVisible(page: Page) {
 export function gate(
   text: string,
   question?: string,
-): "login" | "limited" | "network" | "verification" | undefined {
+): "login" | "limited" | "payment" | "network" | "verification" | undefined {
   if (question) text = text.replace(/[\u00a0\u202f]/g, " ").replaceAll(question, "");
   if (
     /验证码登录|扫码登录|微信登录|扫描二维码登录|手机号码登录|请先登录|请登录后|登录后[方才再可]|手机号登录|短信验证码|注册并重复您的请求|注册以继续|需要登录|登录或注册|登入以繼續|log in to continue|sign (?:up|in) to continue|register and repeat your request/i.test(
@@ -115,6 +201,12 @@ export function gate(
     )
   )
     return "verification";
+  if (
+    /余额不足|购买后继续|充值后继续|请先充值|付费后(继续|使用)|本次(?:对话|提问|回答)将(?:扣除|消耗)|确认(?:支付|购买|扣费)|免费(?:次数|额度)(?:已用完|不足)/.test(
+      text,
+    )
+  )
+    return "payment";
   if (/访问频繁|请求频繁|操作频繁|达到.{0,6}上限|超出.{0,8}额度|rate limit|too many requests/i.test(text))
     return "limited";
   if (
@@ -125,7 +217,9 @@ export function gate(
     return "network";
 }
 export async function visit(page: Page, target: Target) {
-  const response = await page.goto(target.home, { waitUntil: "domcontentloaded", timeout: 30000 }).catch(() => undefined);
+  const response = await page
+    .goto(target.home, { waitUntil: "domcontentloaded", timeout: 30000 })
+    .catch(() => undefined);
   if (!response) return { http: undefined, status: "network" as const };
   const http = response.status();
   if (challengeRoute(page.url())) return { http, status: "verification" as const };
@@ -217,6 +311,8 @@ export async function ask(page: Page, target: Target, question: string, onDispat
   if (button) await button.click({ trial: true, timeout: 4500 });
   if (!onSite(page.url(), target) || clean(await read()) !== question) return "unconfirmed";
   if (await verificationVisible(page)) return "verification";
+  const warning = gate(await page.locator("body").innerText(), question);
+  if (warning) return warning;
   await onDispatch();
   if (button) await button.click({ timeout: 4500 });
   else await field.press("Enter", { timeout: 4500 });

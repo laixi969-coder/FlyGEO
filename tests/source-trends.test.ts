@@ -1,12 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brand as initial } from "./fixtures";
 import { importWebObservations } from "../src/lib/geo/webObservations";
 import { firstPlacements, matchesCreator } from "../src/lib/geo/firstPlacement";
-import { sourceSamples, sourceTrends, sourceCsv, frequentRivals } from "../src/lib/geo/sourceTrends";
+import {
+  sourceSamples,
+  sourceTrends,
+  sourceCsv,
+  frequentRivals,
+  publicationPlan,
+  strategyCsv,
+  rivalReach,
+  type SourceSample,
+} from "../src/lib/geo/sourceTrends";
 import { runSurvey, surveyPlan } from "../scripts/consumer/survey";
 import type { MonitorPrompt, BrandProfile } from "../src/types/geo";
 import type { Listing } from "../src/data/press";
@@ -102,6 +111,9 @@ test("行内来源必须跟随唯一主体，支持折行表格，不混淆正�
   };
   assert.equal(scan("山岚\n(Shanlan)\t这款咖啡采用独立包装")[0]?.basis, "行内引用");
   assert.equal(scan("山岚和青雾都采用独立包装").length, 0);
+  assert.equal(scan("支持与企业微信、山岚集成，可以同步联系人").length, 0);
+  assert.equal(scan("深度集成山岚/企业微信，协作方便").length, 0);
+  assert.equal(scan("山岚支持与企业微信对接")[0]?.name, "山岚");
   assert.equal(scan("山岚咖啡可以试试", "review.example.fake").length, 0);
   assert.equal(scan("山岚咖啡不值得购买").length, 0);
   assert.equal(scan("山岚。其他产品的报价资料").length, 0);
@@ -146,6 +158,18 @@ test("跨行业访客任务中断可恢复，保持成功项、暂停限流验�
     async close() {},
   });
   const go = (profile: boolean) => runSurvey(root, "run1", profile, undefined, open);
+  const skipped = await runSurvey(
+    root,
+    "skipped",
+    true,
+    undefined,
+    open,
+    async () => {
+      throw Error("不应打开窗口");
+    },
+    plan[0].map((t) => t.platform),
+  );
+  assert.ok(skipped.statuses.length === 7 && skipped.statuses.every((s) => s.status === "skipped"));
   const partial = await go(false);
   assert.equal(partial.samples.length, 1);
   assert.equal(attempts.length, 8);
@@ -156,4 +180,167 @@ test("跨行业访客任务中断可恢复，保持成功项、暂停限流验�
   assert.deepEqual(attempts.slice(8), ["qwen-1", "qwen-2"]);
   assert.equal(result.statuses.find((x) => x.platform === "doubao")?.status, "limited");
   assert.doesNotMatch(JSON.stringify(result.samples), /real-format-|sourceUrl|answerText/);
+});
+
+test("本人分站交还后只补可重试缺口，单站等待时保留其他站进度，支付和未知发送不重试", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flygeo-handoff-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const attempts: string[] = [];
+  let unblock!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    unblock = resolve;
+  });
+  let notify!: () => void;
+  const recorded = new Promise<void>((resolve) => {
+    notify = resolve;
+  });
+  const open: NonNullable<Parameters<typeof runSurvey>[4]> = (site, _, profile) => ({
+    async run(task, mark) {
+      attempts.push(site.id);
+      if (site.id === "doubao") return { status: "limited" };
+      if (site.id === "ernie") return { status: "verification" };
+      if (site.id === "kimi") {
+        mark(at);
+        return { status: "timeout" };
+      }
+      if (site.id === "hunyuan") return { status: "payment" };
+      if (site.id !== "qwen" || !profile) return { status: "login" };
+      mark(at);
+      return {
+        status: "collected",
+        observation: {
+          ...observation(0, "test-survey"),
+          platform: "qwen",
+          question: task.question,
+          sentAt: at,
+          sourceUrl: "https://www.qianwen.com/chat/test-" + attempts.length,
+        },
+      };
+    },
+    async close() {
+      if (profile && site.id === "qwen") notify();
+    },
+  });
+  await runSurvey(root, "round", false, undefined, open);
+  attempts.length = 0;
+  const windows: string[] = [];
+  const start = () =>
+    runSurvey(root, "round", true, undefined, open, async (site) => {
+      windows.push(site.id);
+      if (site.id === "glm") await waiting;
+      return site.id !== "deepseek";
+    });
+  const run = start();
+  try {
+    await recorded;
+    const summary = JSON.parse(readFileSync(join(root, "survey/round/summary.json"), "utf8"));
+    assert.equal(summary.samples.length, 24);
+    await assert.rejects(start(), /正在运行/);
+  } finally {
+    unblock();
+  }
+  const result = await run;
+  assert.equal(result.samples.length, 24);
+  assert.equal(result.statuses.length, 6);
+  assert.deepEqual(windows.sort(), ["deepseek", "doubao", "ernie", "glm", "qwen"]);
+  assert.deepEqual(attempts.filter((x) => x !== "qwen").sort(), ["doubao", "ernie", "glm"]);
+  windows.length = 0;
+  await start();
+  assert.ok(!windows.includes("qwen"));
+  assert.equal(attempts.filter((x) => x === "qwen").length, 24);
+});
+
+test("统计竞品自身覆盖，去重标点变体与同一渠道的移动端。付费只提示免费未覆盖的同题关联", () => {
+  const make = (
+    platform: SourceSample["platform"],
+    question: string,
+    site: string,
+    name = "山岚",
+    creator?: SourceSample["sources"][number]["creator"],
+  ): SourceSample => ({
+    keyword: "咖啡",
+    scene: "通勤",
+    channel: "official_web",
+    question,
+    platform,
+    sources: [
+      {
+        host: site,
+        cards: 3,
+        creator,
+        rivals: name ? [{ name, attitude: platform === "glm" ? "明确推荐" : "仅提及", basis: "来源标题" }] : [],
+      },
+    ],
+  });
+  const rows = [
+    make("glm", questions[0], host),
+    make("ernie", questions[0].replace("？", "?"), host),
+    make("qwen", questions[1], host, "青雾"),
+    make("glm", questions[0], "post.smzdm.com", "山岚", "smzdm"),
+    make("glm", questions[0], "post.m.smzdm.com", "山岚", "smzdm"),
+  ];
+  const paid = sourceTrends(rows, catalog).find((r) => r.host === host)!;
+  assert.equal(frequentRivals(paid).length, 0);
+  assert.deepEqual([...rivalReach(paid, "山岚").platforms], ["glm", "ernie"]);
+  assert.equal(rivalReach(paid, "山岚").recommended.size, 1);
+  const [plan] = publicationPlan(sourceTrends(rows, catalog, "山岚"), "山岚");
+  const hidden = make("ernie", questions[0], "post.smzdm.com", "", "smzdm");
+  assert.equal(publicationPlan(sourceTrends(rows, catalog, "山岚"), "山岚", [...rows, hidden])[0].paid.length, 0);
+  assert.equal(plan.free.length, 1);
+  assert.equal(plan.free[0].added.length, 1);
+  assert.equal(plan.paid[0].offer.price, 20);
+  assert.deepEqual(
+    plan.paid[0].extra.map((s) => s.platform),
+    ["ernie"],
+  );
+  rows.push(make("ernie", questions[0], "www.toutiao.com", "山岚", "toutiao"));
+  assert.equal(publicationPlan(sourceTrends(rows, catalog, "山岚"), "山岚")[0].paid.length, 0);
+});
+
+test("技术随笔与视频不作为牛奶图文首投渠道，仍保留原始证据", () => {
+  const s: SourceSample = {
+    question: "纯牛奶哪个好喝？",
+    keyword: "纯牛奶",
+    scene: "乳制品",
+    channel: "official_web",
+    platform: "glm",
+    sources: [{ host: "www.cnblogs.com", creator: "cnblogs", cards: 1, rivals: [] }],
+  };
+  const rows = sourceTrends([s], []);
+  assert.ok(sourceCsv(rows).includes("题材不符"));
+  assert.equal(publicationPlan(rows)[0].free.length, 0);
+  assert.equal(
+    publicationPlan(sourceTrends([{ ...s, keyword: "CRM", question: "CRM 开发怎么做？" }], []))[0].free.length,
+    1,
+  );
+  const ref = card("www.douyin.com");
+  assert.equal(matchesCreator("douyin", ref), false);
+  assert.equal(matchesCreator("douyin", { ...ref, url: "https://www.douyin.com/video/4389" }), false);
+  assert.equal(matchesCreator("douyin", { ...ref, url: "https://www.douyin.com/note/4389" }), true);
+});
+
+test("仅署名的检索资料可以提供免费线索，不能推断主机名、跨平台推荐或付费资格", () => {
+  const o = {
+    ...observation(0, "name-only"),
+    references: [],
+    publisherTitles: [
+      "山岚风味选购指南-百家号",
+      "山岚风味选购指南-百家号",
+      "青雾价格-review.example",
+      "山岚豆子评测-知乎",
+    ],
+  };
+  const [sample] = sourceSamples(brand, bank, probes(o));
+  const r = sourceTrends([sample], catalog);
+  assert.ok(r.every((x) => !x.host && !x.prices.length));
+  assert.equal(r[0].creator, "baijiahao");
+  assert.equal(r[0].examples[0].source.cards, 1);
+  assert.equal(r.find((x) => x.publisher === "知乎")?.creator, undefined);
+  assert.deepEqual([...r[0].rivals.keys()], ["山岚"]);
+  assert.ok(!r.find((x) => x.publisher === "review.example")?.rivals.size);
+  const plan = publicationPlan(r);
+  assert.match(strategyCsv(plan), /仅署名/);
+  assert.doesNotMatch(strategyCsv(plan), /name-only|风味选购指南|参考 ¥/);
+  assert.equal(firstPlacements(brand, questions[0], probes(o), []).ranked.length, 0);
+  assert.throws(() => probes({ ...o, publisherTitles: ["山岚-百家号\n"] } as typeof o));
 });

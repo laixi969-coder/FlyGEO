@@ -55,7 +55,10 @@ function restore(path: string, task: SamplingTask): RecordRow {
   return { status: "review", updatedAt: new Date().toISOString() };
 }
 
-function canResume(row: RecordRow, profile: boolean) {
+export function canResume(row: RecordRow, profile: boolean, attended = false) {
+  // Only a newly completed, user-attended sign-in can recheck a past gate.
+  // Unknown outcomes and interrupted submissions are never auto-replayed.
+  if (row.status === "verification" || row.status === "limited") return profile && attended;
   if (row.status === "login") return profile;
   return (
     !row.sentAt &&
@@ -66,12 +69,28 @@ function canResume(row: RecordRow, profile: boolean) {
 }
 
 // The identity of a task is independent of the order and other sites in a plan.
-export async function runBatch(root: string, tasks: SamplingTask[], round: string, profile: boolean, run: Run) {
+function ledgerPath(root: string, round: string, question: string) {
   const key = createHash("sha256")
-    .update(JSON.stringify([round, tasks[0].question]))
+    .update(JSON.stringify([round, question]))
     .digest("hex")
     .slice(0, 24);
-  const ledger = join(root, key);
+  return join(root, key);
+}
+
+export function savedTask(root: string, round: string, task: SamplingTask) {
+  const file = join(ledgerPath(root, round, task.question), task.platform + ".json");
+  return existsSync(file) ? restore(file, task) : undefined;
+}
+
+export async function runBatch(
+  root: string,
+  tasks: SamplingTask[],
+  round: string,
+  profile: boolean,
+  run: Run,
+  attended = false,
+) {
+  const ledger = ledgerPath(root, round, tasks[0].question);
   const dir = join(
     ledger,
     tasks
@@ -80,9 +99,12 @@ export async function runBatch(root: string, tasks: SamplingTask[], round: strin
       .join("-"),
   );
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const release = await lockfile.lock(ledger, { stale: 30000 }).catch(() => {
-    throw Error("同题同轮正在运行。");
-  });
+  // Attended surveys have an exclusive round lock and independent site directories.
+  const release = await lockfile
+    .lock(attended && tasks.length === 1 ? dir : ledger, { stale: 30000 })
+    .catch(() => {
+      throw Error("同题同轮正在运行。");
+    });
   try {
     const records = new Map<string, RecordRow>();
     const file = (id: string) => join(ledger, id + ".json");
@@ -109,12 +131,12 @@ export async function runBatch(root: string, tasks: SamplingTask[], round: strin
       );
     };
     for (const task of tasks) {
-      const path = file(task.platform);
-      if (existsSync(path)) records.set(task.platform, restore(path, task));
+      const saved = savedTask(root, round, task);
+      if (saved) records.set(task.platform, saved);
     }
     for (const task of tasks) {
       const prev = records.get(task.platform);
-      if (prev && !canResume(prev, profile)) {
+      if (prev && !canResume(prev, profile, attended)) {
         console.log(task.platform, prev.status, "· 已有记录，跳过");
         continue;
       }

@@ -49,3 +49,15 @@ export function sourceCards(input: unknown): SourceCard[] {
   }
   return [...cards.values()];
 }
+
+// A displayed title cannot be exchanged for a signed host or an order.
+export function parsePublisherTitles(input: unknown) {
+  if (input === undefined) return [];
+  if (
+    !Array.isArray(input) ||
+    input.length > 100 ||
+    input.some((v) => typeof v !== "string" || v.length < 5 || v.length > 240 || /[\p{C}]/u.test(v))
+  )
+    return null;
+  return [...new Set<string>(input)];
+}

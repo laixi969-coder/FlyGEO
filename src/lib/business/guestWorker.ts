@@ -1,4 +1,4 @@
-import {sourceCards} from "../geo/pressReferences";
+import {sourceCards,parsePublisherTitles} from "../geo/pressReferences";
 import {sealSources} from "./firstPlacement";
 import { randomUUID } from "node:crypto";
 import { atomic, BusinessError, db } from "./database";
@@ -127,7 +127,10 @@ function accept(task: Assignment, node: NodeSite, sent: string, r: WebObservatio
   if (beijingDay(r.observedAt) !== task.day) return "outside_day";
   const references=sourceCards(r.references);
   if(r.references!==undefined&&(!Array.isArray(r.references)||references.length!==r.references.length))return "invalid";
+  const titles = parsePublisherTitles(r.publisherTitles);
+  if (!titles) return "invalid";
   const observation: WebObservation = {
+    ...(titles.length ? { publisherTitles: titles } : {}),
     ...(references.length?{references,pressSeal:sealSources(owner,brand,task.question,task.platform,r.observedAt,references)}:{}),
     question: task.question,
     platform: task.platform,

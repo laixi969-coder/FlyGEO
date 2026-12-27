@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { consumerPlatforms } from "../../src/lib/geo/consumerEvidence";
+import { consumerPlatforms, DOMESTIC_PLATFORMS } from "../../src/lib/geo/consumerEvidence";
 import { parseDailyPlan, parsePlan, validStation } from "../../src/lib/geo/samplingPlan";
-import { isolatedBrowser } from "./browser";
+import { loginWindow, loginQueue } from "./browser";
 import { executeTask } from "./execute";
 import { runDaily, scheduleDaily } from "./daily";
 import { runBatch, type Run } from "./batch";
@@ -11,6 +11,8 @@ import { runBatch, type Run } from "./batch";
 async function main() {
   const { values } = parseArgs({
     options: {
+      skip: { type: "string" },
+      interactive: { type: "boolean" },
       survey: { type: "boolean" },
       daily: { type: "string" },
       city: { type: "string" },
@@ -34,6 +36,10 @@ async function main() {
       : [values.at, values.city, values.station].some((v) => v !== undefined)
   )
     throw Error("每日访客任务独立运行，不能与登录、专用档案或单题计划混用。");
+  const skip = values.skip?.split(",") ?? [];
+  if (skip.length && (!values.survey || skip.some((id) => !DOMESTIC_PLATFORMS.some((t) => t.id === id))))
+    throw Error("--skip 只支持行业采样的国内平台代号。");
+  if (values.interactive && !values.survey) throw Error("--interactive 仅用于行业采样。");
   if (values.survey && [values.daily, values.login, values.plan].some((v) => v !== undefined))
     throw Error("行业抽样不能与登录、每日或单题计划混用。");
   if (!/^[\w-]{1,40}$/.test(values.round)) throw Error("轮次仅允许数字、字母、横线和下划线，最多 40 位。");
@@ -48,21 +54,7 @@ async function main() {
       return target;
     });
     console.log("请在各自的官网窗口完成登录，再关闭窗口。请勿在终端或聊天中输入凭据。");
-    await Promise.all(
-      targets.map(async (t) => {
-        const browser = await isolatedBrowser(t, device, "login");
-        try {
-          const page = browser.context.pages()[0] || (await browser.context.newPage());
-          const closed = browser.context.waitForEvent("close", { timeout: 0 });
-          await page
-            .goto(t.home, { waitUntil: "domcontentloaded", timeout: 30000 })
-            .catch(() => console.error(t.name, "请检查窗口中的网络提示。"));
-          await closed;
-        } finally {
-          await browser.close();
-        }
-      }),
-    );
+    for (const target of targets) await loginWindow(target, device);
     return;
   }
   const execute: Run = (task, mark) => executeTask(task, mark, device, values.profile);
@@ -70,10 +62,25 @@ async function main() {
   if (values.survey) {
     const { surveyPlan, runSurvey } = await import("./survey");
     const plan = surveyPlan();
-    console.log(plan[0].map((t) => t.platform).join("、"), values.profile ? "专用登录目录" : "访客", values.round);
+    console.log(
+      plan[0].map((t) => t.platform).join("、"),
+      values.interactive ? "本人登录后分站续跑" : values.profile ? "专用登录目录" : "访客",
+      values.round,
+    );
+    if (skip.length) console.log("本次跳过", skip.join("、"));
     console.log(plan.map((tasks) => tasks[0].question).join("\n"));
     if (!values.run) return console.log("预检通过，未联网。确认公开原题后追加 --run。");
-    const result = await runSurvey(root, values.round, !!values.profile, device);
+    if (values.interactive)
+      console.log("请在官网完成登录或验证，逐个关闭专用窗口。每站交还后检查一次，遇到限制自动暂停。");
+    const result = await runSurvey(
+      root,
+      values.round,
+      !!(values.profile || values.interactive),
+      device,
+      undefined,
+      values.interactive ? loginQueue(device) : undefined,
+      skip,
+    );
     console.log("近 30 天有效回答", result.samples.length, "目录", result.dir);
     for (const x of result.statuses) console.log(x.platform, x.status, "已暂停", x.question);
     if (result.statuses.length) process.exitCode = 2;
