@@ -7,6 +7,7 @@
     "dev": "node scripts/workspace.cjs dev",
     "build": "next build",
     "start": "node scripts/workspace.cjs start",
+    "press:verify": "tsx scripts/press/verify.ts",
     "sample:consumer": "tsx scripts/consumer/cli.ts",
     "test": "tsx --test tests/*.test.ts",
     "test:e2e": "node --test tests/e2e/customer-journey.cjs",

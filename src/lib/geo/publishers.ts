@@ -2,13 +2,22 @@ import type { GeoArticle } from "@/types/geo";
 
 export const publishers = {
   matrix: "媒体矩阵",
+  unicorn: "独角兽 GEO",
   wechat: "微信公众号",
   wordpress: "WordPress",
   ghost: "Ghost",
 } as const;
 export type Publisher = keyof typeof publishers;
 export type PublishMode = "test" | "draft" | "live";
-export type Placement = { model_id: number; rid: string; name: string; fen: number; details?: string };
+export type Placement = {
+  model_id: number;
+  rid: string;
+  name: string;
+  fen: number;
+  details?: string;
+  sample?: string;
+};
+export type CitationLead = { url: string; platform: string; keyword: string; count: number };
 export type Cover = { id: string; name: string; url?: string };
 export type PublisherAccount = { provider: Publisher; site: string; balance?: number };
 export type Publication = {
@@ -27,6 +36,10 @@ export type Publication = {
   links: string[];
   remoteId?: string;
   draftId?: string;
+  resourceId?: string;
+  resourceType?: "website" | "wemedia";
+  remoteBrand?: string;
+  chargedFen?: number;
   created: number;
   updated: number;
 };
@@ -35,6 +48,7 @@ export type PublishPreview = {
   ticket: string;
   expires: number;
   order: Publication;
+  remoteName?: string;
   html: string;
   balance?: number;
 };
@@ -43,6 +57,7 @@ export function submissionArticle(a: GeoArticle) {
   const { id, brandId, title, content, revision, claimEvidence, editorialChecks, forbiddenHits } = a;
   return {
     id,
+    targetPrompt: a.targetPrompt,
     brandId,
     title,
     content,
@@ -53,7 +68,7 @@ export function submissionArticle(a: GeoArticle) {
   };
 }
 export function trackable(o: Publication) {
-  if (o.provider === "wechat") return o.state === "submitted" && !!o.remoteId;
+  if (o.provider === "wechat" || o.provider === "unicorn") return o.state === "submitted" && !!o.remoteId;
   return o.provider === "matrix" && ["sending", "unknown", "submitted"].includes(o.state);
 }
 export function contentIdentity(title: string, content: string) {

@@ -13,8 +13,13 @@ const trace = (event) => appendFileSync(process.env.JOURNEY_TRACE, JSON.stringif
 const target = "https://news.example/office";
 let probes = 0;
 const orders = new Map();
-const placement = {model_id:1,rid:"m0012abc",name:"模拟行业期刊",price:16.35,available:true};
+const placement = {model_id:1,rid:"m0012abc",name:"模拟行业期刊",case_url:"https://press.example/history",price:16.35,available:true};
 transport.fetch = async (url, init) => {
+  if(url.href===placement.case_url){
+    if(Object.keys(init.headers).length) throw Error("credentials leaked");
+    const text="<title>咖啡机选购记要</title>"+("<p>青山咖啡"+"记录清洁方式。".repeat(20)+"</p>").repeat(2);
+    return new Response(text,{headers:{"content-type":"text/html"}});
+  }
   if (url.hostname === "meitijuzhen.com") {
     if (init.headers.authorization !== "Bearer fixture-media-key") throw Error("Wrong publisher key");
     const ok = data=>Response.json({ok:true,...data});

@@ -95,7 +95,7 @@ function configuredOllamaEndpoint(url: URL, method: string) {
 type Options = {
   method?: string;
   headers?: Headers | Record<string, string>;
-  body?: string;
+  body?: string | import("undici").FormData;
   signal: AbortSignal;
   redirect?: "error" | "manual";
   ollama?: boolean;

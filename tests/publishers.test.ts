@@ -16,6 +16,7 @@ const key = "synthetic-key-for-fixture";
 const article = {
   brandId: brand.id,
   id: "a",
+  targetPrompt: "办公室怎么选咖啡机？",
   title: "选择咖啡机",
   content: "## 清洁\n先检查水箱。",
   revision: 1,
@@ -32,7 +33,23 @@ async function ok(action: string, input: object = {}) {
   assert.ok(!JSON.stringify(body).includes(key));
   return body;
 }
-const live = { article, slot, mode: "live" };
+const impact = {
+  title: "选择咖啡机的清洁方案",
+  brandId: brand.id,
+  prompt: article.targetPrompt,
+  channel: slot.name,
+  articleId: "p",
+  engine: "对照引擎",
+  url: "https://journal.example/p/110",
+  rounds: [0, 1, 2].map((i) => ({
+    id: "impact-" + i,
+    n: 3,
+    at: Date.now() - (3 - i) * 172800000,
+    cited: i,
+    recommended: i,
+  })),
+};
+const live = { article, slot, mode: "live", impact, brandName: brand.name };
 const submit = (ticket: string) => ({ ...live, ticket, confirm: "live", maxFen: slot.fen });
 test("按账号和品牌隔离、只存密文，过期、改价、改稿、重复确认均不再扣款，超时按原单取回", async (t) => {
   let price = 30.35,
@@ -40,8 +57,24 @@ test("按账号和品牌隔离、只存密文，过期、改价、改稿、重�
     charges = 0,
     ref = "",
     example = false;
-  const media = { model_id: 1, rid: slot.rid, name: slot.name, available: true };
+  const media = {
+    model_id: 1,
+    rid: slot.rid,
+    name: slot.name,
+    case_url: "https://journal.example/p/999",
+    available: true,
+  };
   t.mock.method(transport, "fetch", async (url: URL, init: RequestInit) => {
+    if (url.href === impact.url) {
+      assert.equal(new Headers(init.headers).get("authorization"), null);
+      return new Response(
+        "<title>" +
+          impact.title +
+          "</title>" +
+          ("<p>合成品牌的清洁方法，" + "清洁水箱。".repeat(20) + "</p>").repeat(2),
+        { headers: { "content-type": "text/html" } },
+      );
+    }
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer " + key);
     assert.equal(url.origin, "https://meitijuzhen.com");
     const body = init.body ? JSON.parse(String(init.body)) : null;
@@ -117,6 +150,16 @@ test("按账号和品牌隔离、只存密文，过期、改价、改稿、重�
   const preview = await ok("prepare", live);
   assert.match(preview.html, /<h2>清洁/);
   const request = submit(preview.ticket);
+  for (const change of [
+    undefined,
+    { ...impact, brandId: "other" },
+    { ...impact, channel: "其他媒体" },
+    { ...impact, url: "https://another.example/x" },
+    { ...impact, rounds: [impact.rounds[0], impact.rounds[2], impact.rounds[2]] },
+    { ...impact, rounds: impact.rounds.map((r) => ({ ...r, cited: 0 })) },
+  ]) {
+    assert.equal((await post("submit", { ...request, impact: change })).status, 422);
+  }
   for (const patch of [{ confirm: "test" }, { maxFen: 0 }, { article: { ...article, content: "已变化。" } }]) {
     assert.equal((await post("submit", { ...request, ...patch })).status, 409);
   }

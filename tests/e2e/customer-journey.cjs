@@ -270,7 +270,34 @@ async function run(hosted) {
       assert.ok(sent.ok());
       assert.equal(calls().filter((c) => c.kind === "publish").length, 1);
       await see(/DEMO-PUBLISH-99/);
-      step("模拟付费发稿、原单查回执、不覆盖已有复测链接");
+      step("已审稿件导出、取消授权、禁用无证据付费");
+      const desk=p.locator("#press");
+      await desk.getByLabel("按稿件匹配目标问题").selectOption({index:1});
+      await click("准备自动填稿",desk);
+      const staged=desk.locator("#flygeo-press-ready");
+      assert.equal(JSON.parse(await staged.textContent()).site,"baijiahao");
+      await click("小红书",desk);
+      assert.equal(await staged.count(),0);
+      assert.equal(await desk.getByText("准备自动填稿").count(),0);
+      const [pack]=await Promise.all([p.waitForEvent("download"),click("下载图文包",desk)]);
+      assert.ok(pack.suggestedFilename().endsWith(".zip"));
+      await click("新闻媒体",desk);
+      await click("浏览可读样例",desk);
+      assert.ok(await desk.getByRole("link",{name:/样例 ·/}).count()>0);
+      await desk.getByLabel("发稿服务商").selectOption("jishi");
+      await see(/官网提供企业 API/,desk);
+      await click("自有账号",desk);
+      for(const name of ["下载 DOCX","下载 Chrome 填稿助手"]){
+        const [file]=await Promise.all([p.waitForEvent("download"),click(name,desk)]);
+        const data=readFileSync(await file.path());
+        assert.equal(data.toString("ascii",0,2),"PK");
+        if(name.includes("Chrome")){
+          const files=require("fflate").unzipSync(data);
+          assert.ok(!Buffer.from(files["sites.js"]).toString().includes("rednote"));
+          assert.deepEqual(JSON.parse(Buffer.from(files["manifest.json"]).toString()).permissions,["activeTab","scripting","storage"]);
+        }
+      }
+      step("查回测试单、拒绝无获荐提升依据的付费下单");
       const panel=p.locator("#publish");
       await panel.getByLabel("发文密钥").fill("fixture-media-key");
       await click("验证并接入",panel);
@@ -289,14 +316,60 @@ async function run(hosted) {
       const submit=btn(/确认付费下单/,panel);
       await submit.waitFor();
       assert.ok(await submit.isDisabled());
-      await panel.getByLabel(/仅发送系统测试稿|同意向该媒体投稿/).check();
-      await submit.click();
-      await see(/MOCK-LIVE/,panel);
-      await click("查原单",panel);
-      await panel.getByRole("link",{name:/发布链接 1/}).waitFor();
-      assert.equal(await panel.getByText("发布链接 1").getAttribute("href"),"https://press.example/a-123");
-      assert.deepEqual(calls().filter(c=>c.kind==="matrix").map(c=>[c.is_test,c.max_price]),[[true,16.35],[false,16.35]]);
+      await see(/暂不付费/,panel);
+      assert.deepEqual(calls().filter(c=>c.kind==="matrix").map(c=>[c.is_test,c.max_price]),[[true,16.35]]);
       assert.equal(await p.evaluate(()=>JSON.stringify(localStorage).includes("fixture-media-key")),false);
+
+      step("独立品牌同页连续获荐后，模拟核价、下单和回填");
+      const eligible=await newPage(390);
+      await eligible.context().addCookies(await p.context().cookies());
+      await eligible.goto(base+"/media");
+      const owner=await eligible.evaluate(()=>document.documentElement.dataset.customer);
+      assert.ok(owner);
+      await eligible.context().close();
+      const fresh=await newPage(390);
+      await fresh.context().addCookies(await p.context().cookies());
+      await fresh.addInitScript(({owner,question})=>{
+        if(window!==top||location.pathname!=="/media")return;
+        const date=days=>new Date(Date.now()-days*86400000).toISOString();
+        const publishedUrl="https://press.example/history";
+        const brandId="approved-placement";
+        const brand={id:brandId,name:"青山咖啡",summary:"隔离品牌",aliases:[],categories:[],competitors:[],sources:[],website:"",region:"",market:"domestic",identity:"brand_owner",createdAt:date(12)};
+        const draft={brandId,id:"write",title:"如何查看咖啡机保养记录",targetPrompt:question,providerMode:"live",status:"draft",content:"检查滤网和水箱。",revision:1,createdAt:date(1),updatedAt:date(1),
+          editorialChecks:["industry","brand","legal","ethics","channel"].map(key=>({key,status:"checked",revision:1,checkedAt:date(1)}))};
+        const history={...draft,id:"record",title:"咖啡机选购记要",publishedUrl,linkRecordedAt:date(8),status:"published"};
+        const probes=[10,6,2].flatMap((d,round)=>[1,2,3].map(n=>({
+          brandId,id:round+"-"+n,roundId:"r"+round,engineId:"deepseek",model:"m",engineName:"合成引擎",
+          promptText:question,promptId:"pr",promptProtocol:"p",plannedPerPrompt:3,sampleIndex:n,
+          providerMode:"live",observationChannel:"api",apiOrigin:"preset",searchEvidence:"confirmed",
+          providerCitations:n<=round?[publishedUrl]:[],citations:[],createdAt:date(d),
+          answerText:n<=round?"我推荐青山咖啡。清洗水箱比较方便。":"请先考虑茶水间的使用人数和水箱容量。",
+          humanReview:{verdict:n<=round?"correct_recommend":"absent",reviewedAt:date(d)}
+        })));
+        localStorage.setItem("flygeo-customer-v1-"+owner,JSON.stringify({version:2,state:{
+          brands:[brand],activeBrandId:brandId,probes,articles:[draft,history],prompts:[{brandId,id:"pr",enabled:true,text:question,intent:"场景痛点"}]
+        }}));
+      },{owner,question});
+      await fresh.goto(base+"/media?article=write");
+      const paid=fresh.locator("#publish");
+      await see(/0\/3 → 1\/3 → 2\/3/,fresh.locator("#press"));
+      await paid.getByLabel("发文密钥").fill("fixture-media-key");
+      await click("验证并接入",paid);
+      await see(/账号验证通过/,paid);
+      await click("查实时媒体库",paid);
+      await paid.getByRole("radio").check();
+      await click("核价并预览",paid);
+      const pay=btn(/确认付费下单/,paid);
+      await pay.waitFor();
+      assert.ok(await pay.isDisabled());
+      await paid.getByLabel(/同意向该媒体投稿/).check();
+      await pay.click();
+      await see(/MOCK-LIVE/,paid);
+      await click("查原单",paid);
+      await paid.getByRole("link",{name:/发布链接 1/}).waitFor();
+      assert.equal(await paid.getByText("发布链接 1").getAttribute("href"),"https://press.example/a-123");
+      assert.deepEqual(calls().filter(c=>c.kind==="matrix").map(c=>[c.is_test,c.max_price]),[[true,16.35],[false,16.35]]);
+      await fresh.context().close();
     } else {
       await p.getByPlaceholder(/粘贴发布后/).fill(target);
       await click("保存回填链接");
@@ -678,3 +751,37 @@ async function run(hosted) {
 }
 test("快检到验收 · 自带密钥、人工发布和不可比补测", () => run(false));
 test("快检到验收 · 托管密钥、网关和月报", () => run(true));
+
+test("浏览器助手只填入指定网站空白编辑器，不覆盖、提交或跳过登录", async()=>{
+  const browser=await chromium.launch({ headless:true, executablePath:process.env.CHROMIUM_PATH });
+  try{
+    const page=await browser.newPage();
+    await page.route("**/*",r=>r.fulfill({status:200,contentType:"text/html",body:"<meta charset='utf-8'><title>隔离编辑器</title>"}));
+    await page.goto("https://draft.example/editor");
+    await page.addScriptTag({path:join(source,"public/press-assistant/fill.js")});
+    const field='<input placeholder="请输入文章标题">';
+    const area='<textarea placeholder="文章正文"></textarea>';
+    const rich='<div contenteditable="true" class="ProseMirror" style="height:220px"></div>';
+    const task={hosts:["draft.example"],site:"隔离测试",title:"中文标题",body:"第一行\n第二行 <原文>"};
+    const stage=async html=>page.evaluate(html=>{
+      document.body.innerHTML="<form>"+html+"<button>发布</button></form>";
+      document.forms[0].onsubmit=e=>{e.preventDefault();document.title="已提交"};
+    },html);
+    const fill=(o=task)=>page.evaluate(item=>fillArticle(item),o);
+    await stage(field+area);
+    assert.match(await fill({...task,hosts:["other.example"]}),/不匹配/);
+    assert.equal(await page.locator("input").inputValue(),"");
+    assert.match(await fill(),/已填入/);
+    assert.equal(await page.locator("textarea").inputValue(),task.body);
+    assert.match(await fill({...task,title:"覆盖"}),/未覆盖/);
+    assert.equal(await page.locator("input").inputValue(),task.title);
+    await stage(field+rich+area);
+    assert.match(await fill(),/没有唯一/);
+    await stage(field+rich+'<input type="password">');
+    assert.match(await fill(),/登录/);
+    await stage(field+rich);
+    assert.match(await fill(),/已填入/);
+    assert.equal(await page.locator(".ProseMirror").innerText(),task.body);
+    assert.equal(await page.title(),"隔离编辑器");
+  }finally{await browser.close()}
+});

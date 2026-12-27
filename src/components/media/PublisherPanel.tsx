@@ -4,12 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/business/client";
 import { DEMO_BRAND_ID } from "@/lib/geo/measurements";
 import { readPublications } from "@/lib/geo/publisherClient";
+import { impactLabel, outletImpact, type Impact } from "@/lib/geo/pressImpact";
 import { publishIssue } from "@/lib/geo/publication";
 import {
   money,
   publishers,
   submissionArticle,
   trackable,
+  type CitationLead,
   type Cover,
   type Placement,
   type Publisher,
@@ -28,17 +30,21 @@ const field = "fg-input h-9 w-full min-w-0 text-sm";
 const link = "text-[var(--accent)] hover:underline";
 const labels = { live: "正式发文", test: "接口测试", draft: "草稿" };
 const options = Object.keys(publishers) as Publisher[];
-type Props = { brand: BrandProfile; articles: GeoArticle[]; ready: boolean };
+type Props = { impacts: Impact[]; brand: BrandProfile; articles: GeoArticle[]; ready: boolean };
 type Results = { items: Placement[]; page: number; more: boolean };
 type Preview = PublishPreview & { payload: Record<string, unknown>; article?: GeoArticle };
 const errors = (e: unknown) => (e instanceof Error ? e.message : "未收到有效回执，请查原单");
 
-export function PublisherPanel({ brand, articles, ready }: Props) {
+export function PublisherPanel({ impacts, brand, articles, ready }: Props) {
   const [provider, choose] = useState<Publisher>("matrix");
   const [home, setHome] = useState<PublisherHome>({ polling: false, accounts: [], orders: [] });
   const [busy, setBusy] = useState(false);
   const [message, say] = useState("");
   const [id, pick] = useState("");
+  const [remoteBrands, setRemoteBrands] = useState<{ id: string; name: string }[]>([]);
+  const [remoteBrand, setRemoteBrand] = useState("");
+  const [leads, setLeads] = useState<CitationLead[]>();
+  const [mediaType, setMediaType] = useState("website");
   const [slot, select] = useState<Placement>();
   const [cover, chooseCover] = useState<Cover>();
   const [library, setLibrary] = useState<{ items: Cover[]; page: number; more: boolean }>();
@@ -56,9 +62,11 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
   const readOnly = typeof document !== "undefined" && document.documentElement.dataset.view === "preview";
   const account = home.accounts.find((c) => c.provider === provider);
   const wx = provider === "wechat";
-  const paid = provider === "matrix";
+  const unicorn = provider === "unicorn";
+  const paid = provider === "matrix" || unicorn;
   const article = articles.find((a) => a.id === id);
   const issue = publishIssue(article, brand);
+  const proof = slot && outletImpact(impacts, article?.targetPrompt, slot.name, slot.sample);
   const brandId = brand.id;
   const reload = useCallback(async () => {
     setHome(await readPublications(brandId));
@@ -66,6 +74,7 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     setQuery(params.get("outlet") || "");
+    if (params.get("provider") === "unicorn") choose("unicorn");
     pick(params.get("article") || "");
     if (ready && !demo && document.documentElement.dataset.view !== "preview")
       void reload().catch((e) => say(errors(e)));
@@ -119,6 +128,7 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
     }
   }
   function reset() {
+    setLeads(undefined);
     chooseCover(undefined);
     setLibrary(undefined);
     select(undefined);
@@ -129,7 +139,12 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
   }
   async function search(page: number) {
     reset();
-    show(await call<Results>("search", { page, q: query, geo, max }));
+    if (unicorn) {
+      const options = await call<{ id: string; name: string }[]>("brands");
+      setRemoteBrands(options);
+      if (!options.some((o) => o.id === remoteBrand)) setRemoteBrand("");
+    }
+    show(await call<Results>("search", { page, q: query, geo, max, mediaType }));
   }
   async function covers(page: number) {
     chooseCover(undefined);
@@ -138,13 +153,26 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
   async function prepare(mode: PublishMode) {
     confirm(false);
     const chosen = mode === "test" ? undefined : article;
-    const payload = { mode, article: chosen && submissionArticle(chosen), slot, cover: cover?.id };
+    const payload = {
+      impact: paid && chosen ? proof : undefined,
+      brandName: paid && chosen && proof ? brand.name : undefined,
+      mode,
+      article: chosen && submissionArticle(chosen),
+      slot,
+      cover: cover?.id,
+      remoteBrand: unicorn ? remoteBrand : undefined,
+    };
     const data = await call<PublishPreview>("prepare", payload);
     amount(data.balance);
     setPreview({ ...data, payload, article: chosen });
   }
   async function submit(p: Preview) {
-    if (!confirmed || (p.article && (issue || article !== p.article))) return;
+    if (
+      !confirmed ||
+      (paid && p.order.mode === "live" && !proof) ||
+      (p.article && (issue || article !== p.article))
+    )
+      return;
     setPreview(undefined);
     confirm(false);
     try {
@@ -153,6 +181,7 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
         ticket: p.ticket,
         confirm: p.order.mode,
         maxFen: p.order.fen,
+        acceptSettlement: unicorn && confirmed,
       });
       say(receipt.note);
     } finally {
@@ -161,16 +190,21 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
     }
   }
   const order = preview?.order;
+  const unproven = paid && order?.mode === "live" && !proof;
   const insufficient = order?.mode === "live" && paid && (preview?.balance ?? 0) < order.fen;
-  const changed = !!preview?.article && (!!issue || preview.article !== article);
-  const modes: PublishMode[] = paid ? ["test", "live"] : ["draft", "live"];
+  const changed =
+    !!preview?.article &&
+    (!!issue ||
+      preview.article !== article ||
+      (paid && JSON.stringify(proof) !== JSON.stringify(preview.payload.impact)));
+  const modes: PublishMode[] = unicorn ? ["live"] : paid ? ["test", "live"] : ["draft", "live"];
   return (
     <section id="publish" className="fg-card scroll-mt-20 space-y-4 p-5 text-sm text-[var(--ink-1)] sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">可发文信源</h2>
+        <h2 className="text-base font-semibold">发文接口与回执</h2>
         <span className="text-xs text-[var(--ink-3)]">仅当前品牌 · 密钥在服务端加密保存</span>
       </div>
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
         {options.map((p) => (
           <button
             key={p}
@@ -178,6 +212,9 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
             aria-pressed={provider === p}
             onClick={() => {
               choose(p);
+              setRemoteBrands([]);
+              setRemoteBrand("");
+              setMediaType("website");
               edit(false);
               reset();
               amount(undefined);
@@ -194,12 +231,37 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
               </span>
             </span>
             <span className="mt-1 block text-xs text-[var(--ink-2)]">
-              {p === "matrix" ? "媒体库 · 按篇报价" : p === "wechat" ? "公众号图文 · 不群发" : "自有站点 · 图文"}
+              {p === "unicorn"
+                ? "网站与自媒体"
+                : p === "matrix"
+                  ? "媒体库 · 按篇报价"
+                  : p === "wechat"
+                    ? "公众号图文 · 不群发"
+                    : "自有站点 · 图文"}
             </span>
           </button>
         ))}
       </div>
-      {paid ? (
+      {unicorn ? (
+        <div className="space-y-1 text-xs leading-5 text-[var(--ink-2)]">
+          <a className={link} target="_blank" rel="noreferrer" href="https://geo.yueyuezi.com/dashboard/api-keys">
+            获取账户 API Key ↗
+          </a>
+          {" · "}
+          <a
+            className={link}
+            target="_blank"
+            rel="noreferrer"
+            href="https://geo-docs.yueyuezi.com/intergration/api-doc"
+          >
+            查看媒体发稿协议 ↗
+          </a>
+          <p>
+            需在供应商工作区已有启用品牌。单篇按供应商收到 DOCX
+            时的价格扣账户钱包余额，不提供测试单或硬性限价。只接受固定上限时请选媒体矩阵。
+          </p>
+        </div>
+      ) : paid ? (
         <p className="text-xs leading-5 text-[var(--ink-2)]">
           <a className={link} href="https://meitijuzhen.com/register" target="_blank" rel="noreferrer">
             注册并获取 API Key ↗
@@ -283,6 +345,8 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
                 void run(async () => {
                   const info = await call<PublisherAccount>("connect", values);
                   amount(info.balance);
+                  setRemoteBrand("");
+                  setRemoteBrands([]);
                   edit(false);
                   reset();
                   await reload();
@@ -291,6 +355,14 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
               }}
             >
               <div className="flex flex-wrap gap-2">
+                {unicorn && (
+                  <input
+                    name="workspace"
+                    className={field + " flex-1 basis-44"}
+                    placeholder="工作区 ID（可选）"
+                    aria-label="独角兽工作区"
+                  />
+                )}
                 {!paid && !wx && (
                   <input
                     required
@@ -319,7 +391,9 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
                   className={field + " flex-1 basis-56"}
                   placeholder={
                     paid
-                      ? "媒体矩阵 API Key"
+                      ? unicorn
+                        ? "独角兽 API Key"
+                        : "媒体矩阵 API Key"
                       : wx
                         ? "公众号 AppSecret"
                         : provider === "wordpress"
@@ -355,11 +429,12 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
               <div className="flex flex-wrap justify-between gap-2">
                 <strong>
                   {labels[order.mode]} · {order.destination}
+                  {preview.remoteName && " · 归属品牌 " + preview.remoteName}
                 </strong>
                 {paid && (
                   <span>
-                    {order.mode === "test" ? "不扣款" : "单篇上限 " + money(order.fen)} · 余额{" "}
-                    {money(preview.balance ?? 0)}
+                    {order.mode === "test" ? "不扣款" : (unicorn ? "实时参考价 " : "单篇上限 ") + money(order.fen)}{" "}
+                    · 余额 {money(preview.balance ?? 0)}
                   </span>
                 )}
               </div>
@@ -377,8 +452,16 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
               <p className="text-xs text-[var(--ink-3)]">
                 本地预览，确认后发送标题与正文。预览有效至 {new Date(preview.expires).toLocaleTimeString()}。
                 {paid && "媒体可能调整排版与链接。"}
+                {unicorn && " 按预览文字生成 DOCX，实际排版以供应商解析为准。"}
               </p>
-              {insufficient || changed ? (
+              {unproven ? (
+                <div role="alert" className="text-sm">
+                  当前稿件的目标问题缺少该媒体连续两轮的同页引用和获荐提升，暂不付费。
+                  <a className={link} href="#press">
+                    查看复投依据
+                  </a>
+                </div>
+              ) : insufficient || changed ? (
                 <p role="alert">
                   {changed ? "稿件已更改，请重新预览" : "余额不足，未下单。充值到账后请重新预览。"}
                 </p>
@@ -390,7 +473,9 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
                     : order.mode === "draft"
                       ? "确认只保存草稿"
                       : paid
-                        ? "同意向该媒体投稿，最高支出 " + money(order.fen)
+                        ? unicorn
+                          ? "我接受下单时重新计价及扣款，最终价格可能高于 " + money(order.fen)
+                          : "同意向该媒体投稿，最高支出 " + money(order.fen)
                         : wx
                           ? "确认提交公众号公开发布，不群发"
                           : "确认在该站点公开发布"}
@@ -401,7 +486,7 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
                   返回修改
                 </button>
                 <button
-                  disabled={busy || !confirmed || insufficient || changed}
+                  disabled={busy || unproven || !confirmed || insufficient || changed}
                   className={primary}
                   onClick={() => run(() => submit(preview))}
                 >
@@ -410,7 +495,9 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
                     : order.mode === "draft"
                       ? "保存草稿"
                       : paid
-                        ? "确认付费下单 " + money(order.fen)
+                        ? unicorn
+                          ? "按供应商结算价下单"
+                          : "确认付费下单 " + money(order.fen)
                         : "确认公开发文"}
                 </button>
               </div>
@@ -504,21 +591,99 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
                         budget(e.target.value);
                       }}
                     />
-                    <label className="text-xs">
-                      <input
-                        type="checkbox"
-                        checked={geo}
-                        onChange={(e) => {
-                          reset();
-                          filter(e.target.checked);
-                        }}
-                      />{" "}
-                      仅供应商标注 GEO 可发
-                    </label>
+                    <select
+                      aria-label="媒体类型"
+                      className={field + " max-w-40"}
+                      value={mediaType}
+                      onChange={(e) => {
+                        reset();
+                        setMediaType(e.target.value);
+                      }}
+                    >
+                      <option value="website">网站新闻媒体</option>
+                      {unicorn ? (
+                        <option value="wemedia">自媒体</option>
+                      ) : (
+                        <option value="all">全部图文渠道</option>
+                      )}
+                    </select>
+                    {!unicorn && (
+                      <label className="text-xs">
+                        <input
+                          type="checkbox"
+                          checked={geo}
+                          onChange={(e) => {
+                            reset();
+                            filter(e.target.checked);
+                          }}
+                        />{" "}
+                        仅供应商标注 GEO 可发
+                      </label>
+                    )}
                     <button className={secondary} disabled={busy}>
                       查实时媒体库
                     </button>
                   </form>
+                  {results &&
+                    unicorn &&
+                    (remoteBrands.length ? (
+                      <select
+                        aria-label="供应商品牌"
+                        value={remoteBrand}
+                        disabled={busy}
+                        onChange={(e) => {
+                          setLeads(undefined);
+                          setRemoteBrand(e.target.value);
+                        }}
+                        className={field}
+                      >
+                        <option value="">请选择此次发稿对应的独角兽品牌</option>
+                        {remoteBrands.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name} · {b.id.slice(-6)}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <p>此工作区没有已启用的品牌，请先到独角兽后台配置品牌。</p>
+                    ))}
+                  {results && unicorn && remoteBrand && (
+                    <div className="space-y-2">
+                      <button
+                        className={secondary}
+                        disabled={busy}
+                        onClick={() =>
+                          run(async () => {
+                            setLeads(await call<CitationLead[]>("citations", { remoteBrand }));
+                          })
+                        }
+                      >
+                        读取所选品牌近 30 天引用
+                      </button>
+                      {leads && (
+                        <details className="text-xs leading-5">
+                          <summary className="cursor-pointer">
+                            {leads.length} 条独角兽引用记录 · 按原文、平台和话题去重，仅供选题
+                          </summary>
+                          <div className="max-h-48 overflow-auto">
+                            {leads.map((l, i) => (
+                              <p className="break-words" key={i}>
+                                <a target="_blank" rel="noreferrer" href={l.url} className={link}>
+                                  {new URL(l.url).hostname} ↗
+                                </a>{" "}
+                                · {l.platform} · {l.keyword} · 引用 {l.count} 次
+                              </p>
+                            ))}
+                          </div>
+                        </details>
+                      )}
+                    </div>
+                  )}
+                  {paid && (
+                    <p className="text-xs leading-5">
+                      {proof ? impactLabel(proof) : "可先查价和预览。付费复投须先核对同题获荐提升和历史原文。"}
+                    </p>
+                  )}
                   {results && (
                     <div className="space-y-2">
                       <div className="max-h-72 divide-y divide-[var(--border)] overflow-y-auto">
@@ -536,8 +701,34 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
                               onChange={() => select(item)}
                             />
                             <span className="min-w-0 flex-1 break-words">
-                              {item.name}
+                              {item.name}{" "}
+                              {item.sample && (
+                                <a
+                                  href={item.sample}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className={link + " text-xs"}
+                                >
+                                  查看供应商样例 ↗
+                                </a>
+                              )}
                               <small className="block text-[var(--ink-3)]">{item.details}</small>
+                              {item.sample &&
+                                leads
+                                  ?.filter((l) => new URL(l.url).hostname === new URL(item.sample!).hostname)
+                                  .slice(0, 3)
+                                  .map((l, i) => (
+                                    <small key={i} className="block">
+                                      独角兽 · {l.url === item.sample ? "同页" : "同域线索"} · {l.platform} ·{" "}
+                                      {l.keyword} ·{" "}
+                                      <a target="_blank" rel="noreferrer" className={link} href={l.url}>
+                                        引用 {l.count} 次 ↗
+                                      </a>
+                                    </small>
+                                  ))}
+                              {outletImpact(impacts, article?.targetPrompt, item.name, item.sample) && (
+                                <small className={link}>有同题复投依据</small>
+                              )}
                             </span>
                             <strong>{money(item.fen)}</strong>
                           </label>
@@ -583,7 +774,13 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
                   <button
                     key={mode}
                     className={mode === "live" ? primary : secondary}
-                    disabled={busy || (wx && !cover) || (paid && !slot) || (mode !== "test" && !!issue)}
+                    disabled={
+                      busy ||
+                      (unicorn && !remoteBrand) ||
+                      (wx && !cover) ||
+                      (paid && !slot) ||
+                      (mode !== "test" && !!issue)
+                    }
                     onClick={() => run(() => prepare(mode))}
                   >
                     {mode === "live"
@@ -630,6 +827,8 @@ export function PublisherPanel({ brand, articles, ready }: Props) {
                   <p className="mt-1 text-xs">
                     {labels[o.mode]} · {o.note}{" "}
                     {o.provider === "matrix" && o.mode === "live" && " · 单价 " + money(o.fen)}
+                    {o.provider === "unicorn" &&
+                      " · " + (o.chargedFen == null ? "预览价 " + money(o.fen) : "成交价 " + money(o.chargedFen))}
                   </p>
                   <p className="mt-1 break-all text-xs text-[var(--ink-3)]">
                     {new Date(o.created).toLocaleString()} · {o.id} {o.remoteId}{" "}

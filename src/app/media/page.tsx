@@ -16,6 +16,8 @@ import {
   Settings2,
   Trash2,
 } from "lucide-react";
+import { PressDesk } from "@/components/media/PressDesk";
+import { pressImpacts } from "@/lib/geo/pressImpact";
 import { PublisherPanel } from "@/components/media/PublisherPanel";
 import { GeoShell } from "@/components/shell/GeoShell";
 import { syncAccount } from "@/components/shell/CustomerStatement";
@@ -75,20 +77,7 @@ export default function MediaDistributionPage() {
   const [dispatchMsg, setDispatchMsg] = useState<string | null>(null);
   const [urlInputs, setUrlInputs] = useState<Record<string, string>>({});
 
-  // Auto-detect weak engines for the active brand (mention rate < 65%)
-  const weakEngines = useMemo(() => {
-    const map = new Map<string, { short: string; total: number; hits: number }>();
-    for (const p of brandProbes) {
-      const short = p.engineName.split(/[（(/]/)[0].trim();
-      const entry = map.get(short) || { short, total: 0, hits: 0 };
-      entry.total += 1;
-      if (p.mentioned) entry.hits += 1;
-      map.set(short, entry);
-    }
-    return [...map.values()]
-      .filter((e) => e.total > 0 && e.hits / e.total < 0.65)
-      .map((e) => e.short);
-  }, [brandProbes]);
+  const impacts = brand ? pressImpacts(brand.id, brandArticles, brandProbes, brandOrders, Date.now()) : [];
 
   const filteredChannels = useMemo(() => {
     return mediaChannels.filter((ch) => {
@@ -97,12 +86,8 @@ export default function MediaDistributionPage() {
       if (ch.priceYuan > maxPrice) return false;
       if (engineFilter !== "全部" && !ch.coveredEngines.includes(engineFilter)) return false;
       return true;
-    }).sort((a, b) => {
-      const aWeakHits = a.coveredEngines.filter((e) => weakEngines.includes(e)).length;
-      const bWeakHits = b.coveredEngines.filter((e) => weakEngines.includes(e)).length;
-      return bWeakHits - aWeakHits;
     });
-  }, [mediaChannels, typeFilter, engineFilter, backlinkOnly, maxPrice, weakEngines]);
+  }, [mediaChannels, typeFilter, engineFilter, backlinkOnly, maxPrice]);
 
   const handleSubmitOrder = async () => {
     if (!brand || !selectedChannel || submitting || blocker) return;
@@ -267,35 +252,12 @@ export default function MediaDistributionPage() {
 
         </div>
 
-        <PublisherPanel key={brand.id} brand={brand} articles={brandArticles} ready={storage === "ready"} />
+        <PressDesk key={"press-"+brand.id} brand={brand} articles={brandArticles} ready={storage === "ready"} probes={brandProbes} impacts={impacts} />
+        <PublisherPanel impacts={impacts} key={brand.id} brand={brand} articles={brandArticles} ready={storage === "ready"} />
         <div className="space-y-1">
           <h2 className="text-base font-semibold text-[var(--ink-1)]">参考目录与自定义网关</h2>
-          <p className="text-xs text-[var(--ink-3)]">下列候选渠道和参考价未实时核验。引擎标签仅供选题，本地跟踪单不代表媒体已接稿。</p>
+          <p className="text-xs text-[var(--ink-3)]">独立的自定义网关不参与 GEO 复投筛选。下列渠道、引擎标签和参考价未经实测，请勿据此付费。</p>
         </div>
-
-        {/* Weak Engines Banner */}
-        {weakEngines.length > 0 && (
-          <div className="fg-card flex flex-wrap items-center justify-between gap-3 border-[var(--accent)]/25 bg-[var(--accent-soft)]/50 px-5 py-3.5 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-[var(--ink-1)]">检测到当前品牌弱势引擎：</span>
-              {weakEngines.map((eng) => (
-                <button
-                  key={eng}
-                  type="button"
-                  onClick={() => setEngineFilter(engineFilter === eng ? "全部" : eng)}
-                  className={`rounded-md px-2 py-0.5 font-medium transition-colors ${
-                    engineFilter === eng
-                      ? "bg-[var(--accent)] text-white"
-                      : "bg-[var(--bg)] text-[var(--accent)] border border-[var(--accent)]/25"
-                  }`}
-                >
-                  {eng}
-                </button>
-              ))}
-              <span className="text-[var(--ink-2)]">按目录中匹配的引擎标签排序，实际引用待复测</span>
-            </div>
-          </div>
-        )}
 
         {dispatchMsg && (
           <div className="rounded-xl border border-[var(--up)]/25 bg-[var(--up-soft)] px-4 py-3 text-xs text-[var(--up)]">
@@ -365,7 +327,6 @@ export default function MediaDistributionPage() {
         {/* Channel Grid */}
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {filteredChannels.map((ch) => {
-            const matchedWeak = ch.coveredEngines.filter((e) => weakEngines.includes(e));
             return (
               <article key={ch.id} className="fg-card fg-card-interactive flex flex-col p-5">
                 <div className="flex items-start justify-between gap-3">
@@ -399,11 +360,7 @@ export default function MediaDistributionPage() {
                   {ch.coveredEngines.map((eng) => (
                     <span
                       key={eng}
-                      className={`rounded px-1.5 py-0.5 text-[10.5px] font-medium ${
-                        matchedWeak.includes(eng)
-                          ? "bg-[var(--accent)] text-white"
-                          : "bg-[var(--panel-2)] text-[var(--ink-3)]"
-                      }`}
+                      className="rounded px-1.5 py-0.5 text-[10.5px] font-medium bg-[var(--panel-2)] text-[var(--ink-3)]"
                     >
                       {eng}
                     </span>

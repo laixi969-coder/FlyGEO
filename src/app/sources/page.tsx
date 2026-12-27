@@ -87,7 +87,7 @@ export default function SourcesPage() {
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-3)]">
             按竞品、模型和问题回查回答中的链接，确认哪些页面值得优先核对。
-            <Link href="/media#publish" className="font-medium text-[var(--accent)]">接入可发文渠道 →</Link>
+            <Link href="/media#press" className="font-medium text-[var(--accent)]">接入可发文渠道 →</Link>
           </p>
         </div>
 
@@ -121,7 +121,7 @@ export default function SourcesPage() {
                         <div className="font-medium text-[var(--ink-1)]">{d.platformName}</div>
                         <div className="mt-0.5 flex items-center gap-1 font-mono text-xs text-[var(--ink-3)]">
                           <span>{d.domain}</span>
-                          <Link href={"/media?outlet="+encodeURIComponent(d.platformName)+"#publish"} className="text-xs text-[var(--accent)] hover:underline">查可投媒体</Link>
+                          <Link href={"/media?outlet="+encodeURIComponent(d.platformName)+"#press"} className="text-xs text-[var(--accent)] hover:underline">查可投媒体</Link>
                           <ExternalLink className="h-3 w-3" strokeWidth={1.5} />
                         </div>
                       </td>

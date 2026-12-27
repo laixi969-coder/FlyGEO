@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><title>FlyGEO 发文助手</title>
+  <style>
+    body {
+      font: 14px/1.65 system-ui;
+      width: 310px;
+      padding: 16px;
+      color: #152e2c;
+    }
+    strong {
+      font-size: 17px;
+    }
+    p {
+      overflow-wrap: anywhere;
+    }
+    button {
+      padding: 10px;
+      border: none;
+      border-radius: 8px;
+      background: #067469;
+      color: white;
+      font: inherit;
+      width: 100%;
+      cursor: pointer;
+    }
+    small {
+      display: block;
+      margin-top: 12px;
+      color: #56716b;
+    }
+    button:disabled {
+      opacity: 0.55;
+    }
+    button[hidden] {
+      display: none;
+    }
+  </style>
+  <strong>FlyGEO 发文助手</strong>
+  <p id="status">正在核对当前页面…</p>
+  <button hidden id="go"></button>
+  <small>仅按本次操作填入标题和正文。不会点击发布、购买或支付。官网可能自动保存草稿。</small>
+  <script src="sites.js"></script>
+  <script src="fill.js"></script>
+  <script src="popup.js"></script>
+</html>

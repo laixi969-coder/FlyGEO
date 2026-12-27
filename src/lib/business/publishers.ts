@@ -1,3 +1,15 @@
+import { stillPublished } from "@/lib/server/pressPage";
+import { publicationLink } from "@/lib/geo/gatewayDispatcher";
+import { outletImpact, type Impact } from "@/lib/geo/pressImpact";
+import {
+  unicornAccount,
+  unicornBalance,
+  unicornBrands,
+  unicornCitations,
+  unicornMedia,
+  unicornQuote,
+  unicornOrder,
+} from "./unicornPress";
 import { randomUUID } from "node:crypto";
 import { ADMIN_WORKSPACE_ID } from "@/data/pricing";
 import { atomic, BusinessError, customer, db, dbFilePath, digest, rows } from "./database";
@@ -31,6 +43,7 @@ function text(value: unknown, limit = 160) {
 }
 function credentials(provider: Publisher, input: Input): Credentials {
   const key = text(input.key, 2048);
+  if (provider === "unicorn") return unicornAccount(key, input.workspace);
   if (provider === "matrix") return { provider, key, site: "meitijuzhen.com", user: "" };
   if (provider === "wechat") {
     const user = text(input.user);
@@ -56,7 +69,7 @@ function saved(scope: Scope, p: Publisher) {
   return { account, generation: String(row.generation) };
 }
 function cms(a: Credentials, draft = false): DistributionGateway {
-  if (a.provider === "matrix" || a.provider === "wechat") throw new BusinessError("渠道不匹配");
+  if (a.provider !== "wordpress" && a.provider !== "ghost") throw new BusinessError("渠道不匹配");
   return {
     id: a.provider,
     name: publishers[a.provider],
@@ -73,6 +86,7 @@ function cms(a: Credentials, draft = false): DistributionGateway {
 }
 async function verify(a: Credentials): Promise<PublisherAccount> {
   const result = { provider: a.provider, site: a.site };
+  if (a.provider === "unicorn") return { ...result, balance: await unicornBalance(a) };
   if (a.provider === "matrix") return { ...result, balance: await balance(a.key) };
   if (a.provider === "wechat") {
     await wechatToken(a);
@@ -124,7 +138,11 @@ function record(scope: Scope, before: Publication, after: Publication) {
 }
 async function refreshReceipt(scope: Scope, account: Credentials, order: Publication) {
   const next =
-    order.provider === "wechat" ? await wechatReceipt(account, order) : await matrixOrder(account.key, order);
+    order.provider === "unicorn"
+      ? await unicornOrder(account, order)
+      : order.provider === "wechat"
+        ? await wechatReceipt(account, order)
+        : await matrixOrder(account.key, order);
   return record(scope, order, next);
 }
 
@@ -155,6 +173,7 @@ export async function pollNextPublication(workspace: boolean, now = Date.now()) 
 }
 
 async function dispatch(a: Credentials, o: Publication, content: string, slot?: Placement): Promise<Publication> {
+  if (a.provider === "unicorn") return unicornOrder(a, o, content);
   if (slot) return matrixOrder(a.key, o, { slot, html: markdownToSimpleHtml(content) });
   const res = await dispatchToGateway({
     gateway: cms(a, o.mode === "draft"),
@@ -200,6 +219,55 @@ function articleFor(brand: string, input: unknown) {
   return a;
 }
 
+// Like editorial sign-off, the operator owns the local measurement history. Bind
+// its summary to this quote and re-check the case URL from the vendor itself.
+async function requireImpact(raw: unknown, article: GeoArticle, slot: Placement, now: number, brandName: unknown) {
+  const x = raw as Impact;
+  const reject = () => {
+    throw new BusinessError("未匹配到该媒体的同题复投证据，未下单", 422);
+  };
+  if (
+    x?.brandId !== article.brandId ||
+    typeof article.targetPrompt !== "string" ||
+    !article.targetPrompt.trim() ||
+    typeof x.engine !== "string" ||
+    !x.engine.trim() ||
+    typeof x.articleId !== "string" ||
+    !x.articleId ||
+    !publicationLink(x.url) ||
+    !outletImpact([x], article.targetPrompt, slot.name, slot.sample) ||
+    !Array.isArray(x.rounds) ||
+    x.rounds.length !== 3
+  )
+    reject();
+  const [before, prior, recent] = x.rounds;
+  if (
+    x.rounds.some(
+      (r) =>
+        !r ||
+        typeof r.id !== "string" ||
+        !r.id ||
+        ![r.n, r.at, r.recommended, r.cited].every(Number.isSafeInteger) ||
+        r.n < 3 ||
+        r.n !== before.n ||
+        r.cited < 0 ||
+        r.cited > r.recommended ||
+        r.recommended > r.n,
+    ) ||
+    new Set(x.rounds.map((r) => r.id)).size !== 3 ||
+    before.cited ||
+    before.at <= 0 ||
+    before.at >= prior.at ||
+    recent.at - prior.at < 86400000 ||
+    recent.at > now ||
+    now - recent.at > 30 * 86400000 ||
+    [prior, recent].some((r) => !r.cited || r.recommended <= before.recommended)
+  )
+    reject();
+  if (!(await stillPublished(x.url, text(x.title, 300), text(brandName, 200))))
+    throw new BusinessError("历史原文已失效、限制索引或未匹配标题和品牌，已暂停付费复投", 422);
+}
+
 export async function publisherAction(owner: string, input: Input, recheck: () => void) {
   const brand = text(input?.brand);
   if (brand === DEMO_BRAND_ID) throw new BusinessError("请切换到自己的品牌再接入发文账号", 403);
@@ -228,10 +296,15 @@ export async function publisherAction(owner: string, input: Input, recheck: () =
   }
   const { account: a, generation } = saved(scope, provider);
   const matrix = provider === "matrix";
+  const unicorn = provider === "unicorn",
+    paid = unicorn || matrix;
   if (action === "verify") return verify(a);
+  if (action === "citations" && unicorn) return unicornCitations(a, input.remoteBrand);
+  if (action === "brands" && unicorn) return unicornBrands(a);
+  if (action === "search" && unicorn) return unicornMedia(a, input);
   if (action === "search" && matrix) return searchMedia(a.key, input);
   if (action === "covers" && provider === "wechat") return wechatCovers(a, input.page);
-  if (action === "refresh" && (matrix || provider === "wechat")) {
+  if (action === "refresh" && (paid || provider === "wechat")) {
     const o = orderById(scope, text(input.id));
     if (o.provider !== provider) throw new BusinessError("发文账号不匹配", 409);
     if (!trackable(o)) return o;
@@ -239,7 +312,7 @@ export async function publisherAction(owner: string, input: Input, recheck: () =
   }
   if (action !== "prepare" && action !== "submit") throw new BusinessError("操作无效");
   const { mode } = input;
-  if (mode !== "live" && !(matrix && mode === "test") && !(!matrix && mode === "draft"))
+  if (mode !== "live" && !(matrix && mode === "test") && !(!paid && mode === "draft"))
     throw new BusinessError("发文方式无效");
   const article = mode === "test" ? undefined : articleFor(brand, input.article);
   const title = article?.title ?? "FlyGEO 接口测试稿";
@@ -248,7 +321,14 @@ export async function publisherAction(owner: string, input: Input, recheck: () =
   const cover = provider === "wechat" ? text(input.cover, 512) : undefined;
   if (cover) checkWechat(title, html);
   const contentHash = digest(contentIdentity(title, content));
-  const slot = matrix ? await quote(a.key, input.slot as Placement) : undefined;
+  if (unicorn && Array.from(title).length > 50) throw new BusinessError("独角兽标题最多 50 字，请修改原稿");
+  const remote = unicorn ? await unicornQuote(a, input.slot as Placement, input.remoteBrand) : undefined;
+  const slot = matrix
+    ? await quote(a.key, input.slot as Placement, mode === "live" && !!input.impact)
+    : remote?.slot;
+  const impact = paid && mode === "live" ? input.impact : undefined;
+  if (paid && mode === "live" && (action === "submit" || impact))
+    await requireImpact(impact, article!, slot!, Date.now(), input.brandName);
   const destination = slot?.name ?? a.site;
   const fen = slot?.fen ?? 0;
   const fingerprint = digest(
@@ -261,12 +341,15 @@ export async function publisherAction(owner: string, input: Input, recheck: () =
       article?.revision,
       contentHash,
       slot,
+      remote?.brand,
+      impact,
+      impact ? input.brandName : undefined,
       cover,
       html,
     ]),
   );
   const reservation = digest(
-    JSON.stringify([scope, provider, mode, a.site, slot?.model_id, slot?.rid, contentHash]),
+    JSON.stringify([scope, provider, mode, unicorn ? "unicorn" : a.site, slot?.model_id, slot?.rid, contentHash]),
   );
   const token = cover ? await wechatToken(a) : undefined;
   const current = token ? undefined : await verify(a);
@@ -276,6 +359,9 @@ export async function publisherAction(owner: string, input: Input, recheck: () =
     provider,
     mode,
     destination,
+    resourceId: remote?.slot.rid,
+    resourceType: remote ? (remote.slot.model_id === 1 ? "website" : "wemedia") : undefined,
+    remoteBrand: remote?.brand.id,
     fen,
     title,
     articleId: article?.id,
@@ -295,6 +381,7 @@ export async function publisherAction(owner: string, input: Input, recheck: () =
       throw new BusinessError("该稿已在此渠道提交，请查原单，未重复提交", 409);
     if (action === "submit") {
       if (
+        (unicorn && input.acceptSettlement !== true) ||
         input.confirm !== mode ||
         input.maxFen !== fen ||
         !db()
@@ -302,8 +389,8 @@ export async function publisherAction(owner: string, input: Input, recheck: () =
           .run(text(input.ticket), fingerprint, now).changes
       )
         throw new BusinessError("确认已失效或稿件有变，请重新预览", 409);
-      if (mode === "live" && matrix && (current?.balance ?? 0) < fen)
-        throw new BusinessError("媒体矩阵余额不足，未下单", 422);
+      if (mode === "live" && paid && (current?.balance ?? 0) < fen)
+        throw new BusinessError("供应商余额不足，未下单", 422);
       db()
         .prepare(
           "INSERT INTO publisher_orders(id,owner,brand,created,receipt,reservation,next_poll) VALUES(?,?,?,?,?,?,?)",
@@ -316,7 +403,14 @@ export async function publisherAction(owner: string, input: Input, recheck: () =
       expires = now + 5 * 60000;
     db().prepare("DELETE FROM publisher_quotes WHERE expires<=?").run(now);
     db().prepare("INSERT INTO publisher_quotes VALUES(?,?,?)").run(ticket, fingerprint, expires);
-    return { ticket, expires, order: o, html, balance: current?.balance } satisfies PublishPreview;
+    return {
+      ticket,
+      expires,
+      order: o,
+      remoteName: remote?.brand.name,
+      html,
+      balance: current?.balance,
+    } satisfies PublishPreview;
   }
   let result: Publication;
   try {

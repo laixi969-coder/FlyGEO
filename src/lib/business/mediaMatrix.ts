@@ -67,6 +67,7 @@ export async function searchMedia(key: string, query: Record<string, unknown>) {
   if (q.length > 100 || !Number.isSafeInteger(page) || page < 1 || page > 10000)
     throw new BusinessError("请核对关键词与页码");
   const params = new URLSearchParams({ q, page: String(page), page_size: "20" });
+  if (query.mediaType === "website") params.set("model_id", "1");
   if (query.geo !== false) params.set("geo", "1");
   if (query.max) {
     if (typeof query.max !== "string" || !/^\d{1,8}(\.\d{1,2})?$/.test(query.max) || Number(query.max) <= 0)
@@ -83,6 +84,7 @@ export async function searchMedia(key: string, query: Record<string, unknown>) {
       ...target(row),
       name: row.name,
       fen: fen(row.price),
+      sample: publicationLink(row.case_url),
       details: [row.type_name, row.pindao, row.quyu, row.link_type, row.speed, row.note]
         .filter((t) => typeof t === "string" && t.trim())
         .join(" · ")
@@ -92,7 +94,7 @@ export async function searchMedia(key: string, query: Record<string, unknown>) {
   return { items, page, more: page * 20 < data.total };
 }
 
-export async function quote(key: string, selection: Placement) {
+export async function quote(key: string, selection: Placement, checkSample = false) {
   const ref = target(selection);
   const { items } = await request(key, "/media/quote", { items: [ref] });
   const row = Array.isArray(items) && items.length === 1 && items[0];
@@ -107,7 +109,14 @@ export async function quote(key: string, selection: Placement) {
     fen(row.price) !== selection.fen
   )
     throw new BusinessError("媒体或价格有变，请重新查询确认", 409);
-  return { ...ref, name: row.name as string, fen: selection.fen };
+  let sample = publicationLink(row.case_url);
+  if (checkSample && !sample) {
+    const list = await searchMedia(key, { q: row.name, geo: false });
+    sample = list.items.find(
+      (m) => m.rid === ref.rid && m.model_id === ref.model_id && m.name === row.name && m.fen === selection.fen,
+    )?.sample;
+  }
+  return { ...ref, name: row.name as string, fen: selection.fen, sample };
 }
 
 export async function matrixOrder(

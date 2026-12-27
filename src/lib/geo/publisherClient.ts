@@ -35,7 +35,7 @@ async function attachReceipt(brandId: string, order: Publication) {
     platform: publishers[order.provider],
     gatewayId: "direct-" + order.provider + "-" + order.destination,
     gatewayName: publishers[order.provider],
-    priceYuan: order.fen / 100,
+    priceYuan: (order.chargedFen??order.fen) / 100,
     articleId: order.articleId,
     articleTitle: order.title,
     articleRevision: order.revision,
