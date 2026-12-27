@@ -125,8 +125,9 @@ export function gate(
     return "network";
 }
 export async function visit(page: Page, target: Target) {
-  const response = await page.goto(target.home, { waitUntil: "domcontentloaded", timeout: 30000 });
-  const http = response?.status();
+  const response = await page.goto(target.home, { waitUntil: "domcontentloaded", timeout: 30000 }).catch(() => undefined);
+  if (!response) return { http: undefined, status: "network" as const };
+  const http = response.status();
   if (challengeRoute(page.url())) return { http, status: "verification" as const };
   if (!onSite(page.url(), target)) return { http, status: "redirect" as const };
   if (http === 429) return { http, status: "limited" as const };
@@ -216,7 +217,7 @@ export async function ask(page: Page, target: Target, question: string, onDispat
   if (button) await button.click({ trial: true, timeout: 4500 });
   if (!onSite(page.url(), target) || clean(await read()) !== question) return "unconfirmed";
   if (await verificationVisible(page)) return "verification";
-  onDispatch();
+  await onDispatch();
   if (button) await button.click({ timeout: 4500 });
   else await field.press("Enter", { timeout: 4500 });
   return "sent";

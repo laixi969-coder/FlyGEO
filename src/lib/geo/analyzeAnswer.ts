@@ -94,7 +94,7 @@ function trackedNames(prose: string, brand: Subject, prior: string[] = [], raw=p
 }
 
 type Attitude = "明确推荐" | "条件推荐" | "仅提及" | "明确不推荐" | "待判断";
-type Evidence = {name:string; quote:string; attitude:Attitude; context?:string; reason?:string};
+type Evidence = {name:string; quote:string; attitude:Attitude; context?:string; reason?:string; feature?:string};
 
 // UI copies can put the label in a separate line or flatten a table into a stream of cells.
 // Require a literal subject and bounded neighbouring cells. Do not extend a section heading through a whole answer.
@@ -256,7 +256,22 @@ export function toolEvidence(answerText:string, brand:Pick<BrandProfile,"name"|"
       const reason = structured.reason;
       results.push({...structured,name,reason:reason && !buildEntityMatcher(all.filter(n=>n!==name))?.test(reason) ? reason : undefined});
     } else if (lines[0]) {
-      results.push({name,quote:direct || lines[0],attitude:verdict==="提及"?"仅提及":"待判断"});
+      // A feature label directly attached to a named tool is a use, never an endorsement.
+      let feature: string | undefined;
+      let quote=direct||lines[0];
+      if(!negative && verdict==="提及")for(const line of lines){
+        const local=subjectText(line,[name],all);
+        const hit=match.exec(local);
+        if(!hit||/不支持|不能|无法|并无|没有|未提供|是否|[?？]/.test(line)) continue;
+        const label=local.slice(hit.index+hit[0].length).match(/^的?\s*(?:"([^"]{2,18})"|“([^”]{2,18})”|「([^」]{2,18})」)/);
+        const value=label?.slice(1).find(Boolean);
+        if(value&&/^(?:文本朗读|文字转语音|智能配音|自动字幕|字幕识别|智能抠图|批量导出|一键抠图)$/.test(value)){
+          feature=value;
+          quote=line;
+          break;
+        }
+      }
+      results.push({name,quote,attitude:verdict==="提及"?"仅提及":"待判断",...(feature?{feature,reason:"回答提到的功能 · "+feature}:{})});
     }
   }
   return results;

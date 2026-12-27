@@ -15,7 +15,8 @@
     "build:product": "npm run build",
     "build:admin": "npm --prefix apps/admin run build",
     "start:admin": "npm --prefix apps/admin run start --",
-    "dev:admin": "npm --prefix apps/admin run dev --"
+    "dev:admin": "npm --prefix apps/admin run dev --",
+    "sample:worker": "tsx scripts/consumer/worker.ts"
   },
   "keywords": [],
   "author": "",

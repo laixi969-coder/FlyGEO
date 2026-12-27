@@ -22,6 +22,11 @@ export const consumerPlatforms: { id: ConsumerPlatformId; name: string; home: st
   { id: "grok", name: "Grok", home: "https://grok.com/", hosts: ["grok.com", "www.grok.com"] },
 ];
 
+// Some sites prefix a speed selector with the family name. This is not a model version.
+export function modeOnly(value?: string) {
+  return /^(?:自动|默认|auto|default|Qwen-(?:快速|自动|默认|深度思考|深度研究|极速))$/i.test(value?.trim() || "");
+}
+
 export function consumerEntry(row: ProbeResult) {
   if (row.observationChannel === "official_app" || row.observationChannel === "official_web")
     return row.consumerPlatform ?? row.domesticPlatform;
@@ -91,6 +96,11 @@ export function officialConversation(platform: ConsumerPlatformId, value: unknow
   return url.href;
 }
 
+export function conversationId(href: string) {
+  const url = new URL(href);
+  return url.search ? [...url.searchParams.values()][0] : url.pathname.split("/").at(-1)!;
+}
+
 export function consumerReceipt(p: ProbeResult) {
   const platform = consumerEntry(p);
   if (!platform || !consumerPlatforms.some(site => site.id === platform) ||
@@ -100,9 +110,8 @@ export function consumerReceipt(p: ProbeResult) {
   const proof = p.observationContext?.proof;
   let ref = "";
   if (href) {
-    const url = new URL(href);
     // Equivalent host names and navigation parameters must never inflate sample counts.
-    ref = url.search ? [...url.searchParams.values()][0] : url.pathname.split("/").at(-1)!;
+    ref = conversationId(href);
   } else if (!p.observationUrl && p.observationChannel === "official_app" && proof && /^sha256:[0-9a-f]{64}$/.test(proof)) {
     ref = proof;
   }

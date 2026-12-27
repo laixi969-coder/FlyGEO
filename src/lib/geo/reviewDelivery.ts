@@ -45,7 +45,8 @@ function panel(r: EnterpriseReview) {
   const t = r.totals,
     api = r.surface === "api",
     expected = r.target * r.days.length;
-  const needs = r.bank.filter((q) => !q.excluded && !q.natural);
+  const needs = r.bank.filter((q) => !q.issue && !q.natural);
+  const feature = r.bank.find((q) => q.natural && !q.mentions && q.features.length && !q.risks);
   const next = !t.total
     ? "当前范围内没有有效回答。先核对入口和日期，再补齐样本。"
     : t.risks
@@ -56,7 +57,11 @@ function panel(r: EnterpriseReview) {
           ? "缺少场景题，请在题库确认使用场景。"
           : t.first
             ? "逐题检查首位是否跨天和跨地点复现。"
-            : "未观察到独占首位。优先补充竞品被推荐场景中的产品证据。";
+            : feature
+              ? "尚未获得场景首位。" + feature.suggestion + "。"
+              : r.competition.slice(1).some((c) => c.first)
+                ? "对照同题首位竞品的推荐依据，补充可验证的场景证据。"
+                : "暂未观察到独占首位。优先核对回答中的使用场景和选择依据。";
   const peak = Math.max(1, ...r.days.map((day) => day.natural));
   const bars = r.days
     .map(
@@ -103,15 +108,35 @@ function panel(r: EnterpriseReview) {
     stat("风险原文", String(t.risks), "全部题型 · 逐份复核") +
     "</section>" +
     "<aside>" +
-    next +
+    html(next) +
     "</aside><p>按回答计数。自然发现排除点名品牌、点名竞品、产品归属、追问与题型冲突。场景题取场景痛点意图或人工登记的场景词。首位要求同一编号 1 下明确推荐且无并列。分母不足 5 只列数量，无分母留空。</p>" +
     heading("01", "平台覆盖与每日表现") +
+    (r.scheduled.length
+      ? "<aside>本次托管计划 · 期内已回 " +
+        r.scheduled.reduce((n, d) => n + d.count, 0) +
+        " / " +
+        r.scheduled.reduce((n, d) => n + d.due, 0) +
+        " 项。按原定题目、平台、采集点和到期日计算。以下覆盖按当前全部启用题计算。</aside>"
+      : "") +
+    (r.interruptions.length
+      ? table(
+          ["今日受阻平台", "采集点", "尚缺", "原因"],
+          r.interruptions.map((i) => [i.platform, i.station, i.remaining, i.reason]),
+          "",
+        )
+      : "") +
+    (api
+      ? ""
+      : "<p>能与上期同条件对比的自然回答 " +
+        fraction(r.paired, t.natural) +
+        "。其余回答只反映本期观察。每天重复采样不代表独立用户人数。</p>") +
     table(
-      ["入口", "已答题", "有效回答", "自然提及", "明确推荐", "场景首位", "风险"],
+      ["入口", "已答题", "采样天数", api ? "有效回答" : "可比 / 自然", "自然提及", "明确推荐", "场景首位", "风险"],
       r.entries.map((e) => [
         e.name,
         e.questions + " / " + r.bank.length,
-        e.total,
+        e.days,
+        api ? e.total : fraction(e.paired, e.natural),
         fraction(e.mentions, e.natural),
         fraction(e.recommended, e.natural),
         fraction(e.first, e.scene),
@@ -218,6 +243,21 @@ function panel(r: EnterpriseReview) {
       r.entries.filter((e) => e.total).map((e) => [e.name, fraction(e.numbered, e.natural), e.confirmed, e.leads]),
       "",
     ) +
+    (r.pages.length
+      ? table(
+          ["登记稿件", "发布域名", "登记日", "期内首次确认", "同页确认", "同页线索", "命中入口"],
+          r.pages.map((p) => [
+            p.title,
+            p.domain,
+            p.recorded,
+            p.first || "—",
+            p.confirmed,
+            p.leads,
+            p.entries.join("、") || "—",
+          ]),
+          "",
+        )
+      : "") +
     heading("04", "需要处理的风险") +
     table(
       ["日期", "入口", "原题", "复核原因"],
@@ -233,7 +273,7 @@ function panel(r: EnterpriseReview) {
         q.total,
         fraction(q.mentions, q.natural),
         fraction(q.first, q.scene),
-        q.suggestion,
+        [q.suggestion, q.basis].filter(Boolean).join(" · "),
       ]),
       "先启用监测题。",
     ) +
@@ -395,6 +435,7 @@ export function reviewPackage(pairs: { brand: BrandProfile; review: EnterpriseRe
           "有效回答",
           "风险",
           "建议",
+          "对比依据",
         ],
         ...r.bank.map((q) => [
           q.core,
@@ -409,9 +450,42 @@ export function reviewPackage(pairs: { brand: BrandProfile; review: EnterpriseRe
           q.total,
           q.risks,
           q.suggestion,
+          q.basis,
         ]),
       ]),
     );
+    put("智能体知识.json", JSON.stringify(r.knowledge, null, 2));
+    put(
+      "发布追踪.csv",
+      csv([
+        ["登记稿件", "域名", "登记日", "期内首次确认", "同页确认", "同页线索", "命中入口"],
+        ...r.pages.map((p) => [
+          p.title,
+          p.domain,
+          p.recorded,
+          p.first,
+          p.confirmed,
+          p.leads,
+          p.entries.join("、"),
+        ]),
+      ]),
+    );
+    if (r.scheduled.length)
+      put(
+        "托管日报.csv",
+        csv([
+          ["北京日期", "已到期", "有效回执", "未采齐"],
+          ...r.scheduled.map((d) => [d.day, d.due, d.count, d.due - d.count]),
+        ]),
+      );
+    if (r.interruptions.length)
+      put(
+        "今日采样异常.csv",
+        csv([
+          ["官网", "采集点", "尚缺", "原因"],
+          ...r.interruptions.map((i) => [i.platform, i.station, i.remaining, i.reason]),
+        ]),
+      );
     put(
       "事实库.json",
       JSON.stringify(

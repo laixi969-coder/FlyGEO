@@ -260,6 +260,39 @@ export const MIGRATIONS: Migration[] = [
       sql.exec("ALTER TABLE referral_outcomes DROP COLUMN paid_fen");
     },
   },
+  {
+    version: 7,
+    name: "guest_monitoring",
+    up(sql) {
+      sql.exec(`
+        CREATE TABLE guest_plans (
+          id TEXT PRIMARY KEY, owner TEXT NOT NULL, brand TEXT NOT NULL, spec TEXT NOT NULL,
+          created INTEGER NOT NULL, through TEXT NOT NULL, cancelled INTEGER,
+          state TEXT NOT NULL CHECK(state IN ('active','paused','cancelled'))
+        );
+        CREATE INDEX guest_scope ON guest_plans(owner,brand,created DESC);
+        CREATE TABLE guest_stations (station TEXT PRIMARY KEY, city TEXT NOT NULL, seen INTEGER NOT NULL);
+        CREATE TABLE guest_attempts (
+          plan TEXT NOT NULL REFERENCES guest_plans(id), day TEXT NOT NULL, station TEXT NOT NULL,
+          platform TEXT NOT NULL, question INTEGER NOT NULL, ticket TEXT UNIQUE NOT NULL,
+          state TEXT NOT NULL, started INTEGER NOT NULL, sent TEXT, tries INTEGER NOT NULL,
+          PRIMARY KEY(plan,day,station,platform,question)
+        );
+        CREATE INDEX guest_busy ON guest_attempts(station,state,started);
+        CREATE TABLE guest_answers (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT, plan TEXT NOT NULL REFERENCES guest_plans(id),
+          ticket TEXT UNIQUE NOT NULL REFERENCES guest_attempts(ticket), receipt TEXT NOT NULL UNIQUE,
+          observation TEXT NOT NULL
+        );
+        CREATE INDEX guest_return ON guest_answers(plan,seq);
+      `);
+    },
+    down(sql) {
+      if (sql.prepare("SELECT 1 FROM guest_plans LIMIT 1").get())
+        throw new Error("存在托管计划或原始回答，请从升级前备份恢复。");
+      sql.exec("DROP TABLE guest_answers; DROP TABLE guest_attempts; DROP TABLE guest_stations; DROP TABLE guest_plans;");
+    },
+  },
 ];
 
 export function applyMigrations(sql: DatabaseSync) {
@@ -280,6 +313,11 @@ export function applyMigrations(sql: DatabaseSync) {
     if (applied.has(migration.version)) continue;
     sql.exec("BEGIN IMMEDIATE");
     try {
+      // A worker and the web process can initialize the same file concurrently.
+      if (sql.prepare("SELECT 1 FROM schema_migrations WHERE version=?").get(migration.version)) {
+        sql.exec("COMMIT");
+        continue;
+      }
       migration.up(sql);
       sql
         .prepare("INSERT INTO schema_migrations(version, name, applied_at) VALUES(?,?,?)")

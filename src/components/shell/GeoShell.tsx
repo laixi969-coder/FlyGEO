@@ -34,6 +34,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
+import { GuestNotice } from "./GuestMonitor";
 import { WorkspaceViewBar } from "./WorkspaceViewBar";
 import { syncAccount } from "./CustomerStatement";
 import { useGeoStore, type UiTheme } from "@/store/useGeoStore";
@@ -502,6 +503,7 @@ function WorkspaceShell({ children, hideSidebar = false }: GeoShellProps) {
           </div>}
         </header>
 
+        {!preview && <GuestNotice />}
         <main id="main-content" className="min-h-0 flex-1 overflow-y-auto">
           {preview ? (
             <fieldset disabled aria-label="客户工作台只读预览" className="min-w-0 border-0 p-0 disabled:cursor-default">

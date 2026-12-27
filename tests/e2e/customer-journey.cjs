@@ -421,6 +421,20 @@ async function run(hosted) {
     const dailyPlan=JSON.parse(readFileSync(await dailyFile.path(),"utf8"));
     assert.ok(dailyPlan.questions.includes(question));
     assert.ok(!JSON.stringify(dailyPlan).includes("青岚"));
+    if(hosted){
+      step("无人值守计划、离线告警、暂停与停止");
+      await enterprise.locator('input[type=time]').fill("00:00");
+      await click(/开启托管/,enterprise);
+      const progress=enterprise.getByRole("region",{name:"托管进度"});
+      await see(/运行中/,progress);
+      await see(/采集点离线/);
+      await click("暂停采样",progress);
+      await see(/暂停中/,progress);
+      await click("恢复采样",progress);
+      if(process.env.FG_IMPACT_TEST)await progress.screenshot({path:join(process.env.FG_IMPACT_TEST,"monitor.png")});
+      await click("停止后续采样",progress);
+      await see(/已停止/,progress);
+    }
     await enterprise.getByLabel("企业复盘入口").selectOption("api");
     await click("平台与竞品",outcome);
     await see("平台表现",outcome);
@@ -592,6 +606,30 @@ async function run(hosted) {
       observedAt:"2026-01-01T00:00:00Z",sourceUrl:"https://chatgpt.com/uc/test-session-001?utm_source=ad"}]));
     await click("导入实测原文",consumerPanel);
     await see(/跳过 1 份重复会话/,consumerPanel);
+    if(hosted){
+      step("隔离的合成官网回执自动同步、刷新排重、生成日报");
+      execFileSync(process.execPath,["--import","tsx","-e",`
+        const {db}=require("./src/lib/business/database");
+        const {local,scheduleGuest}=require("./src/lib/business/guestPlans");
+        const {guestWork}=require("./src/lib/business/guestWorker");
+        const {owner,brand,spec}=db().prepare("SELECT * FROM guest_plans WHERE state='cancelled'").get();
+        scheduleGuest(owner,brand,{daily:{...JSON.parse(spec).daily,platforms:["qwen"]},at:"00:00",approved:true,stations:["local"]});
+        const {task}=guestWork(local,{action:"claim"});
+        const sentAt=new Date().toISOString();
+        guestWork(local,{action:"dispatch",ticket:task.ticket,sentAt});
+        guestWork(local,{action:"finish",ticket:task.ticket,state:"collected",observation:{
+          question:task.question,platform:"qwen",channel:"official_web",device:"desktop",session:"guest",sentAt,observedAt:sentAt,
+          answer:"办公室选择咖啡机时先确认每天杯量、清洁排班、摆放空间和供水条件，再核对维护费用。",
+          sourceUrl:"https://www.qianwen.com/chat/synthetic-managed"
+        }});
+      `],{env,cwd:root,stdio:"inherit"});
+      for(let repeat=0;repeat<2;repeat++){
+        await goto("/effect?entry=official_web&monitor=1");
+        await see(/原答 · 1 份/,enterprise);
+        await frame.getByText(/本次托管计划 · 期内已回 1 \/ 1/).waitFor();
+        assert.equal(await enterprise.locator('a[href^="/probes#answer-guest-"]').count(),1);
+      }
+    }
     assert.deepEqual(errors, []);
     assert.deepEqual(requestErrors, []);
     console.log(hosted ? "托管密钥、网关与月报通过" : "自带密钥、手工回填与即时报告通过");

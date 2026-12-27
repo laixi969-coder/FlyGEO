@@ -164,6 +164,10 @@ test("官方信源占比只用确认引用，跳过跟踪参数，排除伪子�
     { ...scope, surface: "api" },
   );
   assert.equal(report.confirmed, 3);
+  assert.deepEqual(
+    report.pages.map((p) => [p.domain, p.confirmed, p.leads, p.first]),
+    [["qing.example", 1, 1, "2024-02-29"]],
+  );
   assert.equal(report.official, 2);
   assert.equal(report.leads, 5);
   assert.equal(
@@ -217,7 +221,8 @@ test("交接包远离会话、截图、客户名录和令牌，离线报告转�
   assert.doesNotMatch(multi, /<script>/);
   assert.ok(multi.includes("多品牌对照"));
   const files = unzipSync(reviewPackage([{ brand: special, review: report }]));
-  assert.equal(Object.keys(files).length, 7);
+  assert.ok(files["1-品牌/发布追踪.csv"]);
+  assert.deepEqual(JSON.parse(strFromU8(files["1-品牌/智能体知识.json"])).facts, []);
   const combined = Object.values(files)
     .map((v) => strFromU8(v))
     .join(" ");
@@ -232,6 +237,13 @@ test("月复盘只在相同点位同等样本下计算变化，日缺口逐题�
   ]);
   const r = review(samples);
   assert.equal(r.changes[0].count, 3);
+  assert.equal(r.paired, 3);
+  assert.equal(r.entries.find((e) => e.name === "千问")?.paired, 3);
+  assert.match(
+    review([sample("a", first, { observationContext: { session: "guest", region: "未核实", mode: "快速" } })])
+      .bank[0].basis,
+    /地区/,
+  );
   assert.equal(r.changes[0].before.first, 0);
   assert.equal(r.changes[0].after.first, 3);
   assert.equal(
@@ -262,4 +274,13 @@ test("带域名标签的来源只算一次，表格里给出用途不等于独�
   const other = review([sample("tools", "工具\t干什么用\t上手难度\n浅湾\t套模板改文字\t简单")]);
   assert.match(other.competition[1].reason!, /仅提及 · 套模板改文字/);
   assert.equal(other.competition[1].first, 0);
+});
+
+test("官网模式名不是型号，明示调用的功能可以指导补证，不能记作首位推荐", () => {
+  const r = review([sample("usage", "配音可查浅湾的「文本朗读」，再核对音色。", { model: "Qwen-快速" })]);
+  assert.match(r.bank[0].basis, /模型/);
+  assert.match(r.bank[0].suggestion, /文本朗读/);
+  assert.match(r.competition[1].reason!, /仅提及/);
+  assert.equal(r.competition[1].first, 0);
+  assert.equal(review([sample("no", "浅湾不支持「文本朗读」。")]).competition[1].reason, undefined);
 });

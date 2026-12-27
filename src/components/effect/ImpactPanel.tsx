@@ -482,6 +482,12 @@ function Panel({
   const [selectedMetric, setMetric] = useState("");
   const [focus, setFocus] = useState("全部");
   const [tab, setTab] = useState<(typeof tabs)[number]>("买家问题");
+  useEffect(() => {
+    if (!compact && surface === "official_web" && new URLSearchParams(location.search).get("monitor") === "1") {
+      setTab("企业复盘");
+      document.getElementById("impact-tabs")?.scrollIntoView({block:"start"});
+    }
+  }, [compact, surface]);
   const data = useMemo(
     () =>
       impactData(

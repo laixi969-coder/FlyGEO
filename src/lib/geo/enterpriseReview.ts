@@ -1,5 +1,5 @@
 import { factTopics } from "@/types/geo";
-import { currentFacts } from "./editorialFacts";
+import { agentKnowledge, currentFacts } from "./editorialFacts";
 import type { BrandProfile, ConsumerPlatformId, GeoArticle, MonitorPrompt, ProbeResult } from "@/types/geo";
 import { answerRisk, analyzeProbeAnswer, effectiveProbe, toolEvidence } from "./analyzeAnswer";
 import { beijingDay } from "./clientReport";
@@ -12,6 +12,7 @@ import { questionForm } from "./questionForm";
 import { answerLinks, pageKey } from "./verification";
 import { questionIssue, protectedNames, validStation } from "./samplingPlan";
 import { safeLink } from "./sourceLinks";
+import { guestReasons, type GuestStatus } from "./guestMonitor";
 import { consumerSlices, type Surface } from "./impact";
 
 export type ReviewScope = {
@@ -27,6 +28,7 @@ export type ReviewInput = {
   probes: ProbeResult[];
   articles: GeoArticle[];
   company?: string;
+  plan?: GuestStatus["plan"];
 };
 
 export function calendar({ month, quarter, now }: Pick<ReviewScope, "month" | "quarter" | "now">) {
@@ -127,11 +129,37 @@ export function enterpriseReview(input: ReviewInput, scope: ReviewScope) {
     match: buildEntityMatcher([name])!,
   }));
   const host = hostOf(brand.website);
-  const publications = new Map<string, number>();
+  const publications = new Map<
+    string,
+    {
+      title: string;
+      domain: string;
+      time: number;
+      confirmed: number;
+      leads: number;
+      first: number;
+      entries: Set<string>;
+    }
+  >();
   for (const a of articles) {
     const key = a.brandId === brand.id && a.providerMode === "live" && a.publishedUrl && pageKey(a.publishedUrl);
     const time = Date.parse(a.linkRecordedAt || "");
-    if (key && Number.isFinite(time)) publications.set(key, Math.min(time, publications.get(key) ?? Infinity));
+    if (
+      key &&
+      time <= scope.now &&
+      beijingDay(time) <= span.to &&
+      time < (publications.get(key)?.time ?? Infinity)
+    ) {
+      publications.set(key, {
+        title: a.title || "未命名稿件",
+        domain: hostOf(key),
+        time,
+        confirmed: 0,
+        leads: 0,
+        first: Infinity,
+        entries: new Set(),
+      });
+    }
   }
   const domains = new Map<
     string,
@@ -178,10 +206,20 @@ export function enterpriseReview(input: ReviewInput, scope: ReviewScope) {
         if (!domain) continue;
         const official = !!host && (domain === host || domain.endsWith("." + host));
         const stats = domains.get(domain) ?? { host: domain, official, confirmed: 0, links: 0, matched: 0 };
-        if (api && p.searchEvidence === "confirmed" && link.provider) {
+        const publication = publications.get(key);
+        const at = Date.parse(p.createdAt);
+        const cited = api && p.searchEvidence === "confirmed" && link.provider;
+        if (publication && publication.time <= at) {
+          publication.entries.add(entry);
+          if (cited) {
+            stats.matched++;
+            publication.confirmed++;
+            publication.first = Math.min(publication.first, at);
+          } else publication.leads++;
+        }
+        if (cited) {
           stats.confirmed++;
           confirmed.push(domain);
-          if ((publications.get(key) ?? Infinity) <= Date.parse(p.createdAt)) stats.matched++;
         } else {
           stats.links++;
           leads.push(domain);
@@ -213,6 +251,7 @@ export function enterpriseReview(input: ReviewInput, scope: ReviewScope) {
               position: listed(result),
               first: result.rank === 1,
               reason,
+              feature: evidence?.feature,
             };
           });
       return [
@@ -262,7 +301,17 @@ export function enterpriseReview(input: ReviewInput, scope: ReviewScope) {
       });
       return { text, count: pair.after.length, before: summary(pair.before), after: summary(pair.after) };
     });
+  const pairedIds = new Set([...matched.values()].flatMap((pair) => pair.after.map((p) => p.id)));
   const natural = rows.filter((r) => !r.issue);
+  const pages = [...publications.values()].map((page) => ({
+    title: page.title,
+    domain: page.domain,
+    recorded: beijingDay(page.time),
+    confirmed: page.confirmed,
+    leads: page.leads,
+    first: Number.isFinite(page.first) ? beijingDay(page.first) : "",
+    entries: [...page.entries],
+  }));
 
   const risks = rows.filter((r) => r.risk);
   const sources = [...domains.values()].sort((a, b) => b.confirmed - a.confirmed || b.links - a.links);
@@ -296,6 +345,8 @@ export function enterpriseReview(input: ReviewInput, scope: ReviewScope) {
     return {
       name,
       ...counts(group),
+      days: new Set(group.map((r) => r.day)).size,
+      paired: group.filter((r) => pairedIds.has(r.id)).length,
       numbered: structure.length,
       confirmed: group.reduce((n, r) => n + r.confirmed.length, 0),
       leads: group.reduce((n, r) => n + r.leads.length, 0),
@@ -306,6 +357,7 @@ export function enterpriseReview(input: ReviewInput, scope: ReviewScope) {
     const group = byText.get(q.text) ?? [];
     const stats = counts(group);
     const rival = group.flatMap((r) => r.peers.filter((peer) => peer.first))[0];
+    const features = [...new Set(group.flatMap((r) => r.peers.flatMap((p) => (p.feature ? [p.feature] : []))))];
     const suggestion = stats.risks
       ? "先复核风险原文"
       : q.excluded
@@ -319,11 +371,20 @@ export function enterpriseReview(input: ReviewInput, scope: ReviewScope) {
               : rival
                 ? "核对" + rival.name + "的首位依据"
                 : !stats.mentions
-                  ? "补场景事实和可查来源"
+                  ? features.length
+                    ? "说明本品能否完成" + features.join("、") + "，附操作条件与出处"
+                    : "补场景事实和可查来源"
                   : !stats.recommended
                     ? "补适用边界与选择依据"
                     : "核对推荐顺序";
-    return { ...q, ...stats, isScene: q.scene, suggestion };
+    const pair = matched.get(q.text);
+    const basis =
+      api || !stats.natural
+        ? ""
+        : pair?.after.length
+          ? "同条件 " + pair.after.length + " / " + stats.natural + " 份"
+          : pair?.reason || "缺少可比样本";
+    return { ...q, ...stats, isScene: q.scene, suggestion, basis, features };
   });
   const competition = [brand.name, ...rivals].map((name, i) => {
     const results = natural.map((r) => (i ? r.peers[i - 1] : r));
@@ -364,8 +425,28 @@ export function enterpriseReview(input: ReviewInput, scope: ReviewScope) {
           return dates.length ? [{ question: q.text, platform: platform.name, days: dates, issue: q.issue }] : [];
         });
       });
+  // Show a frozen plan only when the selected platform scope matches it exactly.
+  const plan = input.plan;
+  const scheduled =
+    scope.surface === "official_web" &&
+    plan &&
+    plan.daily.platforms.length === included.size &&
+    plan.daily.platforms.every((id) => included.has(id))
+      ? plan.history.filter((d) => d.day >= span.from && d.day <= span.to)
+      : [];
   const facts = currentFacts(brand.archive?.editorial);
   const today = beijingDay(scope.now);
+  const interruptions =
+    scheduled.at(-1)?.day === today && plan
+      ? plan.rows
+          .filter((r) => r.pending && r.error)
+          .map((r) => ({
+            platform: platforms.find((p) => p.id === r.platform)!.name,
+            station: r.station === "local" ? "本机" : r.station,
+            remaining: r.pending,
+            reason: guestReasons[r.error!],
+          }))
+      : [];
   const topics = factTopics.map((topic) => {
     const f = facts.find((r) => r.topic === topic);
     return {
@@ -386,6 +467,11 @@ export function enterpriseReview(input: ReviewInput, scope: ReviewScope) {
     today,
     topics,
     changes,
+    pages,
+    knowledge: agentKnowledge(brand.archive?.editorial, today),
+    paired: pairedIds.size,
+    scheduled,
+    interruptions,
     missing,
     surface: scope.surface,
     host,

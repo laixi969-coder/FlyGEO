@@ -1,3 +1,5 @@
+import { agentKnowledge } from "@/lib/geo/editorialFacts";
+import { beijingDay } from "@/lib/geo/clientReport";
 import { productAccess, recheckSession } from "@/lib/business/access";
 import { atomic, BusinessError, customer, db, digest, recordAudit } from "@/lib/business/database";
 import { failure, json, payload } from "@/lib/business/http";
@@ -50,6 +52,10 @@ function get(actor: string, req: Request) {
     .get(owner, brand);
   if (!row) throw new BusinessError("云端暂无此品牌", 404);
   const data: BrandSnapshot = JSON.parse(String(row.data));
+  if (q.get("view") === "knowledge") {
+    if (owner !== actor) return deny();
+    return { brand, revision: row.revision, ...agentKnowledge(data.brand.archive?.editorial, beijingDay(Date.now())) };
+  }
   if (q.get("view") === "restore") {
     if (owner !== actor) return deny();
     return { revision: row.revision, data };
@@ -112,6 +118,8 @@ function write(actor: string, input: Record<string, unknown>) {
     if (action === "delete") {
       sql.prepare("INSERT OR REPLACE INTO deleted_brand_versions VALUES(?,?)").run(key, Number(revision));
       sql.prepare("DELETE FROM brand_snapshots WHERE owner=? AND brand=?").run(owner, brand);
+      sql.prepare("UPDATE guest_plans SET state='cancelled',cancelled=? WHERE owner=? AND brand=? AND state!='cancelled' AND through>=?")
+        .run(now,"customer:"+owner,brand,beijingDay(now));
     } else if (action === "grant" || action === "revoke") {
       const reviewer = idOf(input.reviewer);
       if (action === "grant") {

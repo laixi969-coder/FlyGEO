@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useMonitor } from "../shell/GuestMonitor";
+import { MonitorControls, MonitorSummary } from "./MonitorControls";
 import { useGeoStore } from "@/store/useGeoStore";
 import type { BrandProfile, ConsumerPlatformId } from "@/types/geo";
 import { surfaces, type Surface } from "@/lib/geo/impact";
@@ -27,7 +29,7 @@ function Plan({ review: r, platforms }: { review: EnterpriseReview; platforms: C
       </summary>
       <p className="my-2 text-[var(--ink-2)]">
         计划仅含当前品牌核准的自然原题、所选官网和截止日，单日上限 2,000
-        项。每个真实采集点运行一份，使用隔离访客窗口。点击导出不联网。
+        项。使用隔离访客窗口。仅导出文件不会启动采样。
       </p>
       <div className="max-h-64 overflow-auto border-y border-[var(--border)] py-2">
         {r.bank.map((q) => (
@@ -80,18 +82,22 @@ function Plan({ review: r, platforms }: { review: EnterpriseReview; platforms: C
           导出每日 {count} 项
         </button>
       </div>
-      <p>在实际部署设备的 FlyGEO 目录预检。请将示例城市和出口代号改为当地登记值。未核实地点时删去这两项。</p>
-      <code className="my-2 block break-all rounded-md bg-[var(--panel-2)] p-3 text-xs">
-        npm run sample:consumer -- --daily flygeo-daily.json --city 成都 --station cd-a --at 09:00
-      </code>
-      <p>
-        确认后追加 <code>--run</code>{" "}
-        并保留进程。按北京时间运行，若当天已过设定时间则立即开始。验证、登录和限流会暂停。到{" "}
-        <a href="/probes#consumer-sampling" className="text-[var(--accent)]">
-          官网采样
-        </a>{" "}
-        导入各地 observations.json。
-      </p>
+      <MonitorControls daily={{ version: 2, platforms, questions, through }} disabled={disabled} />
+      <details>
+        <summary>独立运行导出文件</summary>
+        <p>在实际部署设备的 FlyGEO 目录预检。请将示例城市和出口代号改为当地登记值。未核实地点时删去这两项。</p>
+        <code className="my-2 block break-all rounded-md bg-[var(--panel-2)] p-3 text-xs">
+          npm run sample:consumer -- --daily flygeo-daily.json --city 成都 --station cd-a --at 09:00
+        </code>
+        <p>
+          确认后追加 <code>--run</code>{" "}
+          并保留进程。按北京时间运行，若当天已过设定时间则立即开始。验证、登录和限流会暂停。到{" "}
+          <a href="/probes#consumer-sampling" className="text-[var(--accent)]">
+            官网采样
+          </a>{" "}
+          导入各地 observations.json。
+        </p>
+      </details>
     </details>
   );
 }
@@ -120,7 +126,9 @@ export function EnterprisePanel({
   const [extra, compare] = useState<string[]>([]);
   const [filter, search] = useState("");
   const [riskOnly, risks] = useState(false);
-  const [platforms, select] = useState<ConsumerPlatformId[]>(() =>
+  const plan = useMonitor().data?.plan;
+  const [selection, select] = useState<ConsumerPlatformId[]>();
+  const [defaults] = useState<ConsumerPlatformId[]>(() =>
     consumerPlatforms
       .filter(
         (site) =>
@@ -135,13 +143,18 @@ export function EnterprisePanel({
     !!owner && (owners[b.id] || customer) === owner && b.id !== brand.id && b.id !== DEMO_BRAND_ID;
   const peers = brands.filter(sameOwner);
   const company = tenants.find((v) => v.id === owner)?.companyName;
+  const platforms = selection ?? (surface === "official_web" ? plan?.daily.platforms : undefined) ?? defaults;
   const pairs = useMemo(() => {
     const scope = { month, quarter, surface, platforms, now };
     return [brand, ...brands.filter((v) => sameOwner(v) && extra.includes(v.id))].map((b) => ({
       brand: b,
-      review: enterpriseReview({ brand: b, company, prompts, probes, articles }, scope),
+      review: enterpriseReview(
+        { brand: b, company, prompts, probes, articles, plan: b.id === brand.id ? plan : undefined },
+        scope,
+      ),
     }));
   }, [
+    plan,
     brand,
     brands,
     owner,
@@ -279,14 +292,27 @@ export function EnterprisePanel({
         </fieldset>
       )}
       <p className="text-xs text-[var(--ink-2)]">
-        内部文件包含原题。交接包另含逐答核对、日表、关键词策略、当前事实库和培训手册。与客户分享前请审核，现有客户链接保持原范围。
+        内部文件包含原题。交接包另含逐答核对、日表、关键词策略、同页引用追踪、本月智能体知识和事实库。与客户分享前请审核，现有客户链接保持原范围。
       </p>
       {surface === "official_web" && brand.id !== DEMO_BRAND_ID && (
-        <Plan
-          review={r}
-          platforms={platforms}
-          key={JSON.stringify([platforms, r.bank.map((q) => [q.text, q.issue])])}
-        />
+        <>
+          <MonitorSummary />
+          {plan &&
+            (platforms.length !== plan.daily.platforms.length ||
+              platforms.some((id) => !plan.daily.platforms.includes(id))) && (
+              <p className="text-xs">
+                所选平台与本次托管范围不同，报告未附计划完成率。{" "}
+                <button className="underline" onClick={() => select(plan.daily.platforms)}>
+                  按托管平台看报告
+                </button>
+              </p>
+            )}
+          <Plan
+            review={r}
+            platforms={platforms}
+            key={JSON.stringify([brand.id, platforms, r.bank.map((q) => [q.text, q.issue])])}
+          />
+        </>
       )}
       <details className="text-sm">
         <summary>

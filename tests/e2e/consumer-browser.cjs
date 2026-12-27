@@ -121,6 +121,16 @@ test("十二家官网的合成页面都只发送一次原题并读取正文，�
   assert.equal(requests.length,consumerPlatforms.length);
 });
 
+test("远程授权未写入或已撤销时不能点击发送", async t=>{
+  const {page,serve}=await offline(t);
+  serve(setup("qwen",qwen()));
+  await assert.rejects(collect(page,site("qwen"),question,false,async()=>{
+    await new Promise(resolve=>setTimeout(resolve,40));
+    throw Error("已暂停");
+  }),/已暂停/);
+  assert.deepEqual(await page.evaluate(()=>window.submissions),[]);
+});
+
 test("访客采集三站完成回答，等待文字稳定，只保留原文和会话编号", async t => {
   await Promise.all([
     ["ernie",ernie,"/chat/ernie-sample",undefined,"搜索"],

@@ -48,3 +48,18 @@ export function relevantFacts(rows: EditorialFact[] | undefined, text: string, t
       relevance[factTopics.indexOf(f.topic)].test(text),
   );
 }
+
+// Machine-readable, owner-only projection. Private source labels and review drafts stay in the archive.
+export function agentKnowledge(rows: EditorialFact[] | undefined, today: string) {
+  const month = today.slice(0, 7);
+  return {
+    version: 1,
+    month,
+    timezone: "Asia/Shanghai",
+    facts: currentFacts(rows)
+      .filter(
+        (f) => f.approved && new Date(Date.parse(f.reviewedAt) + 8 * 3600000).toISOString().slice(0, 7) === month,
+      )
+      .map(({ topic, statement, reviewedAt }) => ({ topic, statement, reviewedAt })),
+  };
+}

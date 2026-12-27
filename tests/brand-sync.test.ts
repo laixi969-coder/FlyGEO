@@ -34,6 +34,36 @@ function example(): GeoState {
         identity: "brand_owner",
         website: "",
         summary: "不应给审阅人",
+        archive: {
+          products: [],
+          faqs: [],
+          cases: [],
+          people: [],
+          credentials: [],
+          editorial: [
+            {
+              topic: "工艺与标准",
+              statement: "可用事实",
+              source: "资料原件内部编号",
+              reviewedAt: now,
+              approved: true,
+            },
+            {
+              topic: "品牌文化",
+              statement: "已经撤回",
+              source: "资料原件内部编号",
+              reviewedAt: now,
+              approved: true,
+            },
+            {
+              topic: "品牌文化",
+              statement: "已经撤回",
+              source: "资料原件内部编号",
+              reviewedAt: now,
+              approved: false,
+            },
+          ],
+        },
         region: "上海",
         sources: [],
         competitors: [],
@@ -134,6 +164,10 @@ test("两台设备重放同一版不涨版本，异稿不能覆盖。审阅方�
   const grant = { brand: id, revision: 1, action: "grant", reviewer: "reader" };
   assert.equal((await first.post(grant)).status, 200);
   assert.equal((await second.get(view + "&view=restore")).status, 403);
+  assert.equal((await second.get(view + "&view=knowledge")).status, 403);
+  const knowledge = await (await first.get(view + "&view=knowledge")).json();
+  assert.deepEqual(knowledge.facts, [{ topic: "工艺与标准", statement: "可用事实", reviewedAt: now }]);
+  assert.doesNotMatch(JSON.stringify(knowledge), /资料原件内部编号|已经撤回|不应给审阅人/);
   const review = await (await second.get(view)).json();
   assert.equal(review.articles[0].content, "本版内容");
   assert.doesNotMatch(JSON.stringify(review), /不应给审阅人|private-webhook|访客原文/);

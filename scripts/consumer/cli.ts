@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { consumerPlatforms } from "../../src/lib/geo/consumerEvidence";
 import { parseDailyPlan, parsePlan, validStation } from "../../src/lib/geo/samplingPlan";
-import { isolatedBrowser, hasProfile } from "./browser";
-import { collect } from "./collect";
+import { isolatedBrowser } from "./browser";
+import { executeTask } from "./execute";
 import { runDaily, scheduleDaily } from "./daily";
 import { runBatch, type Run } from "./batch";
 
@@ -61,18 +61,7 @@ async function main() {
     );
     return;
   }
-  const execute: Run = async (task, mark) => {
-    const t = consumerPlatforms.find((p) => p.id === task.platform)!;
-    if (values.profile && !hasProfile(t)) return { status: "profile_missing" };
-    const browser = await isolatedBrowser(t, device, values.profile ? "profile" : "guest");
-    try {
-      const page = browser.context.pages()[0] || (await browser.context.newPage());
-      page.setDefaultTimeout(6000);
-      return await collect(page, t, task.question, browser.persistent, mark);
-    } finally {
-      await browser.close();
-    }
-  };
+  const execute: Run = (task,mark)=>executeTask(task,mark,device,values.profile);
   const root = join("output", "consumer-sampling");
   if (values.daily) {
     const plan = parseDailyPlan(JSON.parse(readFileSync(values.daily, "utf8").replace(/^\uFEFF/, "")));

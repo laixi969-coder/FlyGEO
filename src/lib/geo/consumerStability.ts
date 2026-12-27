@@ -1,5 +1,5 @@
 import type { ConsumerContext, ConsumerPlatformId, ProbeResult } from "@/types/geo";
-import { consumerEntry, consumerReceipt, validConsumerAnswer, validObservationTime } from "./consumerEvidence";
+import { modeOnly, consumerEntry, consumerReceipt, validConsumerAnswer, validObservationTime } from "./consumerEvidence";
 import { distinctSamples } from "./measurements";
 
 const priority = { mixed: 0, consistent: 1, single: 2, unverified: 3, no_evidence: 4 };
@@ -47,7 +47,7 @@ export function consumerStability(brandId: string, samples: ProbeResult[]) {
 
     const session = context?.session || "unknown";
     const mode = known(context?.mode), region = known(context?.region), device = p.observationDevice;
-    const model = /^(?:自动|默认|auto|default)$/i.test(p.model?.trim()) ? "" : known(p.model);
+    const model = modeOnly(p.model) ? "" : known(p.model);
     if (session !== "guest" && session !== "signed_in") missing.push("登录状态");
     if (!region) missing.push("地区");
     if (!mode) missing.push("模式");

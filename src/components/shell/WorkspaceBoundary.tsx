@@ -1,5 +1,6 @@
 "use client";
 import { useSyncExternalStore, useEffect } from "react";
+import { GuestMonitor } from "./GuestMonitor";
 import { useGeoStore } from "@/store/useGeoStore";
 import { storageStatus, subscribeStorage, storageError } from "@/store/workspaceStorage";
 
@@ -40,7 +41,7 @@ export function WorkspaceBoundary({ children }: { children: React.ReactNode }) {
           </button>
         </div>
       )}
-      {children}
+      <GuestMonitor>{children}</GuestMonitor>
     </>
   );
 }

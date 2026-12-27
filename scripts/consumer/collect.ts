@@ -2,6 +2,7 @@ import type { Page } from "playwright";
 import type { ConsumerPlatformId } from "../../src/types/geo";
 import {
   consumerPlatforms,
+  modeOnly,
   officialConversation,
   unavailableReply,
   validConsumerAnswer,
@@ -190,13 +191,14 @@ export async function readTurn(page: Page, target: Target, question: string, ini
   );
   if (!result || result.text.length < 30 || !validConsumerAnswer(question, result.text)) return {};
   const label = mode ? (await visible(mode).allInnerTexts()).join("\n").trim() : "";
-  const model =
+  const displayed =
     target.id === "glm"
       ? label.match(/^GLM[-.\w]+/)?.[0]
       : target.id === "qwen"
         ? body.match(/^Qwen-[\w\u4e00-\u9fa5-]{1,32}$/m)?.[0]
         : undefined;
-  const modeLabel = (target.id === "qwen" ? model?.slice(5) : label.split("\n").at(-1)) || "未记录";
+  const model = modeOnly(displayed) ? undefined : displayed;
+  const modeLabel = (target.id === "qwen" ? displayed?.slice(5) : label.split("\n").at(-1)) || "未记录";
   if (officialConversation(target.id, page.url()) !== sourceUrl) return {};
   return { response: { sourceUrl, answer: result.text, ...(result.links.length ? { citations: result.links } : {}), model, mode: modeLabel.slice(0, 100) } };
 }
@@ -223,7 +225,7 @@ export async function collect(
   });
   const state = await ask(page, target, question, () => {
     sentAt = new Date().toISOString();
-    mark(sentAt);
+    return mark(sentAt);
   });
   if (state !== "sent") return { http, status: state };
   const started = Date.now();
