@@ -105,7 +105,7 @@ function snapshot(input: RetestSnapshot, owner: string, now: number): RetestSnap
   );
   check(days.length, "没有可执行的节点");
   check(input.tier === undefined || ["头部", "中部", "长尾", "品牌词"].includes(input.tier));
-  check(input.questionKind === undefined || ["brand", "product", "natural"].includes(input.questionKind));
+  check(input.questionKind === undefined || ["brand", "product", "natural","follow_up"].includes(input.questionKind));
   check(a.revision === undefined || (Number.isSafeInteger(a.revision) && a.revision > 0));
   check(a.baselineRoundId === undefined || typeof a.baselineRoundId === "string" && a.baselineRoundId.length <= 180);
   check(Array.isArray(input.baseline) && input.baseline.length <= 2000);

@@ -1,0 +1,133 @@
+.wrap {
+  --line: var(--border, #d6e2dc);
+  --dim: var(--ink-2, #47615b);
+  --action: var(--accent, #046657);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.wrap h2 {
+  margin: 0;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+  font-weight: 620;
+}
+.heading,
+.heading > div,
+.controls,
+.tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.heading {
+  justify-content: space-between;
+}
+.wrap p,
+.row small,
+.controls span {
+  font-size: 12px;
+  color: var(--dim);
+  margin: 6px 0;
+}
+.wrap button {
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--action);
+  font-weight: 560;
+  padding: 6px 0;
+}
+.wrap button:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.tabs {
+  margin: 18px 0 12px;
+  border-block: 1px solid var(--line);
+  gap: 0 22px;
+}
+.tabs button {
+  font-size: 14px;
+  padding: 11px 0;
+  color: var(--dim);
+  border-bottom: 2px solid transparent;
+}
+.tabs b {
+  font-variant-numeric: tabular-nums;
+  margin-left: 3px;
+}
+.tabs button[aria-pressed="true"] {
+  color: var(--action);
+  border-color: currentColor;
+}
+.controls {
+  gap: 10px;
+}
+.controls :is(input, select) {
+  padding: 8px 10px;
+  font-size: 14px;
+  min-width: 0;
+  width: min(100%, 270px);
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+}
+.row,
+.head {
+  display: grid;
+  grid-template-columns: 1fr 0.85fr 1.7fr 1.18fr;
+  gap: 16px;
+  align-items: start;
+  border-bottom: 1px solid var(--line);
+  padding: 15px 0;
+}
+.head {
+  font-size: 12px;
+  color: var(--dim);
+  margin-top: 8px;
+}
+.row small,
+.row button {
+  display: block;
+  text-align: left;
+  margin: 1px 0 0;
+  white-space: normal;
+}
+.row b,
+.row strong {
+  font-weight: 580;
+}
+.wrap .empty {
+  padding: 20px 0;
+}
+.more {
+  margin: 10px 0;
+}
+@media (max-width: 840px) {
+  .head {
+    display: none;
+  }
+  .row {
+    grid-template-columns: 1fr 1fr;
+    gap: 9px 16px;
+  }
+  .row > div:nth-child(3) {
+    grid-area: 1/1/2/-1;
+    font-size: 16px;
+  }
+  .row > div:last-child {
+    grid-column: 1/-1;
+  }
+  .tabs {
+    gap: 0 14px;
+  }
+  .controls :is(input, select) {
+    width: 100%;
+  }
+  .row button {
+    min-height: 40px;
+  }
+}

@@ -1,3 +1,4 @@
+import {questionForm} from "./questionForm";
 import { hasNumberReference } from "@/lib/geo/factNumbers";
 import type {
   ActionItem,
@@ -323,11 +324,11 @@ export function diagnoseQuestions(brand: BrandProfile, prompts: MonitorPrompt[],
 // Rank by independent references, so repeating the same import cannot inflate demand.
 export function unansweredVoices(sources: UserQuestionSource[], prompts: MonitorPrompt[], brandId: string) {
   const active = new Set(
-    prompts.filter((p) => p.brandId === brandId && p.enabled).map((p) => questionKey(p.text)),
+    prompts.filter((p) => p.brandId === brandId && p.enabled).map((p) => questionForm(p.text,p.questionKind).followUp ? JSON.stringify([questionKey(p.text),questionKey(p.coreKeyword??"")]) : questionKey(p.text)),
   );
   const questions = new Map<string, { source: (typeof sources)[number]; references: Set<string> }>();
   for (const source of sources) {
-    const key = questionKey(source.text);
+    const key = questionForm(source.text).followUp ? JSON.stringify([questionKey(source.text),questionKey(source.core)]) : questionKey(source.text);
     if (source.brandId !== brandId || active.has(key)) continue;
     const group = questions.get(key) ?? { source, references: new Set<string>() };
     if (source.observedOn > group.source.observedOn) group.source = source;

@@ -1,6 +1,6 @@
 import { viewToken } from "@/lib/business/workspaceView";
 import { productAccess } from "@/lib/business/access";
-import { outcomeStats, referralDay, referralStats, validReferralBrand as validBrand, validVisitId, visitEventId } from "@/lib/business/referrals";
+import { businessSummary, outcomeStats, referralDay, referralStats, validReferralBrand as validBrand, validVisitId, visitEventId } from "@/lib/business/referrals";
 import { atomic, db } from "@/lib/business/database";
 import { randomUUID } from "node:crypto";
 import { classifyReferral } from "@/lib/geo/referrals";
@@ -85,6 +85,11 @@ async function getStats(req: Request, customerId?: string) {
   if (!validBrand(brandId)) return NextResponse.json({ error: "请提供有效的品牌编号" }, { status: 400 });
   const month = searchParams.get("month") || "";
   try {
+    const period = searchParams.get("summaryDays");
+    if (period !== null) {
+      if (month || !/^(0|7|30|90)$/.test(period)) throw new BusinessError("统计周期无效。");
+      return NextResponse.json(businessSummary(brandId,customerId,Number(period)), {headers:{"Cache-Control":"private, no-store"}});
+    }
     const stats = referralStats(brandId, customerId, month);
     const events = readBrandEvents(stats.trackingId, stats.first, stats.last).map(e => ({ ...e, brandId }));
     return NextResponse.json({ ok: true, ...stats, events, outcomes: outcomeStats(stats.trackingId, stats.first, stats.last) });

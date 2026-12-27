@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { CommunityQuestions } from "./CommunityQuestions";
 import { journey, unansweredVoices } from "@/lib/geo/opportunities";
 import { domesticCoverage } from "@/lib/geo/domesticCoverage";
+import { questionForm } from "@/lib/geo/questionForm";
 import { groupSources, decisionFor, parseSourceFile, questionKey, voiceChannels } from "@/lib/geo/userQuestions";
 import { savedLocally } from "@/store/workspaceStorage";
 import { useGeoStore } from "@/store/useGeoStore";
@@ -75,7 +76,12 @@ export function UserQuestionLibrary({brandId,busy,onExpand}: Props) {
   };
   const useOriginal = async (source: UserQuestionSource) => {
     const match = byText.get(questionKey(source.text));
-    const ids = sources.filter(s => questionKey(s.text) === questionKey(source.text)).map(s => s.id);
+    const contextual=questionForm(source.text).followUp;
+    if(contextual && match?.coreKeyword && questionKey(match.coreKeyword)!==questionKey(source.core)){
+      setFeedback("相同短句已关联其他对象。请分开补充对象，避免混合不同需求。");return;
+    }
+    const ids = sources.filter(s => questionKey(s.text) === questionKey(source.text) &&
+      (!contextual || questionKey(s.core)===questionKey(source.core))).map(s => s.id);
     addPromptsBatch(brandId,[{ text:source.text, coreKeyword:match?.coreKeyword || source.core, longTailKeyword:match?.longTailKeyword || source.longTail,
       intent:match?.intent || "场景痛点",tier:match?.tier || "长尾",enabled:false,origin:"voice",originalSources:ids }]);
     try {
@@ -89,9 +95,9 @@ export function UserQuestionLibrary({brandId,busy,onExpand}: Props) {
     <h2 className="font-semibold text-[var(--ink-1)]">用户原话库</h2>
     <p className="text-sm text-[var(--ink-2)]">记录客户当时怎么问、在哪里问。按核心词查看反复出现的需求，再决定哪些原题或追问进入监测。</p>
     {candidates.length>0 && <details className="text-xs">
-      <summary className="cursor-pointer font-medium text-[var(--accent)]">未启用的真实问句 · {candidates.length} 题，查看来源数最多的 10 题</summary>
+      <summary className="cursor-pointer font-medium text-[var(--accent)]">未启用的用户原话 · {candidates.length} 题，按来源数排列</summary>
       <p className="my-2 text-[var(--ink-3)]">按渠道和来源去重，来源数不代表人数或搜索量。询价、顾虑和后续选择需分开核对。加入候选前请确认原话已脱敏并获准展示。</p>
-      {candidates.slice(0,10).map(({source,references})=>{
+      {candidates.map(({source,references})=>{
         const existing = byText.get(questionKey(source.text));
         return <div key={source.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] py-3">
           <div className="min-w-0 flex-1 break-words"><b>{source.text}</b>
@@ -142,7 +148,7 @@ export function UserQuestionLibrary({brandId,busy,onExpand}: Props) {
       {g.rows.map(s => {
         const key=questionKey(s.text), p=byText.get(key);
         return <div className="mt-3 border-l-2 border-[var(--border)] pl-3" key={s.id}>
-          <p>{s.text}</p><small className="break-all text-[var(--ink-3)]">{s.channel} · {s.observedOn} · {s.reference}</small>
+          <p>{s.text}</p><small>{questionForm(s.text).tags.join(" · ")} </small><small className="break-all text-[var(--ink-3)]">{s.channel} · {s.observedOn} · {s.reference}</small>
           {p && <p className="text-xs text-[var(--ink-2)]">{p.enabled ? "已启用" : "候选题"} · 七家中已有 {measured.get(key) || 0} 家返回原题回答</p>}
           <div className="mt-1 flex flex-wrap gap-3 text-xs text-[var(--accent)]">
             <button disabled={p?.originalSources?.includes(s.id)} onClick={()=>useOriginal(s)}>{p?.originalSources?.includes(s.id)?"已关联题库":p?"为已有问法关联来源":"将原话加入客户可见候选题"}</button>

@@ -1,10 +1,11 @@
+import { promptTerms,sceneWords } from "./keywordDirectory";
 import { liveAnswers } from "./measurements";
 import type { MonitorPrompt, ProbeResult } from "@/types/geo";
 import { DOMESTIC_PLATFORMS, platformOfAnswer } from "./domesticCoverage";
 import { decisionFor } from "./userQuestions";
 import { answerSources } from "./verification";
 
-export function keywordReport(brandId: string, prompts: MonitorPrompt[], results: ProbeResult[]) {
+export function keywordReport(brandId: string, prompts: MonitorPrompt[], results: ProbeResult[],categories:string[]=[]) {
   const byQuestion = new Map<string, ProbeResult[]>();
   const valid = liveAnswers(results, brandId);
   for (const row of valid) {
@@ -26,9 +27,10 @@ export function keywordReport(brandId: string, prompts: MonitorPrompt[], results
       if (row.mentioned) stats.mentions++;
       byPlatform.set(key, stats);
     }
-    return { id: prompt.id, text: prompt.text, core: prompt.coreKeyword || "", longTail: prompt.longTailKeyword || "",
+    const terms=promptTerms(prompt,categories);
+    return { id: prompt.id,...terms,questionKind:prompt.questionKind,scenes:sceneWords(terms),
       intent: decisionFor(prompt.text)?.label ?? prompt.intent,
-      originalCount: prompt.originalSources?.length ?? 0,
+      originalCount: new Set(prompt.originalSources).size,
       basis: prompt.origin==="quick-check" ? "访客快检" : prompt.originalSources?.length ? "有原话记录" : prompt.expansionSources?.length ? "原话拓展 · 待验证" : "未关联原话",
       tier: prompt.tier || "", enabled: prompt.enabled, platforms: [...byPlatform.values()],
       samples: rows.map((r) => ({ id: r.id, model: r.model, channel: r.observationChannel || "unknown",

@@ -49,13 +49,13 @@ type QuestionBrand = Pick<BrandProfile, "name"> & Partial<Pick<BrandProfile, "al
 /** A demand tier describes search volume. Only the named entities or an explicit review set the question type. */
 export function classifyQuestion(brand: QuestionBrand, prompt: Pick<MonitorPrompt, "text" | "questionKind">) {
   const text = prompt.text.normalize("NFKC");
-  const manual = prompt.questionKind === "brand" || prompt.questionKind === "product" || prompt.questionKind === "natural"
+  const manual = prompt.questionKind === "brand" || prompt.questionKind === "product" || prompt.questionKind === "natural" || prompt.questionKind === "follow_up"
     ? prompt.questionKind : undefined;
   const brandedPrompt = manual ? manual === "brand" :
     Boolean(buildEntityMatcher([brand.name, ...(brand.aliases ?? [])])?.test(text));
   const productPrompt = manual ? manual === "product" : !brandedPrompt && (
     Boolean(buildEntityMatcher((brand.archive?.products ?? []).map(p => p.name))?.test(text)) ||
-    /(?:属于|隶属|出自|由|是)\s*(?:哪[个家]?(?:公司|品牌|厂家|厂商|牌子)|谁)(?:旗下|的|生产|出品|制造|开发|[?？]|$)|谁(?:开发|生产|出品|制造)的|who (?:makes|owns|manufactures)\b/i.test(text)
+    /(?:属于|隶属|出自|由|是)\s*(?:哪[个家]?(?:公司|品牌|厂家|厂商|牌子)|谁)(?:旗下|的|生产|出品|制造|开发|[?？]|$)|谁(?:开发|生产|出品|制造|做)的|(?:谁|哪)家的[?？]?$|who (?:makes|owns|manufactures)\b/i.test(text)
   );
   return { questionKind: manual, brandedPrompt, productPrompt };
 }
@@ -397,7 +397,7 @@ function inferIntentAndTier(
 export function parseKeywordImport(
   rawText: string,
   brandName: string
-): Array<Pick<MonitorPrompt, "text" | "intent" | "tier" | "heatScore" | "coreKeyword" | "longTailKeyword"> & { updateIntent: boolean; updateTier: boolean }> {
+): Array<Pick<MonitorPrompt, "text" | "intent" | "tier" | "heatScore" | "coreKeyword" | "longTailKeyword" | "sceneKeywords"> & { enabled?:false;updateIntent: boolean; updateTier: boolean }> {
   const cleaned = String(rawText || "").replace(/^\uFEFF/, "").trim();
   if (!cleaned) return [];
 
@@ -410,8 +410,10 @@ export function parseKeywordImport(
   if (lines.length === 0) return [];
 
   const firstCells = splitCsvLine(lines[0]);
-  const questionCol = firstCells.findIndex((c) => /^(场景问法|场景问句|监测问句|问题|问句|客户提问|question)$/i.test(c));
+  const questionCol = firstCells.findIndex((c) => /^(场景问法|场景问句|监测问句|问题|问句|客户提问|提问原文|用户提问或题库问法|用户原话|question)$/i.test(c));
   const coreCol = firstCells.findIndex((c) => /^(核心词|核心关键词|关键词)$/.test(c));
+  const stateCol=firstCells.indexOf("状态");
+  const sceneCol = firstCells.findIndex(c=>/^(场景词|场景关键词|sceneKeywords)$/i.test(c));
   const tailCol = firstCells.findIndex((c) => /^(长尾词|长尾关键词)$/.test(c));
   const intentCol = firstCells.indexOf("意图");
   const tierCol = firstCells.indexOf("词层");
@@ -428,7 +430,7 @@ export function parseKeywordImport(
     const term = rawTerm
       .replace(/^(?:(?:Q|问题|问)\s*[:：]|\d+[.、)])\s*/i, "")
       .trim();
-    if (term.length < 3 || term.length > 120) continue;
+    if (!/[\p{L}]/u.test(term) || term.length > 3000) continue;
     const key = term.normalize("NFKC").toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -439,8 +441,10 @@ export function parseKeywordImport(
     const updateIntent = ["品类推荐", "场景痛点", "对比评测", "口碑避坑"].includes(intent);
     const updateTier = ["头部", "中部", "长尾", "品牌词"].includes(tier);
     results.push({ text: term, ...inferred, updateIntent, updateTier,
+      ...(["候选","待验证","词库补充","未入题库"].includes(cells[stateCol])?{enabled:false as const}:{}),
       intent: updateIntent ? intent : inferred.intent,
       tier: updateTier ? tier : inferred.tier,
+      ...(cells[sceneCol] ? {sceneKeywords:cells[sceneCol].slice(0,500)} : {}),
       coreKeyword: cells[coreCol] || undefined, longTailKeyword: cells[tailCol] || undefined });
     if (results.length >= 80) break;
   }

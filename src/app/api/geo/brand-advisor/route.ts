@@ -49,6 +49,7 @@ async function handlePost(req: Request, customerId?: string) {
         systemPrompt: [
           UNTRUSTED_DATA_POLICY,
           "维护 GEO 问法库。保留原话中明确的人物、要办的事、具体限制和已做的选择。未说明的动机与后续行为留为未知。询价不能推断嫌贵，担忧与购买可以同时发生。",
+          "原话可能只有两三个字、口语、错别字或省略主语。保留这种表达，先给简短的一问，缺对象时仅补已知品类。不要为了完整而补齐地区、对象、价格、品牌或条件。不要把追问伪装成有上下文的真实会话。",
           "按需从品类发现、具体查证或同条件比较中选取最多五个自然追问。一次核对一个会改变选择的条件。按原文追问使用者喜欢的细节、期望结果或沿用旧办法的原因。可以只给一条。避免堆品牌名、同义改写和空泛排名。",
           "扩展均为待验证假设，不虚构原话、身份、预算、频次、搜索量或商家承诺。仅输出 JSON 对象，字段 suggestedPrompts 为数组，每项有 coreKeyword、longTailKeyword、text、intent。intent 取品类推荐、场景痛点、对比评测或口碑避坑。",
         ].join("\n"),
@@ -127,7 +128,7 @@ ${UNTRUSTED_DATA_POLICY}
       if (Array.isArray(body.existingQuestions)) {
         const core = typeof body.expansionKeyword === "string" ? body.expansionKeyword.trim().slice(0, 120) : "";
         const existing = body.existingQuestions.filter(s => typeof s === "string").slice(0, 75).map(s => s.slice(0, 240));
-        userPromptParts.push("围绕" + (core || "已知业务") + "起草新的核心词、长尾词和完整场景问法。用客户自己的口吻，写清他要完成的事、手头的素材或还需要做的决定。每道题对应不同需求。所有新问法均为待验证的假设，请勿编造咨询来源、提问频率或搜索量。避免重复以下已有问法。\n" + existing.join("\n"));
+        userPromptParts.push("围绕" + (core || "已知业务") + "起草新的核心词、长尾词和用户问法。包含只说品类和一个意图的短问、日常口语问法，以及有明确场景的问法。不要给每题都补齐背景。缺少的预算、身份、地区或使用条件请留空。每道题对应不同需求。所有新问法均为待验证的假设，请勿编造咨询来源、提问频率或搜索量。避免重复以下已有问法。\n" + existing.join("\n"));
       }
 
       const result = await callTextEngine({
@@ -193,6 +194,7 @@ ${UNTRUSTED_DATA_POLICY}
       longTailKeyword: string;
       heatScore: number;
     }> = [
+      { coreKeyword: category, longTailKeyword: category + "怎么选", text: `${category}咋选`,intent:"品类推荐",tier:"长尾",heatScore:0 },
       { coreKeyword: category, longTailKeyword: searchArea + category + "公司推荐", text: `${searchArea}有哪些${category}公司？请列出名称和可核对的来源。`, intent: "品类推荐", tier: "头部", heatScore: 88 },
       { coreKeyword: category, longTailKeyword: searchArea + category + "合作伙伴", text: `想在${searchArea || "本地"}寻找${category}合作伙伴，可以从哪些公司开始了解？`, intent: "场景痛点", tier: "中部", heatScore: 65 },
       { coreKeyword: category, longTailKeyword: searchArea + category + "公司案例对比", text: `比较${searchArea}${category}公司时，哪些公司的服务范围和案例有公开材料可查？`, intent: "对比评测", tier: "长尾", heatScore: 38 },

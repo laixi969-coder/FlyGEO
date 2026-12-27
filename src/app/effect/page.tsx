@@ -1,5 +1,7 @@
 "use client";
 
+import { ImpactPanel } from "@/components/effect/ImpactPanel";
+
 import { fetchBrandUsage } from "@/lib/geo/usageLedger";
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
@@ -180,6 +182,7 @@ export default function EffectPage() {
             将页面引用与排名变化分开核验，逐条查看模型原话。仅同条件的实测可以比较。
           </p>
         </div>
+        <ImpactPanel key={brand.id} brand={brand} />
         <ClientReportLink key={"share-" + brand.id} brandId={brand.id} />
         <MarketingReportCenter />
         <QuestionStability key={"stability-" + brand.id} brandId={brand.id} samples={apiRounds} />
@@ -447,7 +450,7 @@ export default function EffectPage() {
 
 
         {/* Live AI Referral Visitor Attribution & Analytics Dashboard */}
-        <AiReferralAnalyticsCard />
+        <div id="referral-outcomes"><AiReferralAnalyticsCard /></div>
       </div>
     </GeoShell>
   );

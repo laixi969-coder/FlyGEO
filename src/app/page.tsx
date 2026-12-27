@@ -1,5 +1,7 @@
 "use client";
 
+import { ImpactPanel } from "@/components/effect/ImpactPanel";
+
 import { completeRun } from "@/lib/geo/probeRuns";
 import { portablePrompt } from "@/lib/geo/quickCheck";
 
@@ -267,6 +269,8 @@ export default function GeoDashboardPage() {
             </button>
           </div>
         </div>
+
+        <ImpactPanel compact key={brand.id} brand={brand} />
 
         {priority && progress && <section className="fg-card min-w-0 space-y-5 p-4 sm:p-7">
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--ink-2)]">

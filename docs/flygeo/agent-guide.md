@@ -108,6 +108,8 @@ console.log(f.caseId, "PASS")
 | GEO-27 · FG-14、15 | [稿件阅读](../../tests/article-reader.test.ts) | 标题只出现一次，表格在手机可读，导出与原稿证据隔离 |
 | GEO-28 · FG-07 至 10 | [会话](../../tests/consumer-sampling.test.ts) · [采集](../../tests/e2e/consumer-browser.cjs) · [原生检索](../../tests/native-search.test.ts) · [推荐边界](../../tests/recommendation-boundaries.test.ts) | 编码别名、冲突原文、跨轮完成信号、复述、无效时间和错位引用均不可放大结果。真实讨论登录问题时不触发重发 |
 | GEO-29 · FG-14、15、18、19 | [成稿与发布](../../tests/article-publication-consistency.test.ts) · [客户报表](../../tests/platform-report.test.ts) · [稳定性](../../tests/consumer-stability.test.ts) · [样本与授权](../../tests/measurement-integrity.test.ts) | 反向主张、错版、非公开材料和错误计价单位不能作为发布依据。按授权过滤客户可见内容，冲突样本不计入推荐率 |
+| GEO-30 · FG-06 至 10、17 至 19 | [成果与授权口径](../../tests/impact.test.ts) · [浏览器验收](../../tests/e2e/customer-journey.cjs) | 触发新获荐和下降，改变模型、题型或设备，验证不可比时没有增幅。核对金额补录、重复登记和授权分享。导出长图，检查窄屏和原答入口 |
+| GEO-31 · FG-06、07、17 至 19 | [短问与场景词](../../tests/impact.test.ts) · [客户交付](../../tests/e2e/customer-journey.cjs) | 验证原话与拟写问法分离，手动纠正追问，另存候选。对照工作台、即时与月报、完整 PDF 和客户清单，确认未授权附录及私有来源编号不泄露 |
 
 [升级验收与回退](geo-upgrade-acceptance.md)记录合成数据、官网原话与未验证项。不得将私有会话地址、客户资料或含原文的产物纳入测试夹具。
 

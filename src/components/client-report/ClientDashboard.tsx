@@ -1,9 +1,11 @@
 "use client";
 
+import { KeywordDirectory } from "./KeywordDirectory";
+import {extraRows,observationSummary,questionOrigin} from "@/lib/geo/keywordDirectory";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { type ClientReportIndex, type PublicSample, type PublicRetest, type ReportUpdate } from "@/lib/geo/clientReport";
+import { pairedRecommendation, type ClientReportIndex, type PublicSample, type PublicRetest, type ReportUpdate } from "@/lib/geo/clientReport";
 import styles from "./ClientDashboard.module.css";
 
 import { SampleAnswer, dateLabel } from "./SampleAnswer";
@@ -23,10 +25,12 @@ function RetestEvidence({record:r,platform}:{record:PublicRetest;platform:string
   const samples=(list:PublicSample[])=>list.filter(s=>!platform||s.platform===platform);
   const groups=[samples(r.before),samples(r.after)];
   if (!groups[1].length) return null;
+  const result=pairedRecommendation({...r,before:groups[0],after:groups[1]});
   return <article><b>复测验收 · {r.title}</b>
     <p>{dateLabel(r.date)} · {r.linked?"已关联同题行动":"未关联同题行动"} · {platform && samples(r.after).length < r.after.length ? "跨平台整轮结论（含其他平台）" : "整轮证据"} · {r.citation}
       {r.page && <> · <a href={r.page} target="_blank" rel="noreferrer">打开发布页</a></>}</p>
     <p className={styles.review}>{r.reason ? "仅作观察 · "+r.reason : "同条件可比。变化不能单独归因于发稿。"}</p>
+    {result && <p><b>明确推荐 {result.previous}/{result.total} → {result.current}/{result.total}</b> · {result.delta===0?"持平":(result.delta>0?"+":"")+result.delta+" 个百分点"}</p>}
     <div className={styles.pair}>{groups.map((rows,i)=><div key={i}>
       <strong>{i?"复测":"基线"} · {rows.length ? rows.length+" 份回答" : "暂无对应回答"}</strong>
       {!!rows.length && <p>提及 {rows.filter(s=>s.mentioned).length}/{rows.length} · 明确推荐 {rows.filter(s=>s.recommendation==="明确推荐").length}/{rows.length}</p>}
@@ -76,6 +80,9 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
   const query = params.get("q") || "";
   const platform = platforms.find(p => p.id === params.get("platform"))?.id ?? "";
   const status = params.get("status") || "", core = params.get("core") || "", origin = params.get("origin") || "";
+  const [expanded,setExpanded]=useState<number>();
+  const receipts=data.questions.filter(q=>q.receipt).sort((a,b)=>a.receipt!.delta-b.receipt!.delta ||
+    Date.parse(b.receipt!.date)-Date.parse(a.receipt!.date));
   const [detail, setDetail] = useState<string | null>(null);
   const last = history[history.length - 1];
   useEffect(() => {
@@ -90,9 +97,11 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
   const recommended = platforms.reduce((sum, p) => sum + p.recommended, 0);
   const errors = data.questions.reduce((n, q) => n + q.observations.filter(s => s.verdict === "incorrect_info").length, 0);
   const unknown = data.questions.reduce((n, q) => n + q.observations.filter(s => s.channel === "unknown").length, 0);
+  const exact=params.get("exact");
   const filtered = useMemo(() => {
     const term = query.trim().toLocaleLowerCase();
     return data.questions.filter(q => {
+      if (exact && String(q.index)!==exact) return false;
       if (core && q.core !== core) return false;
       if (origin === "voice" && !q.originalCount && q.origin !== "voice") return false;
       if (origin === "seed" && !q.seedCount) return false;
@@ -106,10 +115,10 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
       if (status === "candidate") return !q.enabled;
       return true;
     });
-  }, [data, query, platform, status, core, origin]);
+  }, [data, query, platform, status, core, origin,exact]);
   const page = reportPage(params.get("page"), filtered.length, pageSize);
   const filter = (key: string, value: string) => {
-    update({ [key]: value, page: undefined, ...(["platform","core"].includes(key) ? { evidencePage: undefined } : {}) });
+    update({ exact:undefined,[key]: value, page: undefined, ...(["platform","core"].includes(key) ? { evidencePage: undefined } : {}) });
     setDetail(null);
   };
   const choose = (value: string) => filter("platform", value);
@@ -125,8 +134,15 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
     }
     return [...groups].sort((a,b) => b[1].questions - a[1].questions || a[0].localeCompare(b[0],"zh-CN"));
   }, [data.questions]);
+  const directory = useMemo(()=>[
+    ...data.questions.map(q=>({text:q.text,core:q.core,longTail:q.longTail,scene:q.scene,derived:q.derived,
+      questionKind:q.kind==="需上文"?"follow_up" as const:q.kind?"natural" as const:undefined,
+      source:questionOrigin(q),originalCount:q.originalCount??0,intent:q.intent,status:q.enabled?"已启用":"候选",
+      observations:observationSummary(q.observations)})),
+    ...extraRows(data.inventory)
+  ],[data.questions,data.inventory]);
   const sampleCount = data.questions.reduce((sum, q) => sum + q.observations.length, 0);
-  const allFilters = { platform:undefined, core:undefined, origin:undefined, status:undefined, q:undefined, page:undefined, evidencePage:undefined, entry:undefined, find:undefined, scope:undefined };
+  const allFilters = { exact:undefined,platform:undefined, core:undefined, origin:undefined, status:undefined, q:undefined, page:undefined, evidencePage:undefined, entry:undefined, find:undefined, scope:undefined };
   return <main className={styles.page}>
     <header className={styles.mast}><strong>{data.delivery?.issuer||"FlyGEO"}</strong><span>{data.delivery?.mode==="fixed"?"固定快照":"实时看板"}</span>{pinned && <a href={"/client-report/"+id}>第 {last.revision} 版 · 返回最新报表</a>}</header>
     <section className={styles.intro}>
@@ -151,8 +167,27 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
           : <span key={id}>{name}暂无自然样本</span>;
       })}
     </div>}
+    {!!receipts.length && <section className={styles.receipts} aria-label="同题推荐变化">
+      <h2>复测后，买家的问题得到什么回答？</h2>
+      <p>每道自然问题仅看最新一张获授权的可比验收单。{receipts.filter(q=>q.receipt!.delta>0).length} 题增加，{receipts.filter(q=>q.receipt!.delta<0).length} 题减少，{receipts.filter(q=>q.receipt!.delta===0).length} 题持平。样本变化不代表销售增量。</p>
+      {receipts.slice(0,3).map(q=>{
+        const r=q.receipt!;
+        return <div key={q.index}>
+          <div className={styles.receiptRow}>
+            <strong>{q.text}</strong>
+            <span>{dateLabel(r.date)} · 明确推荐 {r.previous}/{r.total} → {r.current}/{r.total}</span>
+            <button aria-expanded={expanded===q.index} onClick={()=>setExpanded(expanded===q.index?undefined:q.index)}>
+              {expanded===q.index?"收起":"查看对照"} {r.delta>0?"+":""}{r.delta} 个百分点</button>
+          </div>
+          {expanded===q.index && <Evidence key={last.revision} id={id} revision={last.revision} question={q.index}
+            platform="" platforms={platforms} allowOriginals={data.delivery?.originals!==false}/>}
+        </div>;
+      })}
+      {receipts.length>3 && <p>优先展示推荐下降的题目，其余请展开下方问法明细。</p>}
+    </section>}
     {data.priority && <PriorityFinding data={data} id={id} revision={last.revision} />}
     <nav className={styles.jumpLinks} aria-label="报表目录">
+      <a href="#terms">关键词、长尾词、场景词与用户常问</a>
       <Link prefetch={false} href={href(allFilters,"questions")}>问法清单 · {data.questions.length} 道</Link>
       <Link prefetch={false} href={href({...allFilters, view:undefined},"evidence")}>回答明细 · {sampleCount} 份</Link>
       {errors > 0 && <Link prefetch={false} className={styles.notice} href={href({...allFilters, view:"error"},"evidence")}>待纠错 · {errors} 份</Link>}
@@ -176,14 +211,15 @@ export function ClientDashboard({ id, data, history, pinned }: { id: string; dat
       </div>
       <p className={styles.matchCount}>提及与推荐只统计未点名且不涉及产品归属的回答。“—”表示无自然问法样本。模型 API、官网和应用分别取样，结果可能不同。</p>
     </section>
-    {topics.length > 0 && <section className={styles.section}><details>
-      <summary className={styles.directoryTitle}>核心词目录（{topics.length}）</summary>
-      <div className={styles.directory}>{topics.map(([name, stats]) =>
-        <Link key={name} prefetch={false} href={href({core:name, page:undefined, q:undefined, origin:undefined, status:undefined, platform:undefined, evidencePage:undefined}, "questions")}>
-          <b>{name}</b><span>{stats.tails.size} 个长尾词 · {stats.questions} 道问法 · 已测 {stats.answered} 组</span>
-        </Link>)}</div>
-    </details></section>}
+    <div className={styles.section} id="terms">
+      <KeywordDirectory brand={data.brand} rows={directory} period={"第 "+last.revision+" 版 · 全部获授权平台"} inspect={text=>{
+        update({...allFilters,exact:String(data.questions.find(q=>q.text===text)?.index)});
+        setDetail(text);
+        requestAnimationFrame(()=>document.getElementById("questions")?.scrollIntoView({block:"start"}));
+      }}/>
+    </div>
     <section id="questions" className={styles.section}><h2>{core ? core + " · 长尾词与场景问法" : "关键词与场景问法"}</h2>
+      {exact && <button className="underline" onClick={()=>filter("exact","")}>返回全部问法</button>}
       <div className={styles.filters}><input aria-label="搜索关键词与问法" type="search" placeholder="搜索核心词、长尾词、原题…" value={query} onChange={e => filter("q",e.target.value)}/>
       <select aria-label="按核心词查看长尾词和问法" value={core} onChange={e => filter("core",e.target.value)}><option value="">全部核心词</option>{topics.map(([s]) => <option key={s}>{s}</option>)}</select>
       <select aria-label="问法来源" value={origin} onChange={e => filter("origin",e.target.value)}><option value="">全部问法来源</option><option value="quick-check">访客快检</option><option value="voice">有用户原话记录</option><option value="seed">依据原话拓展</option><option value="ai">全部 AI 拓展</option><option value="manual">人工录入</option><option value="import">词表导入</option><option value="template">模板生成</option><option value="unknown">历史未标注</option></select>

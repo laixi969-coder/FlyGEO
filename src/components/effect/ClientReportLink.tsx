@@ -9,11 +9,14 @@ import {
   syncReport,
   manageLink,
 } from "@/lib/geo/syncClientReport";
+import { extraTerms, sceneWords } from "@/lib/geo/keywordDirectory";
 import { coverageTotals, forDelivery, makeClientReport, domesticReportIds, reportPlatforms, type ReportPlatformId, type ReportHandle } from "@/lib/geo/clientReport";
 import { useGeoStore } from "@/store/useGeoStore";
 
 export function ClientReportLink({ brandId }: { brandId: string }) {
-  const { brands, prompts, probes, articles, actionItems } = useGeoStore();
+  const { brands, prompts, probes, articles, actionItems, keywordAssets, keywordPools,questionSources } = useGeoStore();
+  const [attach,setAttach]=useState(false);
+  const inventory=useMemo(()=>extraTerms(brandId,{prompts,keywordAssets,keywordPools,questionSources}),[brandId,prompts,keywordAssets,keywordPools,questionSources]);
   const [links, setLinks] = useState<ReportHandle[]>([]);
   const [busy, setBusy] = useState(true),
     [message, setMessage] = useState("");
@@ -37,10 +40,10 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
         : { brand: "", questions: [] },
     [activeBrand, prompts, probes, articles, actionItems, platformIds],
   );
-  const options = { platformIds, consumer, issuer, originals, notes, retests, conversations: originals && conversations };
+  const options = { inventory: mode==="fixed" && attach,platformIds, consumer, issuer, originals, notes, retests, conversations: originals && conversations };
   const delivery = useMemo(
-    () => forDelivery(raw, options),
-    [raw, issuer, originals, notes, conversations, retests, consumer, platformIds],
+    () => forDelivery({...raw,inventory}, options),
+    [raw, inventory,attach,mode,issuer, originals, notes, conversations, retests, consumer, platformIds],
   );
   const { answered, target } = coverageTotals(delivery.questions, platformIds);
   const delivered = links.filter((l) => l.mode === "fixed" && l.receipt);
@@ -148,6 +151,9 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
           <input type="checkbox" checked={retests} onChange={(e) => setRetests(e.target.checked)} />{" "}
           稿件标题与复测验收（含前后样本，发布网址随原文显示）
         </label>
+        {mode==="fixed" && inventory.length>0 && <label>
+          <input type="checkbox" checked={attach} onChange={e=>setAttach(e.target.checked)}/> 附上词库及未入题库的用户原话（{inventory.length} 行，先确认已脱敏）
+        </label>}
         {originals && (
           <label>
             <input
@@ -160,7 +166,7 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
         )}
       </div>
       <p className="text-[var(--ink-2)]">
-        包含全部问法（含未启用题）、关键词、取样时间、模型、提及与核验结论。渠道未知的历史回答保留在明细，不计入覆盖。
+        包含全部题库问法（含未启用题）、核心词、长尾词、场景词、原话记录数、取样时间、模型、提及与核验结论。渠道未知的历史回答保留在明细，不计入覆盖。
         {mode === "live" && "授权范围也适用于后续新增数据。"}
         {!answered && "暂无已启用题目的实测数据，分享范围仅供核对。"}
       </p>
@@ -174,13 +180,14 @@ export function ClientReportLink({ brandId }: { brandId: string }) {
           </p>
           <p>{reportPlatforms.filter(p => platformIds.includes(p.id)).map(p => p.name).join("、")}</p>
           <div className="max-h-64 overflow-y-auto break-words">
+            {delivery.inventory?.map((r,i)=><p key={i} className="border-b py-2">{r.source} · {[r.raw,r.core,r.longTail,sceneWords(r).join("、"),r.text].filter(Boolean).join(" · ")}</p>)}
             {delivery.questions.map((q) => (
               <details key={q.text}>
                 <summary className="cursor-pointer py-1">
                   {q.text} · {q.enabled ? "启用" : "候选"} · {q.samples.length} 份回答
                 </summary>
                 <p>
-                  {q.core}　{q.longTail}　{q.intent}
+                  {q.core}　{q.longTail}　{sceneWords(q).join("、")}　{q.intent}　{q.originalCount ? "原话记录 "+q.originalCount+" 条" : ""}
                 </p>
                 {q.retests?.map((r, i) => (
                   <div key={i} className="border-t py-2">

@@ -5,6 +5,7 @@ import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
 import { verdictLabels } from "@/lib/geo/clientReport";
+import { questionForm } from "@/lib/geo/questionForm";
 import { decisionFor } from "@/lib/geo/userQuestions";
 import type { keywordReport } from "@/lib/geo/keywordReport";
 import type { PlatformCoverage } from "@/lib/geo/domesticCoverage";
@@ -75,7 +76,7 @@ function outcomeSummary({ outcomes }: MarketingReportRequest["referralSummary"])
 function measuredReport(body: MarketingReportRequest, evidence: NonNullable<MarketingReportRequest["evidence"]>) {
   const { brand, articleSummary, reportType } = body;
   const { discovery, branded, product, models, questions } = evidence;
-  const total = discovery.total + branded.total + product.total;
+  const total = discovery.total + branded.total + product.total + (evidence.followUps?.total??0);
   const fraction = (n: number, d: number) => d ? `${n}/${d}` : "未抽样";
   const tableCell = (value: string) => value.replace(/\|/g, "｜").replace(/[\r\n]+/g, " ");
   const linked = models.reduce((n, m) => n + m.linkedAnswers, 0);
@@ -84,7 +85,7 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
   const coverage = body.coverage;
   const complete = coverage?.filter((r) => r.full).length ?? 0;
   const coverageLabel = coverage?.length ? `国内七家中有 ${complete}/7 家答齐当前启用的 ${coverage[0].requiredQuestions} 道题。` : "";
-  const executiveSummary = coverageLabel + `${models.length} 个取样入口共返回 ${total} 条真实回答，覆盖 ${questions.length} 道题。自然问句品牌提及为 ${fraction(discovery.hits, discovery.total)}，其中明确推荐为 ${fraction(discovery.recommended, discovery.total)}，有推荐序号的为 ${fraction(discovery.ranked, discovery.total)}。点名问句品牌提及为 ${fraction(branded.hits, branded.total)}。仅给产品名时回答提及母品牌为 ${fraction(product.hits, product.total)}。共有 ${linked} 条回答带来源网址，${cited} 条带服务商标注的引用网址。`;
+  const executiveSummary = coverageLabel + `${models.length} 个取样入口共返回 ${total} 条真实回答，覆盖 ${questions.length} 道题。${evidence.followUps?.total ? "其中 "+evidence.followUps.total+" 条需上文，单列观察。" : ""}自然问句品牌提及为 ${fraction(discovery.hits, discovery.total)}，其中明确推荐为 ${fraction(discovery.recommended, discovery.total)}，有推荐序号的为 ${fraction(discovery.ranked, discovery.total)}。点名问句品牌提及为 ${fraction(branded.hits, branded.total)}。仅给产品名时回答提及母品牌为 ${fraction(product.hits, product.total)}。共有 ${linked} 条回答带来源网址，${cited} 条带服务商标注的引用网址。`;
   const products = brand.archive?.products ?? [];
   const inquiry = body.keywords?.find(q => q.enabled && q.originalCount > 0 && decisionFor(q.text));
   const check = inquiry && decisionFor(inquiry.text)?.check;
@@ -105,21 +106,24 @@ function measuredReport(body: MarketingReportRequest, evidence: NonNullable<Mark
     "## 品牌与业务", "", brand.factCard?.definition || brand.summary,
     ...(products.length ? ["", ...products.map((p) => `- ${p.name}｜${p.description}`)] : []),
     "", `档案中有 ${publicSources.length} 个同时具备网址和已核验标记的来源。已登记 ${brand.archive?.faqs.length ?? 0} 条品牌问答，${brand.archive?.cases.length ?? 0} 个客户案例。`, "",
-    ...(body.keywords?.length ? ["## 核心词、长尾词与场景问法", "",
-      "平台数字为提及母品牌的回答数 / 实际回答数。候选问法不代表搜索量。询价只说明问过价格，顾虑是否改变选择要另查后续行为。",
-      "", "| 核心词 | 长尾词 | 场景问法 | 问法依据 | 意图 | 平台提及 / 回答 |", "| --- | --- | --- | --- | --- | --- |",
-      ...body.keywords.map((q) => "| " + [q.core || "待补", q.longTail || "待补", q.text, q.basis || "未记录", q.intent,
+    ...(body.keywords?.length ? ["## 用户常问", "",
+      "按当前题库关联的原话记录数排列，单条记录也列出。记录数不能推算全网搜索量或购买意愿。未关联原话的拓展题单列在完整清单。",
+      ...(body.keywords.some(q=>q.originalCount>0) ? body.keywords.filter(q=>q.originalCount>0).sort((a,b)=>b.originalCount-a.originalCount).map(q=>"- "+tableCell(q.text)+" · "+q.originalCount+" 条原话记录") : ["尚无已关联的用户原话。"]),
+      "", "## 核心词、长尾词、场景词与提问全表", "",
+      "平台数字为提及母品牌的回答数 / 实际回答数。场景词按原文提取或人工标注。词表是当前配置，取样结果仅限报告期间。",
+      "", "| 核心词 | 长尾词 | 场景词 | 提问原文 | 问法依据 | 意图 | 平台提及 / 回答 |", "| --- | --- | --- | --- | --- | --- | --- |",
+      ...body.keywords.map((q) => "| " + [q.core || "待补", q.longTail || "待补",(q.scenes??[]).join("、")||"待补",q.text, (q.basis || "未记录")+(questionForm(q.text,q.questionKind).tags.length?" · "+questionForm(q.text,q.questionKind).tags.join("、"):"")+(q.derived?" · 原题提取"+q.derived:"")+(!q.enabled?" · 候选":""), q.intent,
         q.platforms.map((p) => p.name + " " + p.mentions + "/" + p.total).join("、") || (q.enabled ? "待测" : "候选 · 待测")].map(tableCell).join(" | ") + " |"),
       ""] : []),
     "## 取样入口明细", "", "| 模型或官网入口 | 自然提及 | 自然明确推荐 / 有推荐序号 | 点名提及 | 产品题提及母品牌 | 有网址的回答 | 有服务商引用网址 | 有检索回执 |",
     "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ...models.map((m) => {
-      const n = m.discovery.total + m.branded.total + m.product.total;
+      const n = m.discovery.total + m.branded.total + m.product.total + (m.followUps?.total??0);
       const entry = m.channel === "api" ? `${m.connection} API · ${m.model}` : (m.channel === "official_app" ? "应用 · " : "官网 · ") + m.model;
       return `| ${tableCell(entry)} | ${fraction(m.discovery.hits, m.discovery.total)} | ${fraction(m.discovery.recommended, m.discovery.total)} · ${fraction(m.discovery.ranked, m.discovery.total)} | ${fraction(m.branded.hits, m.branded.total)} | ${fraction(m.product.hits, m.product.total)} | ${fraction(m.linkedAnswers, n)} | ${fraction(m.citedAnswers, n)} | ${fraction(m.confirmedSearches, n)} |`;
     }), "", `服务商返回检索证据的回答为 ${searched}/${total}。仅统计有明确推荐依据的序号。回答中的网址和平台引用需逐条核对品牌、适用条件与有效期。`, "",
     "## 问句明细", "", "| 实测问句 | 类型 | 品牌提及 | 明确推荐 | 有推荐序号 |", "| --- | --- | --- | --- | --- |",
-    ...questions.map((q) => `| ${tableCell(q.question)} | ${q.branded ? "点名" : q.product ? "产品归属" : "自然"} | ${fraction(q.hits, q.total)} | ${fraction(q.recommended, q.total)} | ${fraction(q.ranked, q.total)} |`), "",
+    ...questions.map((q) => `| ${tableCell(q.question)} | ${q.followUp ? "需上文" : q.branded ? "点名" : q.product ? "产品归属" : "自然"} | ${fraction(q.hits, q.total)} | ${fraction(q.recommended, q.total)} | ${fraction(q.ranked, q.total)} |`), "",
     ...(evidence.reviews.length ? ["## 原文核验记录", "", ...evidence.reviews.map((r) => `- ${r.model}｜${r.question}｜${verdictLabels[r.verdict] || "历史核验"}${r.note ? "｜" + r.note : ""}`), ""] : []),
     "## 信源与参照品牌", "",
     ...(body.topSourceDomains.length ? body.topSourceDomains.map((d) => `- ${d.domain} 在回答中出现 ${d.hits} 次。`) : ["本次回答未返回可提取的来源网址。"]),

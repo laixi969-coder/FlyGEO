@@ -1,3 +1,4 @@
+import {questionForm} from "./questionForm";
 import type { ArticleVerification, BrandProfile, GeoArticle, MonitorPrompt, ProbeResult } from "@/types/geo";
 import type { ProbeTarget } from "@/data/engines";
 import { baselineFor, checkpoints } from "./verification";
@@ -165,7 +166,7 @@ export function scheduleInput(
       providerMode: article.providerMode,
     },
     tier: prompt?.tier,
-    questionKind: kind.brandedPrompt ? "brand" : kind.productPrompt ? "product" : "natural",
+    questionKind: questionForm(article.targetPrompt,kind.questionKind).followUp ? "follow_up" : kind.brandedPrompt ? "brand" : kind.productPrompt ? "product" : "natural",
     targets: targets.map(({ id, model, retrievalMode, probeId, probeWebSearch }) => ({
       id, model, retrievalMode, probeId, ...(probeWebSearch && { probeWebSearch }),
     })),

@@ -1,3 +1,4 @@
+import {questionForm} from "./questionForm";
 import type { GeoArticle, ProbeResult } from "@/types/geo";
 import type { ProbeRun } from "./probeRuns";
 import { comparisonIssue } from "./verification";
@@ -8,7 +9,7 @@ type Batch = {
   id: string; at: number; rows: ProbeResult[]; expected: number; failed: number; invalid?: string;
 };
 const pct = (hits: number, total: number) => total ? Math.round(100 * hits / total) : null;
-const kind = (p: ProbeResult) => p.brandedPrompt ? "品牌点名" : p.productPrompt ? "产品归属" : "自然发现";
+const kind = (p: ProbeResult) => questionForm(p.promptText,p.questionKind).followUp ? "需上文" : p.brandedPrompt ? "品牌点名" : p.productPrompt ? "产品归属" : "自然发现";
 function describe(batch: Batch) {
   const { rows, failed, expected } = batch;
   const n = rows.length;

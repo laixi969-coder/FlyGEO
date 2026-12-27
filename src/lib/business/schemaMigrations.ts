@@ -247,6 +247,19 @@ export const MIGRATIONS: Migration[] = [
       sql.exec("DROP TABLE referral_outcomes; DROP TABLE referral_visit_keys;");
     },
   },
+  {
+    version: 6,
+    name: "authorized_order_amount",
+    up(sql) {
+      sql.exec(`ALTER TABLE referral_outcomes ADD COLUMN paid_fen INTEGER
+        CHECK(paid_fen IS NULL OR (kind='order' AND typeof(paid_fen)='integer' AND paid_fen BETWEEN 1 AND 99999999999))`);
+    },
+    down(sql) {
+      if (sql.prepare("SELECT 1 FROM referral_outcomes WHERE paid_fen IS NOT NULL LIMIT 1").get())
+        throw new Error("已有授权订单金额，保留该列或从升级前备份恢复。");
+      sql.exec("ALTER TABLE referral_outcomes DROP COLUMN paid_fen");
+    },
+  },
 ];
 
 export function applyMigrations(sql: DatabaseSync) {

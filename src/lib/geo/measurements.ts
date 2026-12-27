@@ -1,3 +1,4 @@
+import { questionForm } from "./questionForm";
 import type { BrandProfile, ProbeResult } from "@/types/geo";
 import { answerSources } from "./verification";
 import { consumerEntry, consumerReceipt, officialConversation, unavailableReply, validObservationTime } from "./consumerEvidence";
@@ -126,6 +127,7 @@ export function summarizeProbeEvidence(brand: BrandProfile, results: ProbeResult
     connection: p.apiOrigin === "custom" ? "自定义连接 · " + p.engineId : p.connectionId || p.engineId,
     channel: p.observationChannel,
     question: p.promptText,
+    followUp:questionForm(p.promptText,p.questionKind).followUp,
     branded: Boolean(p.brandedPrompt),
     product: Boolean(p.productPrompt),
     mentioned: p.mentioned,
@@ -141,13 +143,14 @@ export function summarizeProbeEvidence(brand: BrandProfile, results: ProbeResult
     ranked: items.filter((i) => i.rank !== null).length,
   });
   const stats = (items: typeof rows) => ({
-    discovery: count(items.filter((i) => !i.branded && !i.product)),
+    discovery: count(items.filter((i) => !i.branded && !i.product && !i.followUp)),
+    followUps:count(items.filter(i=>!i.branded && !i.product && i.followUp)),
     product: count(items.filter((i) => i.product)),
     branded: count(items.filter((i) => i.branded)),
   });
   const questions = [...new Set(rows.map((i) => i.question))].map((question) => {
     const items = rows.filter((i) => i.question === question);
-    return { question, branded: items[0].branded, product: items[0].product, ...count(items) };
+    return { question,followUp:items[0].followUp, branded: items[0].branded, product: items[0].product, ...count(items) };
   }).sort((a, b) => Number(a.branded) - Number(b.branded));
   const byEntry = new Map<string, typeof rows>();
   for (const row of rows) {

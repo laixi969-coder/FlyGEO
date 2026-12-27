@@ -1,4 +1,5 @@
 import "server-only";
+import { extraKinds } from "./keywordDirectory";
 import { reviewedVerdicts } from "./analyzeAnswer";
 import { db } from "@/lib/business/database";
 import { createHash, createHmac, randomUUID } from "node:crypto";
@@ -73,8 +74,15 @@ export function publicData(raw: ClientReportData): ClientReportData {
     if (r.platform === "openrouter" && r.channel && r.channel !== "api") throw Error("聚合入口仅支持 API 样本");
     return { channel: r.channel, day: r.day, platform: r.platform, total: r.total, hits: r.hits };
   });
+  if(raw.inventory!==undefined && (!Array.isArray(raw.inventory) || raw.inventory.length>50000)) throw Error("附加词表格式或大小无效");
+  const inventory=raw.inventory?.map(r=>{
+    if(!r || !extraKinds.includes(r.source) || !Number.isSafeInteger(r.originalCount) || r.originalCount<0 ||
+      (r.source==="用户原话" ? !r.originalCount : r.originalCount!==0)) throw Error("附加词条来源无效");
+    return {source:r.source,scene:r.scene===undefined?undefined:string(r.scene,500),raw:string(r.raw,2000),core:string(r.core,500),longTail:string(r.longTail,2000),
+      text:string(r.text,8000,r.source==="用户原话"),originalCount:r.originalCount};
+  });
   const texts = new Set<string>();
-  return { brand: string(raw.brand, 300, true), questions: raw.questions.map(q => {
+  return { ...(inventory ? {inventory} : {}),brand: string(raw.brand, 300, true), questions: raw.questions.map(q => {
     if (!q || !Array.isArray(q.samples) || q.samples.length > 2000 || typeof q.enabled !== "boolean") throw new Error("问题数据无效");
     const text = string(q.text, 8000, true).trim();
     if (texts.has(text)) throw new Error("存在重复的场景问法");
@@ -84,8 +92,9 @@ export function publicData(raw: ClientReportData): ClientReportData {
       if (value !== undefined && (!Number.isSafeInteger(value) || value < 0)) throw new Error("问法依据数量无效");
     }
     if (q.retests!==undefined && (!Array.isArray(q.retests) || q.retests.length>2000)) throw Error("复测列表无效");
-    if (q.kind!==undefined && !["自然发现","品牌点名","产品归属"].includes(q.kind)) throw Error("题型无效");
-    return { kind:q.kind, retests:q.retests?.map(retest), text, core: string(q.core, 500), longTail: string(q.longTail, 2000), intent: string(q.intent, 256), origin:q.origin,
+    if (q.kind!==undefined && !["自然发现","品牌点名","产品归属","需上文"].includes(q.kind)) throw Error("题型无效");
+    if(q.derived!==undefined && !["核心词","长尾词","核心词、长尾词"].includes(q.derived))throw Error("提取字段无效");
+    return { scene:q.scene===undefined?undefined:string(q.scene,500),derived:q.derived,kind:q.kind, retests:q.retests?.map(retest), text, core: string(q.core, 500), longTail: string(q.longTail, 2000), intent: string(q.intent, 256), origin:q.origin,
       originalCount:q.originalCount, seedCount:q.seedCount, enabled: q.enabled, samples: q.samples.map(sample) };
   }), ...(activity ? { activity } : {}) };
 }

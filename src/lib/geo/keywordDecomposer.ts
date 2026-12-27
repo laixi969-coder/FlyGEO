@@ -1,3 +1,4 @@
+import { questionForm } from "./questionForm";
 import { decisionFor, inquiryFor } from "./userQuestions";
 import { splitCsvLine } from "./diagnostics";
 import type {
@@ -12,6 +13,7 @@ import type {
 export interface RawKeywordEntry {
   rawTerm: string;
   coreHint?: string;
+  sceneHint?: string;
   longTailHint?: string;
   promptHint?: string;
   intentHint?: PromptIntent;
@@ -48,7 +50,7 @@ const VALID_INTENTS: PromptIntent[] = ["品类推荐", "场景痛点", "对比�
 const VALID_TIERS: PromptTier[] = ["头部", "中部", "长尾", "品牌词"];
 
 const PROMPT_HEADER_RE =
-  /^(场景问法|场景问句|监测问句|用户问法|用户原话|客户提问|提问|问句|问题|question|prompt)$/i;
+  /^(场景问法|场景问句|监测问句|提问原文|用户提问或题库问法|用户问法|用户原话|客户提问|提问|问句|问题|question|prompt)$/i;
 const KEYWORD_HEADER_RE =
   /^(关键词|关键字|搜索词|搜索关键词|站内搜索词|查询词|热门查询|需求词|下拉词|联想词|流量词|移动流量词|相关词|拓展词|词条|keywords?|search\s*keywords?|top\s*queries|query|term|word|text)$/i;
 const CORE_HEADER_RE =
@@ -157,6 +159,7 @@ export function extractEntriesFromRows(
   let kwCol = -1;
   let coreCol = -1;
   let tailCol = -1;
+  let sceneCol = -1;
   let volCol = -1;
   let intentCol = -1;
   let tierCol = -1;
@@ -177,6 +180,7 @@ export function extractEntriesFromRows(
       kwCol = kIdx;
       coreCol = cIdx;
       tailCol = tIdx;
+      sceneCol = cells.findIndex(c=>/^(场景词|场景关键词|sceneKeywords)$/i.test(c));
       volCol = vIdx;
       intentCol = iIdx;
       tierCol = rIdx;
@@ -198,7 +202,7 @@ export function extractEntriesFromRows(
     let tierHint: PromptTier | undefined;
 
     if (headerIdx >= 0) {
-      if (promptCol >= 0 && cells[promptCol]) promptHint = cleanRawTerm(cells[promptCol]);
+      if (promptCol >= 0 && cells[promptCol]) promptHint = cells[promptCol].trim();
       if (coreCol >= 0 && cells[coreCol]) coreHint = cleanRawTerm(cells[coreCol]);
       if (tailCol >= 0 && cells[tailCol]) longTailHint = cleanRawTerm(cells[tailCol]);
       if (volCol >= 0) searchVolume = parseNumericCell(cells[volCol]);
@@ -229,8 +233,9 @@ export function extractEntriesFromRows(
     entries.push({
       rawTerm: primary,
       coreHint: coreHint && !isNoiseTerm(coreHint) ? coreHint : undefined,
+      sceneHint: cells[sceneCol]?.trim().slice(0,500) || undefined,
       longTailHint: longTailHint && !isNoiseTerm(longTailHint) ? longTailHint : undefined,
-      promptHint: promptHint && !isNoiseTerm(promptHint) ? promptHint : undefined,
+      promptHint: promptHint && promptHint.length<=3000 && /[\p{L}]/u.test(promptHint) ? promptHint : undefined,
       intentHint,
       tierHint,
       searchVolume,
@@ -330,13 +335,14 @@ export function extractEntriesFromText(
                 typeof (obj.coreKeyword || obj.core || obj["核心词"]) === "string"
                   ? cleanRawTerm(String(obj.coreKeyword || obj.core || obj["核心词"]))
                   : undefined,
+              sceneHint: typeof (obj.sceneKeywords ?? obj["场景词"]) === "string" ? String(obj.sceneKeywords ?? obj["场景词"]).trim().slice(0,500) : undefined,
               longTailHint:
                 typeof (obj.longTailKeyword || obj["长尾词"]) === "string"
                   ? cleanRawTerm(String(obj.longTailKeyword || obj["长尾词"]))
                   : undefined,
               promptHint:
                 typeof (obj.suggestedPrompt || obj.prompt || obj["场景问法"]) === "string"
-                  ? cleanRawTerm(String(obj.suggestedPrompt || obj.prompt || obj["场景问法"]))
+                  ? String(obj.suggestedPrompt || obj.prompt || obj["场景问法"]).trim().slice(0,3000)
                   : undefined,
               searchVolume: vol,
               sourceLabel,
@@ -563,9 +569,9 @@ function buildNaturalGeoPrompt(params: {
   promptHint?: string;
 }): string {
   const { rawTerm, coreKeyword, intent, tier, scopeName, brand, promptHint } = params;
-  if (promptHint && promptHint.length >= 6) {
-    return /[?？。！!]$/.test(promptHint) ? promptHint : `${promptHint}？`;
-  }
+  if (promptHint?.trim()) return promptHint.trim();
+  const form=questionForm(rawTerm);
+  if(form.followUp || (form.short && form.casual))return rawTerm;
 
   // Already a natural question sentence
   if (inquiryFor(rawTerm) || /[?？]$/.test(rawTerm) || (QUESTION_LIKE_RE.test(rawTerm) && rawTerm.length >= 8)) {
@@ -662,7 +668,7 @@ export function decomposeKeywordsRuleBased(params: {
   for (const entry of entries) {
     const rawTerm = cleanRawTerm(entry.rawTerm);
     if (isNoiseTerm(rawTerm)) continue;
-    const key = normalizeTermKey(rawTerm);
+    const key = JSON.stringify([rawTerm,entry.promptHint??"",entry.longTailHint??""].map(normalizeTermKey));
     const prev = dedup.get(key);
     if (!prev) {
       dedup.set(key, { ...entry, rawTerm });
@@ -670,6 +676,7 @@ export function decomposeKeywordsRuleBased(params: {
       // Keep higher searchVolume / richer hints
       dedup.set(key, {
         ...prev,
+        sceneHint:[...new Set([prev.sceneHint,entry.sceneHint].filter(Boolean))].join("、").slice(0,500)||undefined,
         coreHint: prev.coreHint || entry.coreHint,
         longTailHint: prev.longTailHint || entry.longTailHint,
         promptHint: prev.promptHint || entry.promptHint,
@@ -704,6 +711,7 @@ export function decomposeKeywordsRuleBased(params: {
       rawTerm: entry.rawTerm,
       coreKeyword,
       longTailKeyword,
+      ...(entry.sceneHint ? {sceneKeywords:entry.sceneHint} : {}),
       suggestedPrompt,
       intent,
       tier,

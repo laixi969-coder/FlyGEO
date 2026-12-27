@@ -60,12 +60,15 @@ function reference(value: unknown) {
 /** An operator may confirm a visit by its receipt or by a previously linked consultation, never by proximity. */
 export function registerOutcome(input: unknown, customer?: string, now = Date.now()) {
   if (!input || typeof input !== "object") throw new BusinessError("请提供登记信息。");
-  const { brandId, kind, authorized, test, visitId, leadRef, occurredAt, reference: raw } = input as Record<string, unknown>;
+  const { brandId, kind, authorized, test, visitId, leadRef, occurredAt, paidFen, reference: raw } = input as Record<string, unknown>;
   if (!validReferralBrand(brandId) || (kind !== "lead" && kind !== "order"))
     throw new BusinessError("品牌或登记类型无效。");
   if (authorized !== true) throw new BusinessError("请先取得授权并核实业务记录。", 403);
   if (test === true) return { result: "test", linked: false };
   if (test !== undefined && test !== false) throw new BusinessError("测试标记无效。");
+  if (paidFen !== undefined && (kind !== "order" || typeof paidFen !== "number" ||
+      !Number.isSafeInteger(paidFen) || paidFen < 1 || paidFen > 99999999999))
+    throw new BusinessError("实付金额仅适用于订单，请按人民币分登记正整数。");
   const tracking = referralTrackingId(brandId, customer);
   const ref = reference(raw);
   const lead = leadRef == null || leadRef === "" ? null : reference(leadRef);
@@ -79,7 +82,7 @@ export function registerOutcome(input: unknown, customer?: string, now = Date.no
     throw new BusinessError("请核对实际发生时间，不可登记未来事件。");
   return atomic(() => {
     const sql = db();
-    const existing = sql.prepare("SELECT event_id, at FROM referral_outcomes WHERE brand_id=? AND kind=? AND reference=?")
+    const existing = sql.prepare("SELECT event_id, at, paid_fen FROM referral_outcomes WHERE brand_id=? AND kind=? AND reference=?")
       .get(tracking, kind, ref);
     const time = Number(existing?.at ?? at);
     const source = lead ? sql.prepare(`SELECT event_id, engine, path FROM referral_outcomes
@@ -88,13 +91,19 @@ export function registerOutcome(input: unknown, customer?: string, now = Date.no
         WHERE brand_id=? AND id=? AND verified_source=1 AND at<=?`).get(tracking, eventId, time) : undefined;
     if (existing?.event_id && (eventId || lead) && existing.event_id !== (source?.event_id ?? eventId))
       throw new BusinessError("该编号已关联其他访问，不可覆盖原始依据。", 409);
-    if (existing && (existing.event_id || !source)) return { result: "duplicate", linked: Boolean(existing.event_id) };
-    sql.prepare(`INSERT INTO referral_outcomes(brand_id,kind,reference,at,authorized_at,event_id,engine,path,lead_ref)
-      VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(brand_id,kind,reference) DO UPDATE SET
-      authorized_at=excluded.authorized_at,event_id=excluded.event_id,engine=excluded.engine,path=excluded.path,lead_ref=excluded.lead_ref
-      WHERE referral_outcomes.event_id IS NULL`)
-      .run(tracking, kind, ref, time, now, source?.event_id ?? null, source?.engine ?? null, source?.path ?? null, source ? lead : null);
-    return { result: existing ? "linked" : "recorded", linked: Boolean(source) };
+    if (existing && paidFen !== undefined && existing.paid_fen != null && existing.paid_fen !== paidFen)
+      throw new BusinessError("该订单已登记其他实付金额，请核对原始凭据。", 409);
+    const addAmount = existing && paidFen !== undefined && existing.paid_fen == null;
+    if (existing && (existing.event_id || !source) && !addAmount)
+      return { result: "duplicate", linked: Boolean(existing.event_id) };
+    sql.prepare(`INSERT INTO referral_outcomes(brand_id,kind,reference,at,authorized_at,event_id,engine,path,lead_ref,paid_fen)
+      VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(brand_id,kind,reference) DO UPDATE SET
+      authorized_at=excluded.authorized_at, paid_fen=COALESCE(referral_outcomes.paid_fen,excluded.paid_fen),
+      event_id=COALESCE(referral_outcomes.event_id,excluded.event_id),engine=COALESCE(referral_outcomes.engine,excluded.engine),
+      path=COALESCE(referral_outcomes.path,excluded.path),lead_ref=CASE WHEN referral_outcomes.event_id IS NULL
+        THEN excluded.lead_ref ELSE referral_outcomes.lead_ref END`)
+      .run(tracking, kind, ref, time, now, source?.event_id ?? null, source?.engine ?? null, source?.path ?? null, source ? lead : null, paidFen ?? null);
+    return { result: addAmount ? "priced" : existing ? "linked" : "recorded", linked: Boolean(existing?.event_id || source) };
   });
 }
 
@@ -111,13 +120,32 @@ export function outcomeCounts(tracking: string, first: string, last: string) {
   };
 }
 
+function revenue(tracking: string, first: string, last: string) {
+  const sum = db().prepare(`SELECT COUNT(paid_fen) AS priced, SUM(paid_fen) AS paid ${outcomeRange}
+    AND kind='order' AND event_id IS NOT NULL`).get(tracking, first, last)!;
+  return { pricedOrders: Number(sum.priced), paidFen: sum.paid === null ? null : Number(sum.paid) };
+}
+
+// The executive view never needs event IDs, paths, customer references or individual amounts.
+export function businessSummary(brandId: string, customer: string | undefined, days: number, now = Date.now()) {
+  if (![0,7,30,90].includes(days)) throw new BusinessError("请选择有效的统计周期。");
+  const tracking = referralTrackingId(brandId,customer);
+  function period(first:string,last:string) {
+    const visits = db().prepare("SELECT SUM(count) AS total FROM referral_totals WHERE brand_id=? AND day BETWEEN ? AND ?")
+      .get(tracking, first,last);
+    return {first,last,visits:Number(visits?.total ?? 0), ...outcomeCounts(tracking,first,last), ...revenue(tracking,first,last)};
+  }
+  return { current:period(days ? referralDay(now-(days-1)*DAY) : "0000-01-01",referralDay(now)),
+    previous: days ? period(referralDay(now-(days*2-1)*DAY),referralDay(now-days*DAY)) : null };
+}
+
 export function outcomeStats(tracking: string, first: string, last: string) {
-  const records = db().prepare(`SELECT kind,reference,at,event_id,engine,path,lead_ref ${outcomeRange}
+  const records = db().prepare(`SELECT kind,reference,at,event_id,engine,path,lead_ref,paid_fen ${outcomeRange}
     ORDER BY at DESC, reference, kind LIMIT 50`).all(tracking, first, last);
   return {
-    ...outcomeCounts(tracking, first, last),
+    ...outcomeCounts(tracking, first, last), ...revenue(tracking,first,last),
     recent: records.map(r => ({
-      kind: String(r.kind), reference: String(r.reference), at: Number(r.at),
+      paidFen: r.paid_fen == null ? null : Number(r.paid_fen), kind: String(r.kind), reference: String(r.reference), at: Number(r.at),
       eventId: String(r.event_id ?? ""), engine: String(r.engine ?? ""), path: String(r.path ?? ""), lead: String(r.lead_ref ?? ""),
     })),
   };

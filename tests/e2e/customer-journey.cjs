@@ -166,6 +166,19 @@ async function run(hosted) {
     await see(traceText);
     assert.equal(await p.locator('[title="每题每引擎重复抽样次数"]').inputValue(), "3");
     assert.equal(calls().length, 1);
+    const bank = p.locator("#question-bank");
+    await bank.getByText(/编辑报告用词/).first().click();
+    await bank.getByLabel("核心词", {exact:true}).first().fill("咖啡机");
+    await bank.getByLabel("长尾词", {exact:true}).first().fill("上海小办公室咖啡机推荐");
+    await bank.getByLabel(/场景词（顿号/).first().fill("上海、小办公室、员工茶水间");
+    await click("保存报告用词",bank);
+    await see("报告用词已保存",bank);
+    const privateVoice="员工茶水间选哪种机器更省事？";
+    await p.getByLabel("导入用户原话 CSV").setInputFiles({
+      name:"voices.csv", mimeType:"text/csv", buffer:Buffer.from("用户原话,核心词,来源渠道,来源编号或链接,提问日期\n"+privateVoice+",咖啡机,用户访谈,DO-NOT-EXPORT-VOICE,2026-02-02")
+    });
+    await see(/本次新增 1 条原话/);
+    await see(/编辑报告用词 · 上海、小办公室、员工茶水间/,bank);
     step(hosted ? "切换到合成付费套餐" : "接入自带模型");
     if (hosted) {
       execFileSync(
@@ -305,7 +318,9 @@ async function run(hosted) {
     assert.equal(info.creditStatement.refunded, hosted ? 5 : 0);
     assert.equal(info.creditStatement.reserved, hosted ? 55 : 0);
     assert.equal(info.creditStatement.rows.length, hosted ? 4 : 5);
+    const visits=p.waitForResponse(r=>r.url().includes("/api/geo/referral?") && new URL(r.url()).searchParams.has("month"));
     await goto("/effect");
+    const {trackingId}=await (await visits).json();
     const [report] = await Promise.all([
       response("/api/geo/marketing-report"),
       click(hosted ? "生成月度营销报告" : /生成即时营销报告/),
@@ -313,15 +328,120 @@ async function run(hosted) {
     assert.ok(report.ok());
     const doc = await report.json();
     assert.match(doc.markdownContent, /小办公室选咖啡机要看什么/);
+    assert.match(doc.markdownContent,/## 用户常问/);
+    assert.match(doc.markdownContent,/咖啡机 .*上海小办公室咖啡机推荐 .*上海、小办公室、员工茶水间 .*上海小办公室买哪款/);
     assert.match(
       doc.markdownContent,
       /建稿 1 篇，登记发布 1 篇，复测 1 篇，其中可比 1 篇，服务商同页引用 1 篇/,
     );
+    step("成果、样本对照、商业回报和可带走的简报");
+    const outcome = p.getByRole("region", {name:"品牌优化成果"});
+    await outcome.getByLabel("效果统计入口").selectOption("api");
+    await see("主动推荐率",outcome);
+    await click("主动推荐率",outcome);
+    await see("主动推荐率 · 命中原答",outcome);
+    await click("主动推荐率",outcome);
+    if(hosted) {
+      await see("0/3 → 3/3 · +100 个百分点",outcome);
+      await click(/本轮新获荐 1 题/,outcome);
+      assert.equal(await outcome.getByLabel("按问题类型筛选").inputValue(),"本轮新获荐");
+    }
+    await see("复制原题，自己问一次",outcome);
+    const [poster] = await Promise.all([p.waitForEvent("download"),click("保存微信长图",outcome)]);
+    assert.match(poster.suggestedFilename(),/\.png$/);
+    assert.ok(readFileSync(await poster.path()).length>4000);
+    await click("打印单页 / 存 PDF", outcome);
+    const printable = p.frameLocator('iframe[title="打印效果简报"]');
+    await printable.locator("img").evaluate(img => img.decode());
+    const printHtml = await printable.locator("html").evaluate(el => el.outerHTML);
+    const pdfTab = await p.context().newPage();
+    try {
+      await pdfTab.setContent(printHtml, { waitUntil: "load" });
+      const sheet = await pdfTab.pdf({ printBackground: true, preferCSSPageSize: true });
+      assert.equal((sheet.toString("latin1").match(/\/Type\s*\/Page\b/g) || []).length, 1);
+      if (process.env.FG_IMPACT_TEST) writeFileSync(join(process.env.FG_IMPACT_TEST,"brief.pdf"), sheet);
+    } finally {
+      await pdfTab.close();
+    }
+    await click("完整报告 PDF（含全部词表与原话）",outcome);
+    const full=p.frameLocator('iframe[title="打印完整效果报告"]');
+    await full.locator("img").evaluate(img=>img.decode());
+    await full.getByText(privateVoice,{exact:true}).waitFor({state:"attached"});
+    const fullTab=await p.context().newPage();
+    try{
+      await fullTab.setContent(await full.locator("html").evaluate(el=>el.outerHTML));
+      const pdf=await fullTab.pdf({printBackground:true,preferCSSPageSize:true});
+      assert.equal((pdf.toString("latin1").match(/\/Type\s*\/Page\b/g)||[]).length,2);
+      if(process.env.FG_IMPACT_TEST && hosted)writeFileSync(join(process.env.FG_IMPACT_TEST,"full.pdf"),pdf);
+    }finally{await fullTab.close();}
+    await click("关键词与提问",outcome);
+    const terms=outcome.getByRole("region",{name:"关键词与提问清单"});
+    await click(/场景词 3/,terms);
+    await terms.getByLabel("按场景词查看").selectOption("员工茶水间");
+    await see(question,terms);
+    await terms.getByLabel("搜索全部用词和提问").fill("绝无此词条");
+    const [termsCsv]=await Promise.all([p.waitForEvent("download"),click("导出全部 CSV",terms)]);
+    assert.ok(readFileSync(await termsCsv.path(),"utf8").includes("上海、小办公室、员工茶水间"));
+    await click("打印完整词表 / PDF",terms);
+    const appendix=p.frameLocator('iframe[title="打印完整词表"]');
+    await appendix.getByText(question,{exact:true}).waitFor({state:"attached"});
+    if(process.env.FG_IMPACT_TEST && hosted){
+      const sheet=await p.context().newPage();
+      await sheet.setContent(await appendix.locator("html").evaluate(el=>el.outerHTML));
+      await sheet.pdf({printBackground:true,preferCSSPageSize:true,path:join(process.env.FG_IMPACT_TEST,"terms.pdf")});
+      await sheet.close();
+    }
+    await click("平台与竞品",outcome);
+    await see("平台表现",outcome);
+    await click("执行进度",outcome);
+    await see("品牌执行时间线",outcome);
+    await click("经营回报",outcome);
+    await outcome.getByPlaceholder("试算，不保存").fill("100");
+    await see(/待补投入或关联咨询/,outcome);
+    if(hosted){
+      step("隔离环境的访问、咨询、订单关联与导出脱敏");
+      const visitId=require("node:crypto").randomUUID();
+      const visit=await p.request.post(base+"/api/geo/referral",{data:{brandId:trackingId,visitId,referrer:"https://chatgpt.com/",landingPath:"/synthetic-lead"}});
+      assert.ok(visit.ok());
+      const registration=p.locator("#referral-outcomes");
+      await registration.getByText(/登记咨询或成交 · 补录访问依据/).click();
+      await registration.getByLabel("脱敏业务编号").fill("FAKE-LEAD");
+      await registration.getByPlaceholder("留空计入无法归因").fill(visitId);
+      await registration.getByLabel(/已取得授权/).check();
+      await click("确认登记",registration);
+      await see("¥100.00",outcome);
+      await registration.getByLabel("业务类型").selectOption("order");
+      await registration.getByLabel("脱敏业务编号").fill("FAKE-ORDER");
+      await registration.locator("select").filter({hasText:"已登记的有效咨询"}).selectOption("leadRef");
+      await registration.getByPlaceholder("留空计入无法归因").fill("FAKE-LEAD");
+      await registration.getByLabel(/实付人民币/).fill("229.90");
+      await registration.getByLabel(/已取得授权/).check();
+      await click("确认登记",registration);
+      await see("¥229.90",outcome);
+      const [safe]=await Promise.all([p.waitForEvent("download"),click("保存微信长图",outcome)]);
+      assert.ok(readFileSync(await poster.path()).equals(readFileSync(await safe.path())));
+      await outcome.getByLabel("简报及完整报告包含业务汇总及金额").check();
+      const [sensitive]=await Promise.all([p.waitForEvent("download"),click("保存微信长图",outcome)]);
+      assert.ok(!readFileSync(await poster.path()).equals(readFileSync(await sensitive.path())));
+      await outcome.getByLabel("简报及完整报告包含业务汇总及金额").uncheck();
+    }
+    await click("买家问题",outcome);
+    {
+      if(process.env.FG_IMPACT_TEST) await poster.saveAs(join(process.env.FG_IMPACT_TEST,"brief.png"));
+      for(const width of [1366,390,320]) {
+        await p.setViewportSize({width,height:2600});
+        await outcome.evaluate(el=>el.scrollIntoView({block:"center"}));
+        if(process.env.FG_IMPACT_TEST) await outcome.screenshot({path:join(process.env.FG_IMPACT_TEST,"impact-"+width+".png")});
+        assert.ok(await outcome.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+      }
+      await p.setViewportSize({width:1366,height:908});
+    }
     step("分享与客户查证");
     const panel = p.locator("#client-report-link");
     await panel.getByLabel("OpenAI", { exact: true }).check();
     await panel.getByLabel(/回答原文和来源/).check();
     await panel.getByLabel(/稿件标题与复测验收/).check();
+    if(hosted)await panel.getByLabel(/附上词库及未入题库的用户原话/).check();
     await click("预览分享内容", panel);
     await click("确认创建固定快照", panel);
     await see(/已创建客户链接/, panel);
@@ -330,6 +450,24 @@ async function run(hosted) {
     p = await newPage(390);
     await p.goto(new URL(href, base).href, { waitUntil: "networkidle" });
     await p.getByRole("region", { name: "自然发现结论" }).waitFor();
+    const sharedTerms=p.getByRole("region",{name:"关键词与提问清单"});
+    await see("上海、小办公室、员工茶水间",sharedTerms);
+    assert.ok(!(await p.content()).includes("DO-NOT-EXPORT-VOICE"));
+    if(hosted){
+      await click(/用户常问 1/,sharedTerms);
+      await see(privateVoice,sharedTerms);
+    }else{
+      await click(/用户常问 0/,sharedTerms);
+      await see(/尚无关联的用户原话/,sharedTerms);
+      assert.ok(!(await p.content()).includes(privateVoice));
+    }
+    await click(/长尾词 1/,sharedTerms);
+    await sharedTerms.getByLabel("按长尾词查看").selectOption("上海小办公室咖啡机推荐");
+    await see(question,sharedTerms);
+    if(process.env.FG_IMPACT_TEST && hosted)await sharedTerms.screenshot({path:join(process.env.FG_IMPACT_TEST,"terms-mobile.png")});
+    await click("查看题目与证据 ↗",sharedTerms);
+    await see(/基线 · 3 份回答/);
+    await click("返回全部问法");
     const openai = p.getByRole("button", { name: /OpenAI/ });
     await openai.click();
     await p.getByRole("combobox", { name:"筛选平台" }).locator('option:checked[value="openai"]').waitFor({ state:"attached" });
@@ -339,13 +477,15 @@ async function run(hosted) {
     await see(/同条件可比/);
     await see(/已关联同题行动/);
     await see(/基线 · 3 份回答/);
+    await see(/明确推荐 0\/3 → 3\/3/);
+    await p.getByRole("region",{name:"同题推荐变化"}).waitFor();
     await see(/复测 · 3 份回答/);
     await see(/明确推荐 0\/3/);
     await see(/明确推荐 3\/3/);
     assert.equal(await p.getByRole("link", { name: "打开发布页" }).getAttribute("href"), target);
     assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.ok(!(await p.locator("body").textContent()).includes(traceText));
-    assert.doesNotMatch(await p.content(), /敏感内部注释99|fixture-personal|fixture-server/);
+    assert.doesNotMatch(await p.content(), /敏感内部注释99|fixture-personal|fixture-server|FAKE-ORDER|FAKE-LEAD|229\.90/);
     await see(/人工核验 · 提及但未推荐/);
     const snapshot = await p
       .getByRole("link", { name: /本条实测快照/ })
@@ -384,6 +524,18 @@ async function run(hosted) {
     );
     step("海外官网实测录入、去重、刷新和待补导出");
     await goto("/probes");
+    step("两字追问原样保留，补全后另存为未启用的题目");
+    await bank.getByLabel("新监测问句").fill("贵吗");
+    await click("添加监测问题",bank);
+    await bank.getByLabel("补充对象 · 贵吗").fill("咖啡机");
+    await click("另存为独立候选题",bank);
+    await see("咖啡机，贵吗",bank);
+    await see("贵吗",bank);
+    assert.equal(await bank.getByRole("checkbox",{name:/贵吗/}).count(),2);
+    assert.equal(await bank.getByRole("checkbox",{name:/贵吗/,checked:true}).count(),0);
+    await bank.getByText(/添加短问和口语问法/).click();
+    await click("咖啡机咋选",bank);
+    await bank.getByRole("checkbox",{name:/咖啡机咋选/,checked:false}).waitFor();
     const consumerPanel = p.locator("#consumer-sampling");
     await click(/ChatGPT/,consumerPanel);
     await consumerPanel.locator('select[name="device"]').selectOption("desktop");

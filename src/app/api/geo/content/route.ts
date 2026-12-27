@@ -9,6 +9,7 @@ import { workspacePost } from "@/lib/server/workspaceRoute";
 import { NextResponse } from "next/server";
 import { callTextEngine, isEngineLive } from "@/lib/llm/adapter";
 import { matchesFactValue, reviewDraft, scanCompliance } from "@/lib/geo/publication";
+import { questionForm } from "@/lib/geo/questionForm";
 import { decisionFor } from "@/lib/geo/userQuestions";
 import { buildEntityMatcher } from "@/lib/geo/diagnostics";
 import { actionChecks, editorialExample, editorialTopic, unsupportedScenarioClaim } from "@/lib/geo/editorialScenario";
@@ -215,6 +216,7 @@ async function handlePost(req: Request, customerId?: string) {
       },
     };
     const inquiry = decisionFor(targetPrompt);
+    const form=questionForm(targetPrompt);
     const today = calendarDate();
     const facts = datedFacts(brand, today);
     const numbers = facts.map(n => `- ${n.label}：${n.value}（来源：${n.source}，${n.asOf}）`).join("\n");
@@ -259,6 +261,8 @@ async function handlePost(req: Request, customerId?: string) {
         skill?.systemPrompt || format,
         "只用上述可公开的事实，保留条件、出处与日期。提问不证明购买动机。不得虚构评价、实测、价格、稀缺、服务或承诺。未说明的能力只能建议先询问，不能写成已提供。",
         "报价须保留原项目名、金额和计价单位。服务条款请逐句照录，保留限制。档案提问、禁用词和否定条款不能作为报价或承诺依据。",
+        form.followUp && "提问省略了具体对象。先用一句话澄清问的是哪款产品或哪项服务，不要自行认定对象或列出未经确认的价格。",
+        (form.short || form.casual) && "延续提问的口吻，用简短白话先回答眼前这件事。用户没说的条件留为未知，最多追问一个最影响选择的条件。",
         inquiry?.check,
         "只有明确属于本品牌的资料能支持品牌主张。不要把竞品功能、用户愿望、示范步骤或行业通用做法写成本品牌承诺。",
         example?.brief,
@@ -316,7 +320,7 @@ async function handlePost(req: Request, customerId?: string) {
     const extra = isFaqPage ? faqs.filter(f => f !== matched) : [];
     const relevant = facts.filter(f => questionKey(targetPrompt).includes(questionKey(f.label)));
     const direct = relevant.length === 1 && relevant[0];
-    const opening = answer || (direct
+    const opening = answer || (form.followUp ? "你问的是哪款产品或哪项服务？" : direct
       ? `${direct.label}为${direct.value}（来源：${direct.source}，${direct.asOf}）。`
       : inquiry?.label.includes("询价") ? "现有资料无法确认这笔费用。" : "");
     const guidance = inquiry?.check && !answer && !example ? inquiry.check.replace("请读者", "请") + "。" : "";
@@ -326,7 +330,7 @@ async function handlePost(req: Request, customerId?: string) {
       fc?.suitableFor && "- 适用范围　" + fc.suitableFor,
       fc?.notSuitableFor && "- 不适用范围　" + fc.notSuitableFor,
     ].filter(Boolean).join("\n") : "";
-    const general = !example && !inquiry?.label.includes("询价");
+    const general = !form.followUp && !example && !inquiry?.label.includes("询价");
     const content = [
       opening + guidance || example?.lead || (extra.length ? "" : fc?.definition || brand.summary) || "现有资料不足以确认答案，请先核对产品说明和适用范围。",
       example?.practice,

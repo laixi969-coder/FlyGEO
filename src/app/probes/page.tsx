@@ -1,5 +1,6 @@
 "use client";
 
+import { savedLocally } from "@/store/workspaceStorage";
 import { portablePrompt } from "@/lib/geo/quickCheck";
 
 import { completeRun, replayPlan, type ProbeRun } from "@/lib/geo/probeRuns";
@@ -28,6 +29,8 @@ import { GeoShell } from "@/components/shell/GeoShell";
 import { KeywordZoneImporter } from "@/components/keywords/KeywordZoneImporter";
 import { DomesticCoveragePanel } from "@/components/probes/DomesticCoveragePanel";
 import { UserQuestionLibrary } from "@/components/probes/UserQuestionLibrary";
+import { questionForm,shortSuggestions } from "@/lib/geo/questionForm";
+import { promptTerms, sceneWords } from "@/lib/geo/keywordDirectory";
 import { decisionFor, questionKey } from "@/lib/geo/userQuestions";
 import { ScopeDot } from "@/components/ui/ScopeMark";
 import {
@@ -73,7 +76,7 @@ export default function ProbesPage() {
     addPrompt,
     addPromptsBatch,
     togglePrompt,
-    setQuestionKind,
+    setQuestionKind, setQuestionTerms,
     deletePrompt,
     updateEngine,
     addProbeResults,
@@ -86,6 +89,7 @@ export default function ProbesPage() {
   const liveAnswers = brandProbes.filter((p) => p.providerMode === "live");
   const primaryEngine = engines.find((e) => e.id === primaryEngineId) || engines[0];
 
+  const [savedTerms,setSavedTerms]=useState("");
   const [newText, setNewText] = useState("");
   const [newIntent, setNewIntent] = useState<PromptIntent>("品类推荐");
   const [newTier, setNewTier] = useState<PromptTier>("中部");
@@ -314,6 +318,11 @@ export default function ProbesPage() {
   function saveQuestion() {
     if (!brand || !newText.trim()) return;
     const existing = brandPrompts.find(p => questionKey(p.text) === questionKey(newText));
+    if(questionForm(newText).followUp){
+      if(!existing)addPromptsBatch(brand.id,[{text:newText.trim(),intent:newIntent,tier:newTier,origin:"manual",enabled:false}]);
+      setProbeError(existing?"原话已存在。":"已保留为候选追问。可以单独核对，也可以补充对象后另存新题。");
+      setNewText("");setTierFilter("all");return;
+    }
     addPrompt(brand.id, newText, newIntent, newTier);
     if (existing) {
       setProbeError(existing.enabled ? "这道题已在监测中，未重复添加。" : "已重新启用原题，保留历史回答和原话来源。");
@@ -324,9 +333,20 @@ export default function ProbesPage() {
 
   const handleConfirmImport = () => {
     if (!brand || importPreview.length === 0) return;
-    addPromptsBatch(brand.id, importPreview.map((item) => ({ ...item, enabled: activateImports, origin: "import" })));
+    addPromptsBatch(brand.id, importPreview.map((item) => ({ ...item, enabled: activateImports && item.enabled!==false && !questionForm(item.text).followUp, origin: "import" })));
     setImportText("");
     setImportOpen(false);
+  };
+
+  const shortTopic=expansionKeyword.trim() || brand?.categories[0] || "";
+  const addCandidate=async (text:string,core:string,originals?:string[])=>{
+    const value=text.trim();
+    if(!brand || !value || questionForm(value).followUp)return setProbeError("请补充具体对象，原话会保留。");
+    if(brandPrompts.some(p=>questionKey(p.text)===questionKey(value)))return setProbeError("问法已存在，未重复添加。");
+    addPromptsBatch(brand.id,[{text:value,coreKeyword:core,expansionSources:originals,
+      origin:originals?.length?"manual":"template",intent:value.endsWith("坑多吗")?"口碑避坑":"品类推荐",tier:"长尾",enabled:false}]);
+    try{await savedLocally();setTierFilter("all");setProbeError("已另存候选题，确认后勾选即可实测。");}
+    catch(e){setProbeError(String(e));}
   };
 
   const [resultLimit, setResultLimit] = useState(60);
@@ -506,11 +526,18 @@ export default function ProbesPage() {
               </button>
             </div>
 
+            {shortSuggestions(shortTopic).length>0 && <details className="mt-3 text-xs">
+              <summary className="cursor-pointer text-[var(--accent)]">添加短问和口语问法 · {shortTopic}</summary>
+              <p className="py-2">修改上方拓展核心词即可换主题。以下为本地拟写的候选题，不计作用户原话，点击后不会自动采样。</p>
+              {shortSuggestions(shortTopic).map(s=><button key={s} className="fg-btn-secondary mr-2 mb-2 p-2" disabled={brandPrompts.some(p=>questionKey(p.text)===questionKey(s))} onClick={()=>addCandidate(s,shortTopic)}>{s}</button>)}
+            </details>}
             <p className="mt-3 text-xs text-[var(--ink-3)]">题型按品牌、别名和产品档案识别，独立于题库分层。人工确认会同步更新本题历史统计。</p>
             <div className="mt-2 space-y-2">
               {visiblePrompts.map((p) => {
+                const terms = promptTerms(p,brand.categories);
+                const form=questionForm(p.text,p.questionKind);
                 const automatic = classifyQuestion(brand, { text: p.text });
-                const label = automatic.brandedPrompt ? "品牌点名" : automatic.productPrompt ? "产品归属" : "自然发现";
+                const label = questionForm(p.text).followUp ? "需上文" : automatic.brandedPrompt ? "品牌点名" : automatic.productPrompt ? "产品归属" : "自然发现";
                 return (
                 <div
                   key={p.id}
@@ -525,6 +552,7 @@ export default function ProbesPage() {
                     />
                     <div>
                       <div className="text-[var(--ink-1)]">{p.text}</div>
+                      {form.tags.length>0 && <small className="text-[var(--accent)]">{form.tags.join(" · ")}</small>}
                       {(p.coreKeyword || p.longTailKeyword) && <p className="mt-1 text-[var(--ink-3)]">{[p.coreKeyword, p.longTailKeyword].filter(Boolean).join(" · ")}</p>}
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         {!!p.originalSources?.length && <span>有用户原话记录 · {p.originalSources.length} 条</span>}
@@ -561,6 +589,7 @@ export default function ProbesPage() {
                   >
                     <option value="">自动 · {label}</option>
                     <option value="natural">自然发现</option>
+                    <option value="follow_up">需上文 · 单列观察</option>
                     <option value="brand">品牌点名</option>
                     <option value="product">产品归属</option>
                   </select>
@@ -570,6 +599,38 @@ export default function ProbesPage() {
                   >
                     <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
                   </button>
+                  {form.followUp && <form className="basis-full" onSubmit={e=>{
+                    e.preventDefault();
+                    const core=String(new FormData(e.currentTarget).get("subject")||"").trim();
+                    if(core)void addCandidate(core+"，"+p.text,core,p.originalSources);
+                  }}>
+                    <p>原话需要上文，单列观察。确认用户正在问的对象后可另存一题，原话不变。</p>
+                    <input name="subject" required maxLength={160} defaultValue={p.coreKeyword} aria-label={"补充对象 · "+p.text} placeholder="只填已确认的对象" className="fg-input mr-2"/>
+                    <button className="fg-btn-secondary p-2">另存为独立候选题</button>
+                  </form>}
+                  <details className="basis-full">
+                    <summary className="cursor-pointer text-[var(--accent)]">编辑报告用词 · {sceneWords(terms).join("、") || "补充场景词"}</summary>
+                    <form className="grid gap-2 py-2 sm:grid-cols-3" onSubmit={async e=>{
+                      e.preventDefault();
+                      const form=e.currentTarget;
+                      const values=new FormData(form);
+                      setSavedTerms("");
+                      const get=(key:string)=>String(values.get(key)||"").trim()||undefined;
+                      setQuestionTerms(p.id,{coreKeyword:get("core"),longTailKeyword:get("tail"),sceneKeywords:get("scene")});
+                      try {
+                        await savedLocally();
+                        setSavedTerms(p.id);
+                        form.closest("details")?.removeAttribute("open");
+                      } catch(error) {setProbeError(String(error));}
+                    }}>
+                      <label>核心词<input name="core" maxLength={500} className="fg-input w-full" defaultValue={p.coreKeyword} placeholder={terms.core}/></label>
+                      <label>长尾词<input name="tail" maxLength={2000} className="fg-input w-full" defaultValue={p.longTailKeyword} placeholder={terms.longTail}/></label>
+                      <label>场景词（顿号分隔）<input name="scene" maxLength={500} className="fg-input w-full" defaultValue={p.sceneKeywords} placeholder={sceneWords(terms).join("、")}/></label>
+                      <p className="sm:col-span-2">留空按原题自动提取。保存后会更新实时报告，原题和历史回答保持不变。</p>
+                      <button className="fg-btn-secondary p-2">保存报告用词</button>
+                    </form>
+                  </details>
+                  {savedTerms===p.id && <span role="status">报告用词已保存</span>}
                 </div>
               );})}
             </div>
@@ -1006,7 +1067,7 @@ export default function ProbesPage() {
                     rows={6}
                     value={importText}
                     onChange={(e) => setImportText(e.target.value)}
-                    placeholder={"核心词,长尾词,场景问法\n门店推广,餐饮门店短视频推广,餐厅只有菜品照片，怎样做成一周的推广短视频？"}
+                    placeholder={"核心词,长尾词,场景词,提问原文,状态\n门店推广,餐饮门店短视频推广,小餐馆,餐馆咋引流,候选"}
                     className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--panel-2)] p-3 font-mono text-xs outline-none focus:border-[var(--accent)] focus:bg-[var(--bg)]"
                   />
 
@@ -1016,18 +1077,18 @@ export default function ProbesPage() {
                       checked={activateImports}
                       onChange={(e) => setActivateImports(e.target.checked)}
                     />
-                    立即启用新增问句
+                    立即启用新增问句（标为候选或需上文的问句除外）
                   </label>
                   {importPreview.length > 0 && (
                     <div className="max-h-36 space-y-1 overflow-y-auto rounded-lg border border-[var(--border)] bg-[var(--panel-2)] p-3 text-xs">
                       <div className="font-medium text-[var(--ink-1)]">
-                        已识别 {importPreview.length} 条去重问句（预览前 6 条）：
+                        已识别 {importPreview.length} 条去重问句，{importPreview.filter(item=>questionForm(item.text).followUp).length} 条需上文（预览前 6 条）
                       </div>
                       {importPreview.slice(0, 6).map((item, idx) => (
                         <div key={idx} className="flex items-center justify-between text-[11px]">
                           <span className="truncate text-[var(--ink-1)]">{item.text}</span>
                           <span className="ml-2 shrink-0 text-[var(--accent)]">
-                            {item.tier} · {item.intent}
+                            {item.tier} · {item.intent} {questionForm(item.text).tags.join(" · ")}
                           </span>
                         </div>
                       ))}

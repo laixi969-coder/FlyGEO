@@ -139,6 +139,7 @@ export async function POST(req: NextRequest) {
         originals: b.originals === true,
         notes: b.notes === true,
         retests: b.retests === true,
+        ...(mode==="fixed" && b.inventory===true ? {inventory:true} : {}),
         conversations: b.originals === true && b.conversations === true,
       };
     }

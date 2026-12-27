@@ -155,3 +155,11 @@
   .page .coverageBar progress::-webkit-progress-bar { background:#36574e; }
   .page .coverageBar progress::-webkit-progress-value { background:var(--teal); }
 }
+
+.receipts {padding:22px 0;line-height:1.6}
+.receipts h2 {font-size:20px;font-weight:650}
+.receipts>p {font-size:14px;margin:6px 0 12px;color:#506963}
+.receiptRow {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:16px;align-items:center;border-top:1px solid #cadad2;padding:14px 0;font-size:14px}
+.receiptRow strong {overflow-wrap:anywhere}
+.receiptRow button {color:#08624e;font-weight:600;text-decoration:underline;text-underline-offset:4px}
+@media(max-width:840px){.receiptRow{grid-template-columns:1fr;gap:6px}.receiptRow button{text-align:left}}

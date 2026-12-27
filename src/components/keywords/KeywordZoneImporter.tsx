@@ -875,6 +875,7 @@ export function KeywordZoneImporter({
                       <div className="font-medium text-[var(--ink-1)]">{item.coreKeyword}</div>
                       <div className="mt-0.5 break-all text-[11px] text-[var(--ink-3)]">
                         {item.longTailKeyword}
+                        {item.sceneKeywords && <div>场景词 · {item.sceneKeywords}</div>}
                       </div>
                     </td>
                     <td className="min-w-[260px] px-2.5 py-2 align-top">

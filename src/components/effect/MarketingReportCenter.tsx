@@ -288,10 +288,10 @@ export function MarketingReportCenter() {
       ...topSourceDomains.map((d, idx) => [idx + 1, csvCell(d.domain), d.hits].join(",")),
     ];
 
-    const plan = keywordReport(brand.id, prompts, brandProbes);
-    rows.push("", "【关键词与场景问法】", "核心词,长尾词,场景问法,问法依据,意图,词层,取样状态,平台提及/回答");
-    for (const q of plan) rows.push([q.core, q.longTail, q.text, q.basis, q.intent, q.tier, q.samples.length ? "已取样" : "待测",
-      q.platforms.map((p) => p.name + " " + p.mentions + "/" + p.total).join("、")].map(csvCell).join(","));
+    const plan = keywordReport(brand.id, prompts, brandProbes,brand.categories);
+    rows.push("", "【关键词与场景问法】", "核心词,长尾词,场景词,提问原文,问法依据,原话记录数,意图,词层,取样状态,平台提及/回答,提取字段");
+    for (const q of plan) rows.push([q.core, q.longTail,q.scenes.join("、"), q.text, q.basis, q.originalCount||"",q.intent, q.tier, q.samples.length ? "已取样" : "待测",
+      q.platforms.map((p) => p.name + " " + p.mentions + "/" + p.total).join("、"),q.derived].map(csvCell).join(","));
 
     // UTF-8 BOM for clean Excel Chinese display
     downloadBlob(
@@ -342,7 +342,7 @@ export function MarketingReportCenter() {
           periodLabel,
           coverage,
           workspaceOrigin: window.location.origin,
-          keywords: keywordReport(brand.id, prompts, scopedProbes),
+          keywords: keywordReport(brand.id, prompts, scopedProbes,brand.categories),
           evidence: summarizeProbeEvidence(brand, periodRows),
           plannedActions: actionItems.filter((a) => a.brandId === brand.id && (a.status === "todo" || a.status === "writing"))
             .map((a) => ({ question: a.promptText, reason: a.reason, status: a.status === "todo" ? "待办" : "撰写中" })),

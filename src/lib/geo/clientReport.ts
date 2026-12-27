@@ -3,6 +3,8 @@ import { distinctSamples, entrySignature, hasSamplingChannel, latestModelBatches
 import { isConversationPath, officialConversation } from "./consumerEvidence";
 import { rivalRecommendations } from "./analyzeAnswer";
 import { safeLink } from "./sourceLinks";
+import { questionForm } from "./questionForm";
+import { promptTerms, type ExtraTerm } from "./keywordDirectory";
 import { decisionFor } from "./userQuestions";
 import { answerSources, comparisonIssue, confirmedCitation, pageKey } from "./verification";
 import type { ActionItem, GeoArticle, RecommendationVerdict, BrandProfile, DomesticPlatformId, HumanVerdict, MonitorPrompt, ProbeResult } from "@/types/geo";
@@ -63,11 +65,13 @@ export interface PublicRetest {
 }
 export interface PublicQuestion {
   retests?: PublicRetest[];
-  kind?: "自然发现" | "品牌点名" | "产品归属";
+  kind?: "自然发现" | "品牌点名" | "产品归属" | "需上文";
   origin?: MonitorPrompt["origin"];
   originalCount?: number;
   seedCount?: number;
   text: string;
+  scene?: string;
+  derived?: string;
   core: string;
   longTail: string;
   intent: string;
@@ -76,6 +80,7 @@ export interface PublicQuestion {
 }
 export interface DailyCount { channel?: PublicSample["channel"]; day: string; platform: ReportPlatformId; total: number; hits: number }
 export interface DeliveryOptions {
+  inventory?: boolean;
   consumer?: boolean;
   platformIds?: ReportPlatformId[];
   retests?: boolean;
@@ -85,6 +90,7 @@ export interface DeliveryOptions {
   conversations: boolean;
 }
 export interface ClientReportData {
+  inventory?: ExtraTerm[];
   platformIds?: ReportPlatformId[];
   delivery?: DeliveryOptions & { mode: "fixed" | "live"; expires: number };
   brand: string;
@@ -123,16 +129,22 @@ export function makeClientReport(brand: Pick<BrandProfile, "id" | "name"> & Part
     return id && platformIds.includes(id) ? id : undefined;
   }
   const questions = new Map<string, PublicQuestion>();
+  const originals = new Map<string,Set<string>>();
+  const seeds = new Map<string,Set<string>>();
   for (const p of prompts.filter((p) => p.brandId === brand.id)) {
     const text = p.text.trim();
     if (!text) continue;
-    const existing = questions.get(text);
-    if (existing) { existing.enabled ||= p.enabled; continue; }
-    questions.set(text, { text, origin: p.origin,
-      ...(p.originalSources?.length ? {originalCount:new Set(p.originalSources).size} : {}),
-      ...(p.expansionSources?.length ? {seedCount:new Set(p.expansionSources).size} : {}),
-      core: p.coreKeyword || "", longTail: p.longTailKeyword || "",
-      intent: decisionFor(text)?.label ?? p.intent ?? "", enabled: p.enabled, samples: [] });
+    const q = questions.get(text) ?? { ...promptTerms(p,brand.categories), origin:p.origin,
+      intent:decisionFor(text)?.label ?? p.intent ?? "",enabled:p.enabled,samples:[] } as PublicQuestion;
+    q.enabled ||= p.enabled;
+    for(const [ids,group,key] of [[p.originalSources,originals,"originalCount"],[p.expansionSources,seeds,"seedCount"]] as const) {
+      if (!ids?.length) continue;
+      const seen=group.get(text)??new Set<string>();
+      ids.forEach(id=>seen.add(id));
+      group.set(text,seen);
+      q[key]=seen.size;
+    }
+    questions.set(text,q);
   }
   const candidates = liveCandidates(probes, brand.id, brand).filter(p => questions.has(p.promptText.trim()));
   const measured = distinctSamples(candidates);
@@ -152,7 +164,7 @@ export function makeClientReport(brand: Pick<BrandProfile, "id" | "name"> & Part
     const q = questions.get(p.promptText.trim());
     const platform = selectedPlatform(p);
     if (!platform || !q) continue;
-    const kind = p.brandedPrompt ? "品牌点名" : p.productPrompt ? "产品归属" : "自然发现";
+    const kind = questionForm(q.text,p.questionKind).followUp ? "需上文" : p.brandedPrompt ? "品牌点名" : p.productPrompt ? "产品归属" : "自然发现";
     if (q.kind && q.kind !== kind) mixedKinds.add(q);
     q.kind = mixedKinds.has(q) ? undefined : kind;
     const sample = publicSample(p,platform);
@@ -255,6 +267,9 @@ export function forDelivery(data:ClientReportData,options:DeliveryOptions):Clien
   });
   return {
     brand: text(data.brand),
+    ...(options.inventory && data.inventory ? {inventory:data.inventory.map(q=>({
+      source:q.source,scene:q.scene===undefined?undefined:text(q.scene),raw:text(q.raw),core:text(q.core),longTail:text(q.longTail),text:text(q.text),originalCount:q.originalCount
+    }))} : {}),
     platformIds,
     activity: data.activity?.filter(included),
     questions: data.questions.map(({retests, ...q}) => {
@@ -262,6 +277,7 @@ export function forDelivery(data:ClientReportData,options:DeliveryOptions):Clien
       return {
         ...q,
         text:text(q.text),core:text(q.core),longTail:text(q.longTail),intent:text(q.intent),
+        scene:q.scene===undefined?undefined:text(q.scene),
         samples: q.samples.filter(included).map(redact),
         ...(visible?.length ? { retests: visible.map(r => ({
           ...r, title:text(r.title), reason:text(r.reason), page: links([r.page])[0] || "",
@@ -318,6 +334,27 @@ function priorityFinding(data: ClientReportData, ids: ReportPlatformId[]) {
   return { ...best, platform: s.platform, excerpt: body.slice(0, 150) + (body.length > 150 ? "…" : "") };
 }
 
+// Build a small receipt only from already authorized samples. Never send prompt IDs, links or notes here.
+export function pairedRecommendation(record: PublicRetest) {
+  const {before,after}=record;
+  if (record.reason || !before.length || before.length!==after.length) return;
+  const signature=(rows:PublicSample[])=>JSON.stringify(rows.map(r=>JSON.stringify([r.platform,r.model])).sort());
+  if (signature(before)!==signature(after) || [...before,...after].some(r=>r.channel!=="api" || !r.recommendation ||
+      r.recommendation==="待判断" || !Number.isFinite(Date.parse(r.date)))) return;
+  if (!(Math.max(...before.map(s=>Date.parse(s.date))) < Math.min(...after.map(s=>Date.parse(s.date))) &&
+    Math.max(...after.map(s=>Date.parse(s.date))) <= Date.parse(record.date))) return;
+  const count=(rows:PublicSample[])=>rows.filter(s=>s.recommendation==="明确推荐").length;
+  const previous=count(before), current=count(after);
+  return {previous,current,total:after.length,delta:Math.round((current-previous)*1000/after.length)/10,date:record.date};
+}
+
+function latestReceipt(records?:PublicRetest[]) {
+  if(!records?.length)return;
+  const latest=records.reduce((a,b)=>Date.parse(a.date)>Date.parse(b.date)?a:b);
+  if(records.filter(r=>Date.parse(r.date)===Date.parse(latest.date)).length!==1)return;
+  return pairedRecommendation(latest);
+}
+
 export function reportIndex(report: ClientReportData) {
   const data = authorizedReport(report);
   const ids = data.delivery?.platformIds ?? data.platformIds ?? domesticReportIds;
@@ -349,12 +386,14 @@ export function reportIndex(report: ClientReportData) {
   return {
     platforms,
     coverage: coverageTotals(data.questions, ids),
+    inventory:data.inventory,
     priority: priorityFinding(data, ids),
     ...(data.delivery ? { delivery: data.delivery } : {}),
     brand: data.brand,
     activity: data.activity || [],
     questions: data.questions.map(({ samples, retests, ...q }, index) => ({
       retestCount: retests?.length ?? 0,
+      receipt: q.enabled && q.kind==="自然发现" && data.delivery?.retests ? latestReceipt(retests) : undefined,
       ...q,
       index,
       observations: samples.map((s, position) => ({

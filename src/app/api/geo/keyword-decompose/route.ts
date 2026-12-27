@@ -417,7 +417,11 @@ async function handlePost(req: Request, customerId?: string) {
           ruleItems: ruleResult.items,
         });
         if (aiRes && aiRes.items.length > 0) {
-          finalItems = aiRes.items;
+          // A labelled source row is authoritative. A model may omit a row or rewrite its question.
+          const labelled=new Set(entries.filter(r=>r.sceneHint || r.promptHint || r.longTailHint).map(r=>normalizeTermKey(r.rawTerm)));
+          const proposed=aiRes.items.filter(r=>!labelled.has(normalizeTermKey(r.rawTerm)));
+          const retained=new Set(proposed.map(r=>normalizeTermKey(r.rawTerm)));
+          finalItems = [...proposed,...ruleResult.items.filter(r=>!retained.has(normalizeTermKey(r.rawTerm)))];
           processorMode = "ai";
           modelUsed = aiRes.modelUsed;
         }

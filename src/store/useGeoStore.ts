@@ -49,6 +49,7 @@ import type {
   TextEngineConfig,
 } from "@/types/geo";
 import { restoreProbeLinks, sameHttpOrigin } from "@/lib/geo/sourceLinks";
+import { questionForm } from "@/lib/geo/questionForm";
 import { collectSources, questionKey, type SourceInput } from "@/lib/geo/userQuestions";
 import { DEFAULT_TEXT_ENGINES, LEGACY_ARK_BOT, hasModelId, isEngineConfigured, usesArkBotId, usesProviderOrigin } from "@/data/engines";
 import { DEMO_BRAND_ID } from "@/lib/geo/measurements";
@@ -688,8 +689,9 @@ export interface GeoState {
   ) => MonitorPrompt;
   addPromptsBatch: (
     brandId: string,
-    items: Array<Pick<MonitorPrompt, "text" | "intent" | "tier" | "heatScore" | "coreKeyword" | "longTailKeyword" | "origin" | "originalSources" | "expansionSources"> & { enabled?: boolean; updateIntent?: boolean; updateTier?: boolean }>
+    items: Array<Pick<MonitorPrompt, "text" | "intent" | "tier" | "heatScore" | "coreKeyword" | "longTailKeyword" | "sceneKeywords" | "origin" | "originalSources" | "expansionSources"> & { enabled?: boolean; updateIntent?: boolean; updateTier?: boolean }>
   ) => void;
+  setQuestionTerms: (id:string, terms:Pick<MonitorPrompt,"coreKeyword"|"longTailKeyword"|"sceneKeywords">)=>void;
   setQuestionKind: (id: string, kind?: MonitorPrompt["questionKind"]) => void;
   togglePrompt: (id: string) => void;
   deletePrompt: (id: string) => void;
@@ -1061,7 +1063,7 @@ export const useGeoStore = create<GeoState>()(
           const existingByKey = new Map<string, KeywordAssetItem>();
           for (const asset of s.keywordAssets) {
             if (asset.brandId !== brandId) continue;
-            const k = `${asset.scopeType}::${questionKey(asset.scopeName)}::${questionKey(asset.rawTerm)}`;
+            const k = JSON.stringify([asset.scopeType,asset.scopeName,asset.rawTerm,asset.longTailKeyword,asset.suggestedPrompt].map(questionKey));
             existingByKey.set(k, asset);
           }
 
@@ -1072,7 +1074,7 @@ export const useGeoStore = create<GeoState>()(
             const rawTerm = item.rawTerm.trim();
             const scopeName = item.scopeName.trim() || "未分类领域";
             if (!rawTerm) continue;
-            const key = `${item.scopeType}::${questionKey(scopeName)}::${questionKey(rawTerm)}`;
+            const key = JSON.stringify([item.scopeType,scopeName,rawTerm,item.longTailKeyword,item.suggestedPrompt].map(questionKey));
             const existing = existingByKey.get(key);
             if (existing) {
               updatedCount += 1;
@@ -1080,6 +1082,7 @@ export const useGeoStore = create<GeoState>()(
               updatedMap.set(existing.id, {
                 ...existing,
                 coreKeyword: item.coreKeyword || existing.coreKeyword,
+                sceneKeywords:item.sceneKeywords || existing.sceneKeywords,
                 longTailKeyword: item.longTailKeyword || existing.longTailKeyword,
                 suggestedPrompt: item.suggestedPrompt || existing.suggestedPrompt,
                 intent: item.intent || existing.intent,
@@ -1169,16 +1172,16 @@ export const useGeoStore = create<GeoState>()(
         let syncedPrompts = 0;
         if (toPrompts) {
           const promptDrafts = targets
-            .filter((a) => a.suggestedPrompt.trim().length >= 4)
+            .filter((a) => /[\p{L}]/u.test(a.suggestedPrompt))
             .map((a) => ({
               text: a.suggestedPrompt.trim(),
               coreKeyword: a.coreKeyword,
-              longTailKeyword: a.longTailKeyword,
+              longTailKeyword: a.longTailKeyword,sceneKeywords:a.sceneKeywords,
               intent: a.intent,
               tier: a.tier,
               heatScore: a.heatScore,
               origin: "import" as const,
-              enabled: enablePrompts,
+              enabled: enablePrompts && !questionForm(a.suggestedPrompt).followUp,
               updateIntent: true,
               updateTier: true,
             }));
@@ -1522,19 +1525,23 @@ export const useGeoStore = create<GeoState>()(
             if (!draft) return p;
             drafts.delete(key);
             return { ...p, ...evidence(draft,p), intent: draft.updateIntent ? draft.intent : p.intent, tier: draft.updateTier ? draft.tier : p.tier,
+              sceneKeywords:draft.sceneKeywords?.trim() || p.sceneKeywords,
               coreKeyword: draft.coreKeyword?.trim() || p.coreKeyword,
               longTailKeyword: draft.longTailKeyword?.trim() || p.longTailKeyword };
           });
           const created = [...drafts.values()].map((i) => ({
             id: uid("pmt"), brandId, text: i.text.trim(), intent: i.intent, origin: i.origin, ...evidence(i),
             tier: i.tier || ("中部" as PromptTier), heatScore: i.heatScore ?? 60,
-            coreKeyword: i.coreKeyword?.trim(), longTailKeyword: i.longTailKeyword?.trim(),
+            sceneKeywords:i.sceneKeywords?.trim(),coreKeyword: i.coreKeyword?.trim(), longTailKeyword: i.longTailKeyword?.trim(),
             enabled: i.enabled ?? true, createdAt: now,
           }));
           return { prompts: [...created, ...previous] };
         });
       },
 
+      setQuestionTerms: (id, terms) => set(s=>({
+        prompts:s.prompts.map(p=>p.id===id && p.brandId===s.activeBrandId ? {...p,...terms} : p)
+      })),
       setQuestionKind: (id, kind) =>
         set((s) => {
           const current = s.prompts.find((p) => p.id === id);

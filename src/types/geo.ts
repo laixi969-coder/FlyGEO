@@ -217,7 +217,7 @@ export interface UserQuestionSource {
   observedOn: string;
 }
 
-export type QuestionKind = "natural" | "brand" | "product";
+export type QuestionKind = "natural" | "brand" | "product" | "follow_up";
 export type RecommendationVerdict = "未提及" | "提及" | "明确推荐" | "明确不推荐" | "待判断" | "信息有误";
 
 export interface MonitorPrompt {
@@ -227,6 +227,7 @@ export interface MonitorPrompt {
   quickCheck?: Array<{ engine: string; model: string; at: number; text: string; verdict: string }>;
   originalSources?: string[];
   expansionSources?: string[];
+  sceneKeywords?: string;
   coreKeyword?: string;
   longTailKeyword?: string;
   id: string;
@@ -403,6 +404,7 @@ export interface KeywordAssetItem {
   scopeType: KeywordScopeType;
   scopeName: string;
   rawTerm: string;
+  sceneKeywords?: string;
   coreKeyword: string;
   longTailKeyword: string;
   suggestedPrompt: string;
